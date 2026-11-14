@@ -1,4 +1,5 @@
 import { paymentMethodLabel } from "../../lib/payment-options";
+import { wordScore } from "./fuzzy";
 import {
   parseTypedDiscount,
   priceCart,
@@ -272,14 +273,33 @@ export function tillUnits(items: TillItem[]): SellableUnit[] {
   });
 }
 
-/** Every word typed must appear somewhere in the name, SKU or category. */
+/**
+ * Every word typed must match the name or category (typos allowed) or be exactly the
+ * SKU/barcode (no typos there). Best matches first: an exact SKU, then names that start
+ * with what was typed, then looser and misspelt ones.
+ */
 export function searchUnits(units: SellableUnit[], query: string): SellableUnit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
-  return units.filter((unit) => {
-    const haystack = `${unit.name} ${unit.code ?? ""} ${unit.category}`.toLowerCase();
-    return words.every((word) => haystack.includes(word));
-  });
+  const ranked: { unit: SellableUnit; score: number }[] = [];
+  for (const unit of units) {
+    const code = unit.code?.toLowerCase() ?? "";
+    let score = 0;
+    for (const word of words) {
+      const wordBest =
+        code !== "" && code === word
+          ? 2
+          : Math.max(wordScore(word, unit.name), wordScore(word, unit.category) * 0.8);
+      if (wordBest === 0) {
+        score = 0;
+        break;
+      }
+      score += wordBest;
+    }
+    if (score > 0) ranked.push({ unit, score });
+  }
+  // Array.sort is stable, so equal scores keep the catalogue's order.
+  return ranked.sort((a, b) => b.score - a.score).map((entry) => entry.unit);
 }
 
 /** What a sale line brought in, after its own discount. */
