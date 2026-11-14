@@ -1,0 +1,435 @@
+import { useTheme } from "@zenzoo/design-tokens";
+import { textStyle } from "@zenzoo/ui-native";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  Modal as RNModal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+  type ViewStyle,
+} from "react-native";
+import BigButton from "../../components/BigButton";
+import { formatRupees } from "../billing/money";
+import type { Bill } from "../billing/usePosBills";
+import CustomerPicker from "./CustomerPicker";
+import PaymentLineCard from "./PaymentLineCard";
+import { WALK_IN_NAME } from "./customers";
+import { usePayment } from "./usePayment";
+
+// Bill summary beside the payment form on tablets and desktop; stacked on phones.
+const WIDE_BREAKPOINT = 900;
+// How long the "Sale complete" confirmation stays before the till moves on by itself.
+const CONFIRMATION_SECONDS = 3;
+
+interface PaymentDialogProps {
+  bill: Bill;
+  onBack: () => void;
+  /** The sale is finished; the till clears this bill. */
+  onDone: () => void;
+}
+
+interface CompletedSale {
+  customerName: string;
+  paidNow: number;
+  onAccount: number;
+  changeGiven: number;
+  methods: string[];
+}
+
+export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogProps) {
+  const { colors, spacing, radius } = useTheme();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
+  const payment = usePayment(bill.toPay);
+  const [submitting, setSubmitting] = useState(false);
+  const [done, setDone] = useState<CompletedSale | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(CONFIRMATION_SECONDS);
+
+  // Once the sale is complete, count down and close the popup on its own.
+  useEffect(() => {
+    if (!done) return;
+    setSecondsLeft(CONFIRMATION_SECONDS);
+    const tick = setInterval(() => setSecondsLeft((left) => Math.max(left - 1, 0)), 1000);
+    const close = setTimeout(onDone, CONFIRMATION_SECONDS * 1000);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(close);
+    };
+  }, [done]);
+
+  const customerName = payment.customer?.name ?? WALK_IN_NAME;
+  const coveredByHeld = bill.toPay === 0 && bill.heldUsed > 0;
+  const lastMethodChosen = (payment.pay[payment.pay.length - 1]?.method ?? "") !== "";
+
+  async function handleComplete() {
+    if (payment.missing || submitting) return;
+    setSubmitting(true);
+    // UI stage: the real sale is saved through the server (or queued when offline).
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    setSubmitting(false);
+    setDone({
+      customerName,
+      paidNow: bill.toPay - payment.onAccount,
+      onAccount: payment.onAccount,
+      changeGiven: payment.changeGiven,
+      methods: payment.pay.flatMap((line, index) => {
+        const name = payment.methodChips.find((m) => m.code === line.method)?.name;
+        return name ? [`${name} ${formatRupees(payment.amounts[index] ?? 0)}`] : [];
+      }),
+    });
+  }
+
+  if (done) {
+    return (
+      <DialogShell title="Sale complete" closeLabel="Close" onClose={onDone}>
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "center",
+            padding: spacing[6],
+            gap: spacing[6],
+            alignSelf: "center",
+            width: "100%",
+            maxWidth: 560,
+          }}
+        >
+          <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
+            {done.customerName}
+            {done.methods.length ? ` · ${done.methods.join(" + ")}` : ""}
+          </Text>
+
+          <View
+            style={{
+              gap: spacing[4],
+              padding: spacing[6],
+              borderRadius: radius.md,
+              backgroundColor: colors.surfaceSunken,
+            }}
+          >
+            <SummaryRow label="Paid now" value={formatRupees(done.paidNow)} strong />
+            {done.onAccount > 0 ? (
+              <SummaryRow label="On account" value={formatRupees(done.onAccount)} />
+            ) : null}
+            {done.changeGiven > 0 ? (
+              <SummaryRow
+                label="Change given back"
+                value={formatRupees(done.changeGiven)}
+                color={colors.success}
+                strong
+              />
+            ) : null}
+          </View>
+
+          <BigButton label="New bill" onPress={onDone} />
+          <Text style={[textStyle("callout"), { color: colors.inkMuted, textAlign: "center" }]}>
+            Closing in {secondsLeft}s
+          </Text>
+        </View>
+      </DialogShell>
+    );
+  }
+
+  const itemRows = bill.lines.map((line, index) => (
+    <View key={line.id} style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <Text style={[textStyle("body"), { color: colors.ink, flex: 1 }]}>
+        {line.quantity} x {line.name}
+      </Text>
+      <Text style={[textStyle("body"), { color: colors.ink }]}>
+        {formatRupees(bill.priced.lines[index]?.gross ?? 0)}
+      </Text>
+    </View>
+  ));
+
+  // On a wide popup only this list scrolls; the totals under it stay in view.
+  const summary = (
+    <View style={{ flex: wide ? 1 : undefined, minHeight: 0, gap: spacing[3] }}>
+      <Text style={[textStyle("title2"), { color: colors.ink }]}>{bill.active.label}</Text>
+
+      <View
+        style={{
+          flex: wide ? 1 : undefined,
+          minHeight: 0,
+          gap: spacing[3],
+          padding: spacing[5],
+          borderRadius: radius.md,
+          backgroundColor: colors.surfaceSunken,
+        }}
+      >
+        {wide ? (
+          <ScrollView
+            style={{ flex: 1 }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ gap: spacing[3] }}
+          >
+            {itemRows}
+          </ScrollView>
+        ) : (
+          itemRows
+        )}
+
+        <View style={{ height: 1, backgroundColor: colors.inkFaint, opacity: 0.3 }} />
+
+        <SummaryRow label="Subtotal" value={formatRupees(bill.priced.subtotal)} />
+        {bill.priced.lineDiscounts + bill.priced.billDiscount > 0 ? (
+          <SummaryRow
+            label="Discount"
+            value={`-${formatRupees(bill.priced.lineDiscounts + bill.priced.billDiscount)}`}
+          />
+        ) : null}
+        {bill.heldUsed > 0 ? (
+          <SummaryRow label="Held payment" value={`-${formatRupees(bill.heldUsed)}`} />
+        ) : null}
+        <SummaryRow label="To pay" value={formatRupees(bill.toPay)} strong />
+      </View>
+    </View>
+  );
+
+  const formTop = (
+    <View style={{ gap: spacing[4] }}>
+      <View style={{ gap: spacing[2] }}>
+        <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>CUSTOMER</Text>
+        <CustomerPicker customer={payment.customer} onPick={payment.pickCustomer} />
+      </View>
+
+      <View style={{ gap: spacing[2] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
+            {payment.pay.length > 1 ? "PAYMENTS" : "PAYMENT"}
+          </Text>
+          {coveredByHeld || bill.toPay === 0 ? null : (
+            <Pressable
+              onPress={payment.pay.length > 1 ? payment.endSplit : payment.startSplit}
+              accessibilityRole="button"
+              accessibilityLabel={
+                payment.pay.length > 1 ? "Pay with a single method" : "Split payment"
+              }
+              hitSlop={8}
+              style={({ pressed }) => ({
+                minHeight: 40,
+                justifyContent: "center",
+                paddingHorizontal: spacing[3],
+                borderRadius: radius.md,
+                backgroundColor: colors.surfaceSunken,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
+                {payment.pay.length > 1 ? "Single payment" : "Split payment"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        {coveredByHeld ? (
+          <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
+            Paid in full with the held payment. No money to take.
+          </Text>
+        ) : (
+          <>
+            {payment.pay.map((_, index) => (
+              <PaymentLineCard
+                key={index}
+                index={index}
+                payment={payment}
+                customerName={customerName}
+              />
+            ))}
+            {payment.remaining > 0 && lastMethodChosen ? (
+              <Pressable
+                onPress={payment.addLine}
+                accessibilityRole="button"
+                style={{
+                  height: 56,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.md,
+                  borderWidth: 2,
+                  borderStyle: "dashed",
+                  borderColor: colors.inkFaint,
+                }}
+              >
+                <Text style={[textStyle("body"), { color: colors.inkMuted, fontWeight: "600" }]}>
+                  + Add another payment &middot; {formatRupees(payment.remaining)} left
+                </Text>
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </View>
+    </View>
+  );
+
+  const formBottom = (
+    <View style={{ gap: spacing[2] }}>
+      <View style={{ gap: spacing[2] }}>
+        <BigButton
+          label={
+            payment.onAccount > 0 && payment.onAccount === bill.toPay
+              ? `Complete sale · ${formatRupees(payment.onAccount)} on account`
+              : `Complete sale · ${formatRupees(bill.toPay)}`
+          }
+          loading={submitting}
+          disabled={payment.missing !== null}
+          onPress={handleComplete}
+        />
+        <Text
+          style={[
+            textStyle("callout"),
+            { color: colors.inkMuted, textAlign: "center", minHeight: 22 },
+          ]}
+        >
+          {payment.missing ?? ""}
+        </Text>
+      </View>
+    </View>
+  );
+
+  // Wide: the button stays pinned under the payment details. A scroll is only a safety net for
+  // a very short screen; at normal tablet height everything fits and nothing scrolls.
+  const form = wide ? (
+    <View style={{ flex: 1, minHeight: 0, gap: spacing[3] }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {formTop}
+      </ScrollView>
+      {formBottom}
+    </View>
+  ) : (
+    <View style={{ gap: spacing[5] }}>
+      {formTop}
+      {formBottom}
+    </View>
+  );
+
+  return (
+    <DialogShell title="Payment" closeLabel="Close" onClose={onBack}>
+      {wide ? (
+        <View
+          style={{
+            flex: 1,
+            minHeight: 0,
+            flexDirection: "row",
+            gap: spacing[8],
+            padding: spacing[6],
+          }}
+        >
+          {summary}
+          {form}
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: spacing[5], gap: spacing[5] }}
+        >
+          {summary}
+          {form}
+        </ScrollView>
+      )}
+    </DialogShell>
+  );
+}
+
+/**
+ * The popup frame. Its backdrop does not close it, so a stray tap beside it can't throw away
+ * a half-entered payment; only Close (or the Android back key) does.
+ */
+function DialogShell({
+  title,
+  closeLabel,
+  onClose,
+  children,
+}: {
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { colors, spacing, radius, elevation } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const inset = width >= WIDE_BREAKPOINT ? spacing[6] : spacing[3];
+  const frame: ViewStyle = {
+    width: "100%",
+    maxWidth: 1040,
+    // A fixed height, so the popup never grows or shrinks as the payment changes.
+    height: Math.min(height - inset * 2, 780),
+    borderRadius: radius.md,
+    overflow: "hidden",
+    backgroundColor: colors.surfaceRaised,
+    ...elevation.lg.native,
+  };
+
+  return (
+    <RNModal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: inset,
+          backgroundColor: "rgba(0, 0, 0, 0.4)",
+        }}
+      >
+        <View style={frame}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingHorizontal: spacing[6],
+              paddingVertical: spacing[4],
+              borderBottomWidth: 1,
+              borderBottomColor: colors.inkFaint,
+            }}
+          >
+            <Text style={[textStyle("title2"), { color: colors.ink }]}>{title}</Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
+                minHeight: 48,
+                paddingHorizontal: spacing[5],
+                borderRadius: radius.md,
+                justifyContent: "center",
+                backgroundColor: colors.surfaceSunken,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>
+                {closeLabel}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={{ flex: 1, minHeight: 0 }}>{children}</View>
+        </View>
+      </View>
+    </RNModal>
+  );
+}
+
+function SummaryRow({
+  label,
+  value,
+  strong,
+  color,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  color?: string;
+}) {
+  const { colors } = useTheme();
+  const style = strong ? textStyle("title3") : textStyle("body");
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+      <Text style={[style, { color: strong ? colors.ink : colors.inkMuted }]}>{label}</Text>
+      <Text style={[style, { color: color ?? colors.ink, fontWeight: strong ? "700" : "500" }]}>
+        {value}
+      </Text>
+    </View>
+  );
+}

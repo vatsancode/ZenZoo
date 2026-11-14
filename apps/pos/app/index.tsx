@@ -18,7 +18,16 @@ export default function HomeScreen() {
       >
         View the style guide &rarr;
       </Link>
-      <Link href="/sign-in" style={[textStyle("callout"), { color: colors.accent }]}>
+      <Link href="/pair" style={[textStyle("callout"), { color: colors.accent }]}>
+        Pair this till &rarr;
+      </Link>
+      <Link href="/billing" style={[textStyle("callout"), { color: colors.accent }]}>
+        Billing &rarr;
+      </Link>
+      <Link href="/sales" style={[textStyle("callout"), { color: colors.accent }]}>
+        Sales &rarr;
+      </Link>
+      <Link href="/sign-in"style={[textStyle("callout"), { color: colors.accent }]}>
         Sign in &rarr;
       </Link>
     </View>

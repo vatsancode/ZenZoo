@@ -1,0 +1,207 @@
+import { useTheme } from "@zenzoo/design-tokens";
+import { Input, textStyle } from "@zenzoo/ui-native";
+import { useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { formatRupees } from "./money";
+import { useMenu, type MenuItem } from "./menu";
+
+const ALL_ID = "all";
+
+interface MenuPanelProps {
+  /** Width of the panel itself, so the grid can pick how many tiles fit. */
+  width: number;
+  quantityInCart: (itemId: string) => number;
+  onAdd: (item: MenuItem) => void;
+}
+
+const MIN_TILE = 210;
+const DIVIDER_OPACITY = 0.3;
+
+export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelProps) {
+  const { colors, spacing, radius } = useTheme();
+  const menu = useMenu();
+  const [categoryId, setCategoryId] = useState(ALL_ID);
+  const [query, setQuery] = useState("");
+
+  const tabs = [{ id: ALL_ID, name: "All" }, ...menu.categories.map(({ id, name }) => ({ id, name }))];
+  const searching = query.trim().length > 0;
+  // Disabled items are already last in each list (see menu.ts).
+  const items = searching
+    ? menu.all.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase()))
+    : categoryId === ALL_ID
+      ? menu.all
+      : (menu.categories.find((category) => category.id === categoryId)?.items ?? menu.all);
+
+  const gap = spacing[3];
+  const inner = width - spacing[4] * 2;
+  const columns = Math.max(2, Math.floor((inner + gap) / (MIN_TILE + gap)));
+  const tileWidth = Math.floor((inner - gap * (columns - 1)) / columns);
+
+  function pickCategory(id: string) {
+    setQuery("");
+    setCategoryId(id);
+  }
+
+  return (
+    <View style={{ flex: 1 }}>
+      {/* Split between the order chips above and the search below. */}
+      <View
+        style={{
+          height: 1,
+          marginTop: spacing[4],
+          backgroundColor: colors.inkFaint,
+          opacity: DIVIDER_OPACITY,
+        }}
+      />
+
+      <View style={{ paddingHorizontal: spacing[4], paddingTop: spacing[4] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+          <Input
+            placeholder="Search items"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+            style={{ flex: 1, height: 56, fontSize: 18, borderRadius: radius.md }}
+          />
+          {searching ? (
+            <Pressable
+              onPress={() => setQuery("")}
+              accessibilityRole="button"
+              style={{
+                height: 56,
+                paddingHorizontal: spacing[5],
+                borderRadius: radius.md,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.surfaceSunken,
+              }}
+            >
+              <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>Clear</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={{ paddingTop: spacing[4], paddingBottom: spacing[5] }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: spacing[4], gap: spacing[2] }}
+        >
+          {tabs.map((tab) => {
+            const active = !searching && tab.id === categoryId;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => pickCategory(tab.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={{
+                  height: 52,
+                  paddingHorizontal: spacing[6],
+                  borderRadius: radius.md,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? colors.accent : colors.surfaceSunken,
+                }}
+              >
+                <Text
+                  style={[
+                    textStyle("body"),
+                    { color: active ? colors.onAccent : colors.ink, fontWeight: "600" },
+                  ]}
+                >
+                  {tab.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Split between the controls above and the items below. */}
+      <View style={{ height: 1, backgroundColor: colors.inkFaint, opacity: DIVIDER_OPACITY }} />
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: spacing[4] }}
+      >
+        {items.length === 0 ? (
+          <Text style={[textStyle("body"), { color: colors.inkMuted, paddingVertical: spacing[8] }]}>
+            No items match "{query.trim()}".
+          </Text>
+        ) : (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap }}>
+            {items.map((item) => {
+              const inCart = quantityInCart(item.id);
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => onAdd(item)}
+                  disabled={item.disabled}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: item.disabled }}
+                  accessibilityLabel={
+                    item.disabled
+                      ? `${item.name}, disabled in catalogue`
+                      : `Add ${item.name}, ${formatRupees(item.price)}`
+                  }
+                  style={({ pressed }) => ({
+                    width: tileWidth,
+                    minHeight: 144,
+                    padding: spacing[5],
+                    borderRadius: radius.md,
+                    justifyContent: "space-between",
+                    backgroundColor: colors.surfaceSunken,
+                    borderWidth: 2,
+                    borderColor: inCart > 0 && !item.disabled ? colors.accent : "transparent",
+                    opacity: item.disabled ? 0.5 : pressed ? 0.7 : 1,
+                  })}
+                >
+                  <View style={{ gap: spacing[1] }}>
+                    <Text style={[textStyle("title3"), { color: colors.ink, fontWeight: "600" }]}>
+                      {item.name}
+                    </Text>
+                    {item.disabled ? (
+                      <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+                        Disabled in catalogue
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+                  >
+                    <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
+                      {formatRupees(item.price)}
+                    </Text>
+                    {item.disabled ? (
+                      <View
+                        style={{
+                          paddingHorizontal: spacing[3],
+                          paddingVertical: spacing[1],
+                          borderRadius: radius.full,
+                          backgroundColor: colors.inkFaint,
+                        }}
+                      >
+                        <Text
+                          style={[textStyle("caption"), { color: colors.surfaceCanvas, fontWeight: "700" }]}
+                        >
+                          DISABLED
+                        </Text>
+                      </View>
+                    ) : inCart > 0 ? (
+                      <Text style={[textStyle("body"), { color: colors.accent, fontWeight: "700" }]}>
+                        x{inCart}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}

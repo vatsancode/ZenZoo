@@ -1,0 +1,297 @@
+import { parseTypedDiscount, priceCart, type Paise } from "@zenzoo/pricing";
+import { useMemo, useRef, useState } from "react";
+import { findMenuItem, type MenuItem } from "./menu";
+import { MOCK_QR_ORDERS, type QrOrder } from "./qrOrders";
+
+export interface BillLine {
+  id: string;
+  itemId: string;
+  name: string;
+  unitPrice: Paise;
+  quantity: number;
+  note: string;
+}
+
+export type DiscountKind = "amount" | "percent";
+
+export interface PosBill {
+  id: string;
+  label: string;
+  source: "counter" | "qr";
+  /** Set when this bill came from a QR order. */
+  qrOrderId?: string;
+  lines: BillLine[];
+  discountText: string;
+  discountKind: DiscountKind;
+  heldApplied: boolean;
+}
+
+// UI-stage mock: a payment a customer left earlier, held for their next bill.
+// The real feature (who holds it, how it is applied) is still to be designed.
+export const MOCK_HELD_PAYMENT = { customer: "Ravi K.", amount: 20000 as Paise };
+
+let lineSeq = 0;
+function lineId(itemId: string) {
+  lineSeq += 1;
+  return `${itemId}-${lineSeq}`;
+}
+
+function emptyBill(number: number): PosBill {
+  return {
+    id: `bill-${number}`,
+    label: `Bill ${number}`,
+    source: "counter",
+    lines: [],
+    discountText: "",
+    discountKind: "percent",
+    heldApplied: false,
+  };
+}
+
+function billFromQrOrder(order: QrOrder): PosBill {
+  const lines: BillLine[] = [];
+  for (const line of order.lines) {
+    const item = findMenuItem(line.itemId);
+    if (!item) continue;
+    lines.push({
+      id: lineId(item.id),
+      itemId: item.id,
+      name: item.name,
+      unitPrice: item.price,
+      quantity: line.quantity,
+      note: line.note,
+    });
+  }
+  return {
+    id: `bill-${order.id}`,
+    label: `QR · ${order.table}`,
+    source: "qr",
+    qrOrderId: order.id,
+    lines,
+    discountText: "",
+    discountKind: "percent",
+    heldApplied: false,
+  };
+}
+
+/** What a list of lines comes to, with no discount - for showing a total on a list card. */
+export function linesTotal(lines: { unitPrice: Paise; quantity: number }[]): Paise {
+  return priceCart({ lines }).total;
+}
+
+/** What a QR order comes to, before any discount. */
+export function qrOrderTotal(order: QrOrder): Paise {
+  return linesTotal(
+    order.lines.flatMap((line) => {
+      const item = findMenuItem(line.itemId);
+      return item ? [{ unitPrice: item.price, quantity: line.quantity }] : [];
+    }),
+  );
+}
+
+/**
+ * The till's open bills and incoming QR orders. Several bills can be open at once; one is
+ * active and shown in the cart. The fields of the active bill are flattened onto the result
+ * so the cart can read `lines`, `priced`, `toPay` directly.
+ */
+export function usePosBills() {
+  const counter = useRef(1);
+  const [bills, setBills] = useState<PosBill[]>(() => [emptyBill(1)]);
+  const [activeId, setActiveId] = useState("bill-1");
+  const [qrOrders, setQrOrders] = useState<QrOrder[]>(MOCK_QR_ORDERS);
+  // The line just deleted, so a slip of the finger can be undone. Only shown on its own bill.
+  const [lastRemoved, setLastRemoved] = useState<{
+    billId: string;
+    line: BillLine;
+    index: number;
+  } | null>(null);
+
+  const active = bills.find((bill) => bill.id === activeId) ?? bills[0] ?? emptyBill(1);
+
+  const priced = useMemo(
+    () =>
+      priceCart({
+        lines: active.lines.map((line) => ({ unitPrice: line.unitPrice, quantity: line.quantity })),
+        billDiscount: parseTypedDiscount(active.discountText, active.discountKind),
+      }),
+    [active.lines, active.discountText, active.discountKind],
+  );
+
+  const heldUsed = active.heldApplied ? Math.min(MOCK_HELD_PAYMENT.amount, priced.total) : 0;
+  const toPay = priced.total - heldUsed;
+  const itemCount = active.lines.reduce((sum, line) => sum + line.quantity, 0);
+
+  function updateActive(change: (bill: PosBill) => PosBill) {
+    setBills((current) => current.map((bill) => (bill.id === active.id ? change(bill) : bill)));
+  }
+
+  function add(item: MenuItem) {
+    updateActive((bill) => {
+      const existing = bill.lines.find((line) => line.itemId === item.id);
+      if (existing) {
+        return {
+          ...bill,
+          lines: bill.lines.map((line) =>
+            line.id === existing.id ? { ...line, quantity: line.quantity + 1 } : line,
+          ),
+        };
+      }
+      return {
+        ...bill,
+        lines: [
+          ...bill.lines,
+          {
+            id: lineId(item.id),
+            itemId: item.id,
+            name: item.name,
+            unitPrice: item.price,
+            quantity: 1,
+            note: "",
+          },
+        ],
+      };
+    });
+  }
+
+  function setQuantity(id: string, quantity: number) {
+    updateActive((bill) => ({
+      ...bill,
+      lines:
+        quantity <= 0
+          ? bill.lines.filter((line) => line.id !== id)
+          : bill.lines.map((line) => (line.id === id ? { ...line, quantity } : line)),
+    }));
+  }
+
+  /**
+   * Adds or takes away from a line's quantity (never below 1; use removeLine to delete).
+   * Works from the latest state, so several quick taps in a row all count.
+   */
+  function changeQuantity(id: string, delta: number) {
+    updateActive((bill) => ({
+      ...bill,
+      lines: bill.lines.map((line) =>
+        line.id === id ? { ...line, quantity: Math.max(1, line.quantity + delta) } : line,
+      ),
+    }));
+  }
+
+  function removeLine(id: string) {
+    const index = active.lines.findIndex((line) => line.id === id);
+    const line = active.lines[index];
+    if (!line) return;
+    setLastRemoved({ billId: active.id, line, index });
+    updateActive((bill) => ({ ...bill, lines: bill.lines.filter((l) => l.id !== id) }));
+  }
+
+  function undoRemove() {
+    if (!lastRemoved || lastRemoved.billId !== active.id) return;
+    const { line, index } = lastRemoved;
+    setLastRemoved(null);
+    updateActive((bill) => {
+      const same = bill.lines.find((l) => l.itemId === line.itemId);
+      if (same) {
+        return {
+          ...bill,
+          lines: bill.lines.map((l) =>
+            l.id === same.id ? { ...l, quantity: l.quantity + line.quantity } : l,
+          ),
+        };
+      }
+      const lines = [...bill.lines];
+      lines.splice(Math.min(index, lines.length), 0, line);
+      return { ...bill, lines };
+    });
+  }
+
+  function setNote(id: string, note: string) {
+    updateActive((bill) => ({
+      ...bill,
+      lines: bill.lines.map((line) => (line.id === id ? { ...line, note } : line)),
+    }));
+  }
+
+  function newBill() {
+    // Already on a blank counter bill: reuse it instead of piling up empty ones.
+    if (active.source === "counter" && active.lines.length === 0) return;
+    counter.current += 1;
+    const bill = emptyBill(counter.current);
+    setBills((current) => [...current, bill]);
+    setActiveId(bill.id);
+  }
+
+  function switchBill(id: string) {
+    setActiveId(id);
+  }
+
+  /** Opens a QR order as a bill with its items filled in (or jumps to it if already open). */
+  function openQrOrder(orderId: string) {
+    const existing = bills.find((bill) => bill.qrOrderId === orderId);
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    const order = qrOrders.find((candidate) => candidate.id === orderId);
+    if (!order) return;
+    const bill = billFromQrOrder(order);
+    const replaceBlank = active.source === "counter" && active.lines.length === 0;
+    setBills((current) => [...current.filter((b) => !(replaceBlank && b.id === active.id)), bill]);
+    setActiveId(bill.id);
+  }
+
+  /**
+   * Takes a bill off the till: thrown away (void) or paid (finish). Either way a QR order's bill
+   * also clears the order itself.
+   */
+  function removeBill(id: string) {
+    const bill = bills.find((candidate) => candidate.id === id);
+    if (!bill) return;
+    if (bill.qrOrderId) {
+      setQrOrders((current) => current.filter((order) => order.id !== bill.qrOrderId));
+    }
+    const remaining = bills.filter((candidate) => candidate.id !== id);
+    if (remaining.length === 0) {
+      counter.current += 1;
+      const fresh = emptyBill(counter.current);
+      setBills([fresh]);
+      setActiveId(fresh.id);
+      return;
+    }
+    setBills(remaining);
+    if (activeId === id) setActiveId(remaining[remaining.length - 1]?.id ?? remaining[0]!.id);
+  }
+
+  return {
+    bills,
+    active,
+    qrOrders,
+    lines: active.lines,
+    priced,
+    itemCount,
+    discountText: active.discountText,
+    discountKind: active.discountKind,
+    heldApplied: active.heldApplied,
+    heldUsed,
+    toPay,
+    add,
+    setQuantity,
+    changeQuantity,
+    removeLine,
+    undoRemove,
+    dismissRemoved: () => setLastRemoved(null),
+    removedLine: lastRemoved && lastRemoved.billId === active.id ? lastRemoved.line : null,
+    setNote,
+    setDiscountText: (text: string) => updateActive((bill) => ({ ...bill, discountText: text })),
+    setDiscountKind: (kind: DiscountKind) =>
+      updateActive((bill) => ({ ...bill, discountKind: kind })),
+    setHeldApplied: (applied: boolean) =>
+      updateActive((bill) => ({ ...bill, heldApplied: applied })),
+    newBill,
+    switchBill,
+    openQrOrder,
+    voidBill: removeBill,
+    finishBill: removeBill,
+  };
+}
+
+export type Bill = ReturnType<typeof usePosBills>;

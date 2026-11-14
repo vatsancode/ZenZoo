@@ -1,0 +1,402 @@
+import { useTheme } from "@zenzoo/design-tokens";
+import { Input, textStyle } from "@zenzoo/ui-native";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import BigButton from "../../components/BigButton";
+import TrashIcon from "../../components/TrashIcon";
+import { formatRupees } from "./money";
+import { MOCK_HELD_PAYMENT, type Bill, type DiscountKind } from "./usePosBills";
+
+interface CartPanelProps {
+  bill: Bill;
+  onCharge: () => void;
+}
+
+export default function CartPanel({ bill, onCharge }: CartPanelProps) {
+  const { colors, spacing, radius } = useTheme();
+  const [noteOpenId, setNoteOpenId] = useState<string | null>(null);
+  const [confirmingVoid, setConfirmingVoid] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
+  const empty = bill.lines.length === 0;
+  // A blank counter bill has nothing to void. A QR bill can always be rejected.
+  const canVoid = !empty || bill.active.source === "qr";
+
+  // The undo bar goes away on its own after a few seconds.
+  const removedLine = bill.removedLine;
+  useEffect(() => {
+    if (!removedLine) return;
+    const timer = setTimeout(bill.dismissRemoved, 6000);
+    return () => clearTimeout(timer);
+  }, [removedLine]);
+
+  function closeVoid() {
+    setConfirmingVoid(false);
+    setVoidReason("");
+  }
+
+  function confirmVoid() {
+    bill.voidBill(bill.active.id);
+    closeVoid();
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surfaceRaised }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: spacing[4],
+        }}
+      >
+        <Text style={[textStyle("title3"), { color: colors.ink }]}>{bill.active.label}</Text>
+        {canVoid && !confirmingVoid ? (
+          <Pressable
+            onPress={() => setConfirmingVoid(true)}
+            accessibilityRole="button"
+            hitSlop={12}
+          >
+            <Text style={[textStyle("callout"), { color: colors.danger, fontWeight: "600" }]}>
+              Void bill
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {confirmingVoid ? (
+        <View
+          style={{
+            gap: spacing[3],
+            marginHorizontal: spacing[4],
+            marginBottom: spacing[3],
+            padding: spacing[4],
+            borderRadius: radius.lg,
+            borderWidth: 2,
+            borderColor: colors.danger,
+            backgroundColor: colors.surfaceSunken,
+          }}
+        >
+          <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
+            {bill.active.source === "qr"
+              ? "Void this bill? The customer's QR order is rejected."
+              : "Void this bill? Its items are thrown away."}
+          </Text>
+          <Input
+            placeholder="Reason (optional)"
+            value={voidReason}
+            onChangeText={setVoidReason}
+            style={{ height: 52 }}
+          />
+          <View style={{ flexDirection: "row", gap: spacing[3] }}>
+            <View style={{ flex: 1 }}>
+              <BigButton label="Keep" variant="secondary" onPress={closeVoid} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Pressable
+                onPress={confirmVoid}
+                accessibilityRole="button"
+                style={({ pressed }) => ({
+                  height: 72,
+                  borderRadius: radius.full,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: colors.danger,
+                  opacity: pressed ? 0.85 : 1,
+                })}
+              >
+                <Text style={[textStyle("title3"), { color: colors.onAccent }]}>Void</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {removedLine ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginHorizontal: spacing[4],
+            marginBottom: spacing[3],
+            paddingVertical: spacing[2],
+            paddingLeft: spacing[4],
+            paddingRight: spacing[2],
+            borderRadius: radius.md,
+            backgroundColor: colors.ink,
+          }}
+        >
+          <Text style={[textStyle("callout"), { color: colors.surfaceCanvas, flex: 1 }]}>
+            Removed {removedLine.name}
+          </Text>
+          <Pressable
+            onPress={bill.undoRemove}
+            accessibilityRole="button"
+            style={{ minHeight: 44, paddingHorizontal: spacing[4], justifyContent: "center" }}
+          >
+            <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
+              Undo
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: spacing[4], gap: spacing[3] }}
+      >
+        {empty ? (
+          <Text style={[textStyle("body"), { color: colors.inkMuted, paddingVertical: spacing[8] }]}>
+            Tap an item to add it to the bill.
+          </Text>
+        ) : (
+          bill.lines.map((line, index) => (
+            <View
+              key={line.id}
+              style={{
+                gap: spacing[3],
+                padding: spacing[4],
+                borderRadius: radius.md,
+                backgroundColor: colors.surfaceSunken,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700" }]}>
+                    {line.name}
+                  </Text>
+                  <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+                    {formatRupees(line.unitPrice)} each
+                  </Text>
+                </View>
+                <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700" }]}>
+                  {formatRupees(bill.priced.lines[index]?.gross ?? 0)}
+                </Text>
+                <DeleteButton name={line.name} onPress={() => bill.removeLine(line.id)} />
+              </View>
+
+              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+                <StepButton
+                  label={"−"}
+                  description="Decrease quantity"
+                  disabled={line.quantity <= 1}
+                  onPress={() => bill.changeQuantity(line.id, -1)}
+                />
+                <Text
+                  selectable={false}
+                  style={[
+                    textStyle("title2"),
+                    { color: colors.ink, minWidth: 48, textAlign: "center" },
+                  ]}
+                >
+                  {line.quantity}
+                </Text>
+                <StepButton
+                  label="+"
+                  description="Increase quantity"
+                  onPress={() => bill.changeQuantity(line.id, 1)}
+                />
+                <View style={{ flex: 1 }} />
+                <Pressable
+                  onPress={() => setNoteOpenId(noteOpenId === line.id ? null : line.id)}
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  style={{ paddingVertical: spacing[2] }}
+                >
+                  <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
+                    {line.note ? "Edit note" : "Add note"}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {noteOpenId === line.id ? (
+                <Input
+                  placeholder="e.g. no sugar, extra hot"
+                  value={line.note}
+                  onChangeText={(text) => bill.setNote(line.id, text)}
+                  style={{ height: 52 }}
+                />
+              ) : line.note ? (
+                <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+                  Note: {line.note}
+                </Text>
+              ) : null}
+            </View>
+          ))
+        )}
+      </ScrollView>
+
+      <View style={{ padding: spacing[4], gap: spacing[3] }}>
+        <DiscountRow bill={bill} />
+
+        {MOCK_HELD_PAYMENT.amount > 0 ? (
+          <Pressable
+            onPress={() => bill.setHeldApplied(!bill.heldApplied)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: bill.heldApplied }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: spacing[3],
+              padding: spacing[3],
+              borderRadius: radius.lg,
+              borderWidth: 2,
+              borderColor: bill.heldApplied ? colors.accent : colors.surfaceSunken,
+              backgroundColor: colors.surfaceSunken,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
+                Held payment: {formatRupees(MOCK_HELD_PAYMENT.amount)}
+              </Text>
+              <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
+                {MOCK_HELD_PAYMENT.customer} paid earlier
+              </Text>
+            </View>
+            <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
+              {bill.heldApplied ? "Applied" : "Apply"}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <View style={{ gap: spacing[1] }}>
+          <TotalRow label="Subtotal" value={formatRupees(bill.priced.subtotal)} />
+          {bill.priced.lineDiscounts + bill.priced.billDiscount > 0 ? (
+            <TotalRow
+              label="Discount"
+              value={`-${formatRupees(bill.priced.lineDiscounts + bill.priced.billDiscount)}`}
+            />
+          ) : null}
+          {bill.heldUsed > 0 ? (
+            <TotalRow label="Held payment" value={`-${formatRupees(bill.heldUsed)}`} />
+          ) : null}
+          <TotalRow label="To pay" value={formatRupees(bill.toPay)} strong />
+        </View>
+
+        <BigButton
+          label={empty ? "Charge" : `Charge ${formatRupees(bill.toPay)}`}
+          disabled={empty}
+          onPress={onCharge}
+        />
+      </View>
+    </View>
+  );
+}
+
+function StepButton({
+  label,
+  description,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  description: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const { colors, radius } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={description}
+      style={({ pressed }) => ({
+        width: 56,
+        height: 56,
+        borderRadius: radius.md,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed ? colors.accent : colors.surfaceCanvas,
+        opacity: disabled ? 0.35 : 1,
+      })}
+    >
+      <Text selectable={false} style={[textStyle("title1"), { color: colors.ink }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function DeleteButton({ name, onPress }: { name: string; onPress: () => void }) {
+  const { colors, radius } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Remove ${name}`}
+      hitSlop={6}
+      style={({ pressed }) => ({
+        width: 48,
+        height: 48,
+        borderRadius: radius.md,
+        alignItems: "center",
+        justifyContent: "center",
+        // Quiet at rest so it isn't hit by accident; turns red only while pressed.
+        backgroundColor: pressed ? colors.danger : "transparent",
+      })}
+    >
+      {({ pressed }) => <TrashIcon color={pressed ? colors.onAccent : colors.inkFaint} />}
+    </Pressable>
+  );
+}
+
+function DiscountRow({ bill }: { bill: Bill }) {
+  const { colors, spacing, radius } = useTheme();
+  const kinds: { kind: DiscountKind; label: string }[] = [
+    { kind: "percent", label: "%" },
+    { kind: "amount", label: "₹" },
+  ];
+
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+      <Input
+        keyboardType="decimal-pad"
+        placeholder="Bill discount"
+        value={bill.discountText}
+        onChangeText={bill.setDiscountText}
+        style={{ flex: 1, height: 52 }}
+      />
+      {kinds.map(({ kind, label }) => {
+        const active = bill.discountKind === kind;
+        return (
+          <Pressable
+            key={kind}
+            onPress={() => bill.setDiscountKind(kind)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: radius.md,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: active ? colors.accent : colors.surfaceSunken,
+            }}
+          >
+            <Text
+              style={[
+                textStyle("title3"),
+                { color: active ? colors.onAccent : colors.ink },
+              ]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function TotalRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  const { colors } = useTheme();
+  const style = strong ? textStyle("title3") : textStyle("callout");
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <Text style={[style, { color: strong ? colors.ink : colors.inkMuted }]}>{label}</Text>
+      <Text style={[style, { color: colors.ink, fontWeight: strong ? "700" : "500" }]}>{value}</Text>
+    </View>
+  );
+}

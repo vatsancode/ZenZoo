@@ -1,0 +1,142 @@
+import { useTheme } from "@zenzoo/design-tokens";
+import { textStyle } from "@zenzoo/ui-native";
+import { useRouter } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import {
+  Animated,
+  Easing,
+  Modal,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+
+export type MenuTarget = "billing" | "sales" | "catalogue";
+
+const ITEMS: { id: MenuTarget; label: string; href: "/billing" | "/sales" | "/catalogue" }[] = [
+  { id: "billing", label: "Billing", href: "/billing" },
+  { id: "sales", label: "Sales", href: "/sales" },
+  { id: "catalogue", label: "Catalogue", href: "/catalogue" },
+];
+
+const DRAWER_WIDTH = 300;
+// Quick enough to feel instant, slow enough to see where the menu came from.
+const SLIDE_MS = 160;
+
+interface SideMenuProps {
+  open: boolean;
+  onClose: () => void;
+  /** The screen the menu was opened from. */
+  current: MenuTarget;
+}
+
+/** The sidebar behind the hamburger icon: slides in from the left edge. */
+export default function SideMenu({ open, onClose, current }: SideMenuProps) {
+  const { colors, spacing, radius, elevation } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const router = useRouter();
+  const drawerWidth = Math.min(DRAWER_WIDTH, windowWidth * 0.85);
+
+  // The Modal stays on screen until the slide-out has finished.
+  const [mounted, setMounted] = useState(open);
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.timing(progress, {
+      toValue: open ? 1 : 0,
+      duration: SLIDE_MS,
+      easing: open ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    });
+    if (open) {
+      setMounted(true);
+      animation.start();
+    } else {
+      animation.start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+    return () => animation.stop();
+  }, [open, progress]);
+
+  function go(item: (typeof ITEMS)[number]) {
+    onClose();
+    // `navigate` returns to a screen already open (keeping its bills) instead of stacking a copy.
+    if (item.id !== current) router.navigate(item.href);
+  }
+
+  return (
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        {/* Dimmed backdrop: tapping it closes the menu. */}
+        <Animated.View
+          style={{
+            ...absoluteFill,
+            backgroundColor: "rgba(0, 0, 0, 0.4)",
+            opacity: progress,
+          }}
+        >
+          <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close menu" />
+        </Animated.View>
+
+        <Animated.View
+          style={{
+            width: drawerWidth,
+            backgroundColor: colors.surfaceRaised,
+            padding: spacing[5],
+            gap: spacing[6],
+            transform: [
+              {
+                translateX: progress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-drawerWidth, 0],
+                }),
+              },
+            ],
+            ...elevation.lg.native,
+          }}
+        >
+          <View style={{ gap: spacing[1], paddingTop: spacing[2] }}>
+            <Text style={[textStyle("title2"), { color: colors.ink }]}>ZenZoo POS</Text>
+            <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>Counter 1</Text>
+          </View>
+
+          <View style={{ gap: spacing[2] }}>
+            {ITEMS.map((item) => {
+              const active = item.id === current;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => go(item)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => ({
+                    height: 64,
+                    paddingHorizontal: spacing[5],
+                    borderRadius: radius.md,
+                    justifyContent: "center",
+                    backgroundColor: active ? colors.accent : "transparent",
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Text
+                    style={[
+                      textStyle("body"),
+                      { color: active ? colors.onAccent : colors.ink, fontWeight: "700" },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+const absoluteFill = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;

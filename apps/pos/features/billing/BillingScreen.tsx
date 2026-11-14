@@ -1,0 +1,138 @@
+import { useTheme } from "@zenzoo/design-tokens";
+import { textStyle } from "@zenzoo/ui-native";
+import { useState } from "react";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import SideMenu from "../../components/SideMenu";
+import CartPanel from "./CartPanel";
+import MenuPanel from "./MenuPanel";
+import OrderChips from "./OrderChips";
+import { formatRupees } from "./money";
+import PaymentDialog from "../payment/PaymentDialog";
+import { usePosBills } from "./usePosBills";
+
+// Menu and cart side by side on tablets and desktop; menu with a cart bar on phones.
+const WIDE_BREAKPOINT = 900;
+const CART_WIDTH = 420;
+
+export default function BillingScreen() {
+  const { colors, spacing, radius } = useTheme();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
+  const bill = usePosBills();
+  const [cartOpen, setCartOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  function quantityInCart(itemId: string) {
+    return bill.lines.find((line) => line.itemId === itemId)?.quantity ?? 0;
+  }
+
+  function handleCharge() {
+    if (bill.lines.length > 0) setPaying(true);
+  }
+
+  function handlePaid() {
+    bill.finishBill(bill.active.id);
+    setPaying(false);
+    setCartOpen(false);
+  }
+
+  function handleNewBill() {
+    bill.newBill();
+    setCartOpen(false);
+  }
+
+  function handleOpenQrOrder(orderId: string) {
+    bill.openQrOrder(orderId);
+    setCartOpen(true);
+  }
+
+  const openQrIds = bill.bills.flatMap((b) => (b.qrOrderId ? [b.qrOrderId] : []));
+  const newQrOrders = bill.qrOrders.filter((order) => !openQrIds.includes(order.id));
+
+  const left = (
+    <View style={{ flex: 1 }}>
+      <OrderChips
+        bills={bill.bills}
+        activeId={bill.active.id}
+        newQrOrders={newQrOrders}
+        onNew={handleNewBill}
+        onMenu={() => setMenuOpen(true)}
+        onSwitch={bill.switchBill}
+        onOpenQr={handleOpenQrOrder}
+      />
+      <MenuPanel
+        width={wide ? width - CART_WIDTH : width}
+        quantityInCart={quantityInCart}
+        onAdd={bill.add}
+      />
+      <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} current="billing" />
+    </View>
+  );
+
+  // Payment opens as a popup over the till, so the bill stays visible behind it.
+  const dialog = paying ? (
+    <PaymentDialog bill={bill} onBack={() => setPaying(false)} onDone={handlePaid} />
+  ) : null;
+
+  if (wide) {
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surfaceCanvas }}>
+        {left}
+        <View style={{ width: CART_WIDTH, borderLeftWidth: 1, borderLeftColor: colors.inkFaint }}>
+          <CartPanel bill={bill} onCharge={handleCharge} />
+        </View>
+        {dialog}
+      </View>
+    );
+  }
+
+  if (cartOpen) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.surfaceRaised }}>
+        <Pressable
+          onPress={() => setCartOpen(false)}
+          accessibilityRole="button"
+          style={{ padding: spacing[4] }}
+        >
+          <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
+            &larr; Back
+          </Text>
+        </Pressable>
+        <CartPanel bill={bill} onCharge={handleCharge} />
+        {dialog}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}>
+      {left}
+      {bill.itemCount > 0 ? (
+        <Pressable
+          onPress={() => setCartOpen(true)}
+          accessibilityRole="button"
+          style={{
+            margin: spacing[4],
+            height: 72,
+            paddingHorizontal: spacing[6],
+            borderRadius: radius.md,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            backgroundColor: colors.accent,
+          }}
+        >
+          <Text style={[textStyle("title3"), { color: colors.onAccent }]}>
+            {bill.active.label} &middot; {bill.itemCount}{" "}
+            {bill.itemCount === 1 ? "item" : "items"}
+          </Text>
+          <Text style={[textStyle("title3"), { color: colors.onAccent }]}>
+            {formatRupees(bill.toPay)}
+          </Text>
+        </Pressable>
+      ) : null}
+      {dialog}
+    </View>
+  );
+}

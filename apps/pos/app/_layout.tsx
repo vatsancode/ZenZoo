@@ -13,6 +13,7 @@ import {
 } from "@expo-google-fonts/manrope";
 import { ThemeProvider } from "@zenzoo/ui-native";
 import { Stack } from "expo-router";
+import { ToastProvider } from "../components/Toast";
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -34,7 +35,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <Stack />
+      <ToastProvider>
+        <Stack />
+      </ToastProvider>
     </ThemeProvider>
   );
 }
