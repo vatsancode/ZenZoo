@@ -13,12 +13,13 @@ import {
   useWindowDimensions,
 } from "react-native";
 
-export type MenuTarget = "billing" | "sales" | "catalogue";
+export type MenuTarget = "billing" | "sales" | "catalogue" | "settings";
 
-const ITEMS: { id: MenuTarget; label: string; href: "/billing" | "/sales" | "/catalogue" }[] = [
+const ITEMS: { id: MenuTarget; label: string; href: "/billing" | "/sales" | "/catalogue" | "/settings" }[] = [
   { id: "billing", label: "Billing", href: "/billing" },
   { id: "sales", label: "Sales", href: "/sales" },
   { id: "catalogue", label: "Catalogue", href: "/catalogue" },
+  { id: "settings", label: "Settings", href: "/settings" },
 ];
 
 const DRAWER_WIDTH = 300;

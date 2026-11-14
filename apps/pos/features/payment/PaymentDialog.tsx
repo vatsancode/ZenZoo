@@ -13,9 +13,14 @@ import {
 import BigButton from "../../components/BigButton";
 import { formatRupees } from "../billing/money";
 import type { Bill } from "../billing/usePosBills";
+import { receiptFromBill } from "../receipt/buildReceipt";
+import type { ReceiptData } from "../receipt/receipt";
+import ReceiptPreview from "../receipt/ReceiptPreview";
+import { usePrint } from "../receipt/usePrint";
 import CustomerPicker from "./CustomerPicker";
 import PaymentLineCard from "./PaymentLineCard";
 import { WALK_IN_NAME } from "./customers";
+import { ON_ACCOUNT } from "./paymentOptions";
 import { usePayment } from "./usePayment";
 
 // Bill summary beside the payment form on tablets and desktop; stacked on phones.
@@ -36,6 +41,9 @@ interface CompletedSale {
   onAccount: number;
   changeGiven: number;
   methods: string[];
+  receipt: ReceiptData;
+  /** The receipt went to the printer by itself, so the popup can close by itself too. */
+  autoPrinted: boolean;
 }
 
 export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogProps) {
@@ -47,9 +55,14 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   const [done, setDone] = useState<CompletedSale | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(CONFIRMATION_SECONDS);
 
-  // Once the sale is complete, count down and close the popup on its own.
+  const receiptPrint = usePrint();
+
+  // Once the sale is complete: print by itself if the till is set to, and only then count down and
+  // close the popup on its own. Otherwise it stays, so the cashier can read the receipt and print it.
   useEffect(() => {
     if (!done) return;
+    if (done.autoPrinted) void receiptPrint.print(done.receipt);
+    if (!done.autoPrinted) return;
     setSecondsLeft(CONFIRMATION_SECONDS);
     const tick = setInterval(() => setSecondsLeft((left) => Math.max(left - 1, 0)), 1000);
     const close = setTimeout(onDone, CONFIRMATION_SECONDS * 1000);
@@ -60,7 +73,6 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   }, [done]);
 
   const customerName = payment.customer?.name ?? WALK_IN_NAME;
-  const coveredByHeld = bill.toPay === 0 && bill.heldUsed > 0;
   const lastMethodChosen = (payment.pay[payment.pay.length - 1]?.method ?? "") !== "";
 
   async function handleComplete() {
@@ -69,64 +81,99 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     // UI stage: the real sale is saved through the server (or queued when offline).
     await new Promise((resolve) => setTimeout(resolve, 700));
     setSubmitting(false);
+    const methods = payment.pay.flatMap((line, index) => {
+      const name = payment.methodChips.find((m) => m.code === line.method)?.name;
+      return name ? [{ label: line.method === ON_ACCOUNT ? "On account" : name, amount: payment.amounts[index] ?? 0 }] : [];
+    });
     setDone({
       customerName,
       paidNow: bill.toPay - payment.onAccount,
       onAccount: payment.onAccount,
       changeGiven: payment.changeGiven,
-      methods: payment.pay.flatMap((line, index) => {
-        const name = payment.methodChips.find((m) => m.code === line.method)?.name;
-        return name ? [`${name} ${formatRupees(payment.amounts[index] ?? 0)}`] : [];
-      }),
+      methods: methods.map((m) => `${m.label} ${formatRupees(m.amount)}`),
+      receipt: receiptFromBill(bill, customerName, methods, payment.changeGiven),
+      autoPrinted: receiptPrint.settings.autoPrint && receiptPrint.settings.configured,
     });
   }
 
   if (done) {
-    return (
-      <DialogShell title="Sale complete" closeLabel="Close" onClose={onDone}>
+    const receiptLines = receiptPrint.linesFor(done.receipt);
+    const confirmation = (
+      <View style={{ gap: spacing[6] }}>
+        <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
+          {done.customerName}
+          {done.methods.length ? ` · ${done.methods.join(" + ")}` : ""}
+        </Text>
+
         <View
           style={{
-            flex: 1,
-            justifyContent: "center",
+            gap: spacing[4],
             padding: spacing[6],
-            gap: spacing[6],
-            alignSelf: "center",
-            width: "100%",
-            maxWidth: 560,
+            borderRadius: radius.md,
+            backgroundColor: colors.surfaceSunken,
           }}
         >
-          <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
-            {done.customerName}
-            {done.methods.length ? ` · ${done.methods.join(" + ")}` : ""}
-          </Text>
+          <SummaryRow label="Paid now" value={formatRupees(done.paidNow)} strong />
+          {done.onAccount > 0 ? (
+            <SummaryRow label="On account" value={formatRupees(done.onAccount)} />
+          ) : null}
+          {done.changeGiven > 0 ? (
+            <SummaryRow
+              label="Change given back"
+              value={formatRupees(done.changeGiven)}
+              color={colors.success}
+              strong
+            />
+          ) : null}
+        </View>
 
+        <View style={{ gap: spacing[3] }}>
+          <BigButton
+            label="Print receipt"
+            variant="secondary"
+            loading={receiptPrint.printing}
+            onPress={() => void receiptPrint.print(done.receipt)}
+          />
+          <BigButton label="New bill" onPress={onDone} />
+          {done.autoPrinted ? (
+            <Text style={[textStyle("callout"), { color: colors.inkMuted, textAlign: "center" }]}>
+              Closing in {secondsLeft}s
+            </Text>
+          ) : null}
+        </View>
+      </View>
+    );
+
+    return (
+      <DialogShell title="Sale complete" closeLabel="Close" onClose={onDone}>
+        {wide ? (
           <View
             style={{
-              gap: spacing[4],
+              flex: 1,
+              minHeight: 0,
+              flexDirection: "row",
+              gap: spacing[8],
               padding: spacing[6],
-              borderRadius: radius.md,
-              backgroundColor: colors.surfaceSunken,
             }}
           >
-            <SummaryRow label="Paid now" value={formatRupees(done.paidNow)} strong />
-            {done.onAccount > 0 ? (
-              <SummaryRow label="On account" value={formatRupees(done.onAccount)} />
-            ) : null}
-            {done.changeGiven > 0 ? (
-              <SummaryRow
-                label="Change given back"
-                value={formatRupees(done.changeGiven)}
-                color={colors.success}
-                strong
-              />
-            ) : null}
+            <View style={{ flex: 1, justifyContent: "center" }}>{confirmation}</View>
+            <ScrollView
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingVertical: spacing[2] }}
+            >
+              <ReceiptPreview lines={receiptLines} columns={receiptPrint.columns} areaColumns={receiptPrint.areaColumns} />
+            </ScrollView>
           </View>
-
-          <BigButton label="New bill" onPress={onDone} />
-          <Text style={[textStyle("callout"), { color: colors.inkMuted, textAlign: "center" }]}>
-            Closing in {secondsLeft}s
-          </Text>
-        </View>
+        ) : (
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ padding: spacing[5], gap: spacing[6] }}
+          >
+            {confirmation}
+            <ReceiptPreview lines={receiptLines} columns={receiptPrint.columns} areaColumns={receiptPrint.areaColumns} />
+          </ScrollView>
+        )}
       </DialogShell>
     );
   }
@@ -178,9 +225,6 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             value={`-${formatRupees(bill.priced.lineDiscounts + bill.priced.billDiscount)}`}
           />
         ) : null}
-        {bill.heldUsed > 0 ? (
-          <SummaryRow label="Held payment" value={`-${formatRupees(bill.heldUsed)}`} />
-        ) : null}
         <SummaryRow label="To pay" value={formatRupees(bill.toPay)} strong />
       </View>
     </View>
@@ -198,7 +242,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
           <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
             {payment.pay.length > 1 ? "PAYMENTS" : "PAYMENT"}
           </Text>
-          {coveredByHeld || bill.toPay === 0 ? null : (
+          {bill.toPay === 0 ? null : (
             <Pressable
               onPress={payment.pay.length > 1 ? payment.endSplit : payment.startSplit}
               accessibilityRole="button"
@@ -221,11 +265,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             </Pressable>
           )}
         </View>
-        {coveredByHeld ? (
-          <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
-            Paid in full with the held payment. No money to take.
-          </Text>
-        ) : (
+        {(
           <>
             {payment.pay.map((_, index) => (
               <PaymentLineCard

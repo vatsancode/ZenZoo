@@ -7,6 +7,8 @@ import Badge from "../../components/Badge";
 import StatTile, { StatRow } from "../../components/StatTile";
 import { useToast } from "../../components/Toast";
 import { formatRupees } from "../billing/money";
+import { receiptFromSale } from "../receipt/buildReceipt";
+import ReceiptPanel from "../receipt/ReceiptPanel";
 import ReturnPanel from "./ReturnPanel";
 import {
   accountLabel,
@@ -96,6 +98,7 @@ export default function SaleDetailScreen({ saleId }: { saleId: string }) {
   const sale = useSale(saleId);
 
   const [returnOpen, setReturnOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
 
@@ -186,6 +189,9 @@ export default function SaleDetailScreen({ saleId }: { saleId: string }) {
             </Text>
           </View>
           <Badge label={SALE_STATUS_LABEL[status]} tone={statusTone(status)} />
+          {!sale.voided ? (
+            <Button label="Reprint receipt" variant="secondary" onPress={() => setReceiptOpen(true)} />
+          ) : null}
           {canReturnSale(sale) ? (
             <Button label="Return items" onPress={() => setReturnOpen(true)} />
           ) : null}
@@ -481,6 +487,12 @@ export default function SaleDetailScreen({ saleId }: { saleId: string }) {
           </Card>
         </View>
       </ScrollView>
+
+      <ReceiptPanel
+        open={receiptOpen}
+        receipt={receiptFromSale(sale)}
+        onClose={() => setReceiptOpen(false)}
+      />
 
       <ReturnPanel
         open={returnOpen}

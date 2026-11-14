@@ -23,12 +23,7 @@ export interface PosBill {
   lines: BillLine[];
   discountText: string;
   discountKind: DiscountKind;
-  heldApplied: boolean;
 }
-
-// UI-stage mock: a payment a customer left earlier, held for their next bill.
-// The real feature (who holds it, how it is applied) is still to be designed.
-export const MOCK_HELD_PAYMENT = { customer: "Ravi K.", amount: 20000 as Paise };
 
 let lineSeq = 0;
 function lineId(itemId: string) {
@@ -44,7 +39,6 @@ function emptyBill(number: number): PosBill {
     lines: [],
     discountText: "",
     discountKind: "percent",
-    heldApplied: false,
   };
 }
 
@@ -70,7 +64,6 @@ function billFromQrOrder(order: QrOrder): PosBill {
     lines,
     discountText: "",
     discountKind: "percent",
-    heldApplied: false,
   };
 }
 
@@ -117,8 +110,7 @@ export function usePosBills() {
     [active.lines, active.discountText, active.discountKind],
   );
 
-  const heldUsed = active.heldApplied ? Math.min(MOCK_HELD_PAYMENT.amount, priced.total) : 0;
-  const toPay = priced.total - heldUsed;
+  const toPay = priced.total;
   const itemCount = active.lines.reduce((sum, line) => sum + line.quantity, 0);
 
   function updateActive(change: (bill: PosBill) => PosBill) {
@@ -270,8 +262,6 @@ export function usePosBills() {
     itemCount,
     discountText: active.discountText,
     discountKind: active.discountKind,
-    heldApplied: active.heldApplied,
-    heldUsed,
     toPay,
     add,
     setQuantity,
@@ -284,8 +274,6 @@ export function usePosBills() {
     setDiscountText: (text: string) => updateActive((bill) => ({ ...bill, discountText: text })),
     setDiscountKind: (kind: DiscountKind) =>
       updateActive((bill) => ({ ...bill, discountKind: kind })),
-    setHeldApplied: (applied: boolean) =>
-      updateActive((bill) => ({ ...bill, heldApplied: applied })),
     newBill,
     switchBill,
     openQrOrder,

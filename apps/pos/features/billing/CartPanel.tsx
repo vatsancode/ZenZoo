@@ -5,7 +5,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
 import { formatRupees } from "./money";
-import { MOCK_HELD_PAYMENT, type Bill, type DiscountKind } from "./usePosBills";
+import { type Bill, type DiscountKind } from "./usePosBills";
 
 interface CartPanelProps {
   bill: Bill;
@@ -229,37 +229,6 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
       <View style={{ padding: spacing[4], gap: spacing[3] }}>
         <DiscountRow bill={bill} />
 
-        {MOCK_HELD_PAYMENT.amount > 0 ? (
-          <Pressable
-            onPress={() => bill.setHeldApplied(!bill.heldApplied)}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: bill.heldApplied }}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: spacing[3],
-              padding: spacing[3],
-              borderRadius: radius.lg,
-              borderWidth: 2,
-              borderColor: bill.heldApplied ? colors.accent : colors.surfaceSunken,
-              backgroundColor: colors.surfaceSunken,
-            }}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
-                Held payment: {formatRupees(MOCK_HELD_PAYMENT.amount)}
-              </Text>
-              <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
-                {MOCK_HELD_PAYMENT.customer} paid earlier
-              </Text>
-            </View>
-            <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
-              {bill.heldApplied ? "Applied" : "Apply"}
-            </Text>
-          </Pressable>
-        ) : null}
-
         <View style={{ gap: spacing[1] }}>
           <TotalRow label="Subtotal" value={formatRupees(bill.priced.subtotal)} />
           {bill.priced.lineDiscounts + bill.priced.billDiscount > 0 ? (
@@ -267,9 +236,6 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
               label="Discount"
               value={`-${formatRupees(bill.priced.lineDiscounts + bill.priced.billDiscount)}`}
             />
-          ) : null}
-          {bill.heldUsed > 0 ? (
-            <TotalRow label="Held payment" value={`-${formatRupees(bill.heldUsed)}`} />
           ) : null}
           <TotalRow label="To pay" value={formatRupees(bill.toPay)} strong />
         </View>

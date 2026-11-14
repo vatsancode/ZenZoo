@@ -24,7 +24,7 @@ export function typedPaise(value: string): Paise | null {
 
 /**
  * Who is paying and how, for one bill: the customer (walk-in by default), one or more payment
- * lines, and what is still to pay. `payNow` is what the bill needs after anything already held.
+ * lines, and what is still to pay. `payNow` is what the bill needs.
  */
 export function usePayment(payNow: Paise) {
   const options = MOCK_PAYMENT_OPTIONS;
