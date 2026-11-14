@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useAccess } from "../lib/access";
 import { signOut } from "../lib/auth";
 import { NAV_ITEMS } from "../lib/pageAccess";
+import StoreSwitcher from "./StoreSwitcher";
 
 // Links come from lib/pageAccess, filtered to what the signed-in role may open. Pages without a
 // real page yet are listed below as coming-soon labels rather than links, so the sidebar never
@@ -116,6 +117,13 @@ export default function Sidebar() {
           <Icon name="back" size={20} />
         </button>
       </div>
+
+      {/* Under the name, full width, so the store's name is readable. Hidden when collapsed. */}
+      {collapsed ? null : (
+        <div style={{ padding: `0 ${spacing[3]}px`, marginBottom: spacing[4] }}>
+          <StoreSwitcher />
+        </div>
+      )}
 
       {/* Until the role is known, placeholders hold the links' space so they don't pop in. */}
       {!isReady

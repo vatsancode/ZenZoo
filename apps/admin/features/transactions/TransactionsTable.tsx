@@ -14,7 +14,6 @@ import {
   type LedgerPage,
   type LedgerRow,
 } from "./ledger";
-import StoreSwitcher from "../../components/StoreSwitcher";
 
 const ALL = "";
 
@@ -45,9 +44,8 @@ export default function TransactionsTable() {
   const [pageSize, setPageSize] = useState(25);
   const [data, setData] = useState<LedgerPage | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The store can change while a page is loading; only the newest request may fill the table.
+  // Only the newest request may fill the table.
   const latest = useRef(0);
-  const [storeVersion, setStoreVersion] = useState(0);
 
   const presets = datePresets();
   const range = presets.find((preset) => preset.id === period) ?? presets[presets.length - 1]!;
@@ -56,7 +54,7 @@ export default function TransactionsTable() {
     listAccounts()
       .then(setAccounts)
       .catch(() => setAccounts([]));
-  }, [storeVersion]);
+  }, []);
 
   useEffect(() => {
     const request = ++latest.current;
@@ -80,7 +78,7 @@ export default function TransactionsTable() {
       });
     // range comes from period, which is in the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, type, period, page, pageSize, storeVersion]);
+  }, [accountId, type, period, page, pageSize]);
 
   const accountOptions = [
     { value: ALL, label: "All accounts" },
@@ -211,13 +209,6 @@ export default function TransactionsTable() {
             />
           </div>
         </div>
-        <StoreSwitcher
-          onChange={() => {
-            setAccountId(ALL);
-            setPage(1);
-            setStoreVersion((version) => version + 1);
-          }}
-        />
       </div>
 
       {error ? <Notice>{error}</Notice> : null}

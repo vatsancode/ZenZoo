@@ -5,6 +5,17 @@ export interface MyStoreDto {
   id: string;
   name: string;
   code: string;
+  /** The store type's code, e.g. "retail" - see the store_types table. */
+  type: string;
+  /** The store type as the person reads it, e.g. "Cafe & Restaurant". */
+  typeName: string;
+  /** "active", or "suspended" for a store that has been turned off. */
+  status: string;
+}
+
+export interface ListMyStoresOptions {
+  /** Also return stores that have been turned off. The switcher and till never ask for these. */
+  includeInactive?: boolean;
 }
 
 /**
@@ -14,7 +25,10 @@ export interface MyStoreDto {
  * not a separately permission-gated resource. This is what the frontend's
  * store switcher calls to populate its options.
  */
-export async function listMyStores(actor: CapabilityActor): Promise<MyStoreDto[]> {
+export async function listMyStores(
+  actor: CapabilityActor,
+  options: ListMyStoresOptions = {},
+): Promise<MyStoreDto[]> {
   return runInTenantContext(actor, async (tx) => {
     const membership = await tx.tenant_memberships.findFirst({
       where: { tenant_id: actor.tenantId, user_id: actor.userId, status: "active" },
@@ -30,13 +44,29 @@ export async function listMyStores(actor: CapabilityActor): Promise<MyStoreDto[]
     const rows = await tx.stores.findMany({
       where: {
         tenant_id: actor.tenantId,
-        status: "active",
+        // "archived" is a permanent shutdown, so it is never listed.
+        status: options.includeInactive ? { in: ["active", "suspended"] } : "active",
         ...(restrictions.length > 0 ? { id: { in: restrictions.map((r) => r.store_id) } } : {}),
       },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, code: true },
+      // Oldest first, so the first one is the main store.
+      orderBy: [{ created_at: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        status: true,
+        store_type: true,
+        store_types: { select: { name: true } },
+      },
     });
 
-    return rows.map((row) => ({ id: row.id, name: row.name, code: row.code }));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      code: row.code,
+      type: row.store_type,
+      typeName: row.store_types.name,
+      status: row.status,
+    }));
   });
 }

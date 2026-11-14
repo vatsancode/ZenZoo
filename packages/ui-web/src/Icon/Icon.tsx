@@ -29,7 +29,9 @@ export type IconName =
   | "settings"
   | "plus"
   | "plug"
-  | "layout";
+  | "layout"
+  | "store"
+  | "more";
 
 // Outline icons on a 24px grid, drawn in the current text colour.
 const SHAPES: Record<IconName, ReactNode> = {
@@ -150,6 +152,20 @@ const SHAPES: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  more: (
+    <>
+      <circle cx="12" cy="5" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="12" cy="19" r="1" />
+    </>
+  ),
+  store: (
+    <>
+      <path d="M4 9l1.5-5h13L20 9" />
+      <path d="M4 9a2.67 2.67 0 0 0 5.33 0 2.67 2.67 0 0 0 5.34 0A2.67 2.67 0 0 0 20 9" />
+      <path d="M5 12v8h14v-8M10 20v-4.5h4V20" />
+    </>
+  ),
   plug: (
     <>
       <path d="M9 3v5M15 3v5" />

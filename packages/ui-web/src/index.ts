@@ -11,6 +11,7 @@ export * from "./Chips";
 export * from "./Pagination";
 export * from "./Icon";
 export * from "./IconButton";
+export * from "./Menu";
 export * from "./Notice";
 export * from "./Skeleton";
 export * from "./LoadError";

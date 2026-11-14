@@ -8,6 +8,10 @@ export interface Store {
   id: string;
   name: string;
   code: string;
+  /** The kind of business, as a code (e.g. "retail"). */
+  type: string;
+  /** The kind of business as the person reads it (e.g. "Cafe & Restaurant"). */
+  typeName: string;
 }
 
 /**
@@ -19,6 +23,11 @@ export interface Store {
  * notion of "current store".
  */
 let storesCache: Store[] | null = null;
+
+/** Forget the cached list - call after a store is added, renamed or turned on or off. */
+export function clearStoresCache(): void {
+  storesCache = null;
+}
 
 export async function listMyStores(): Promise<Store[]> {
   if (storesCache) return storesCache;
@@ -60,7 +69,8 @@ export async function ensureStoreId(): Promise<string> {
   const stores = await listMyStores();
   if (chosen && stores.some((store) => store.id === chosen)) return chosen;
 
-  if (stores.length === 0) throw new Error("You don't have access to any store yet.");
-  setCurrentStoreId(stores[0].id);
-  return stores[0].id;
+  const first = stores[0];
+  if (!first) throw new Error("You don't have access to any store yet.");
+  setCurrentStoreId(first.id);
+  return first.id;
 }

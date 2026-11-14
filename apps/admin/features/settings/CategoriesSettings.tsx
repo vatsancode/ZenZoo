@@ -21,7 +21,6 @@ import {
 } from "../../lib/catalogue";
 import { listProducts, saveProducts, type Product } from "../stocks/stocks";
 import PageHeader from "../../components/PageHeader";
-import StoreSwitcher from "../../components/StoreSwitcher";
 
 /** Categories and their subcategories: add, rename, remove, and see how many products use each. */
 export default function CategoriesSettings() {
@@ -217,7 +216,6 @@ export default function CategoriesSettings() {
         subtitle="Group your products. Subcategories sit inside a category."
         backHref="/settings"
         backLabel="Back to settings"
-        action={<StoreSwitcher onChange={() => void reload()} />}
       />
 
       {notice ? <Notice>{notice}</Notice> : null}

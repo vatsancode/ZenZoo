@@ -73,6 +73,10 @@ import { listStockMovements } from "./capabilities/reads/listStockMovements";
 import { recordStockMovement } from "./capabilities/actions/recordStockMovement";
 import { listAccounts } from "./capabilities/reads/listAccounts";
 import { createAccount } from "./capabilities/actions/createAccount";
+import { createStore } from "./capabilities/actions/createStore";
+import { renameStore } from "./capabilities/actions/renameStore";
+import { setStoreStatus } from "./capabilities/actions/setStoreStatus";
+import { listStoreTypes } from "./modules/self/listStoreTypes";
 import { updateAccount } from "./capabilities/actions/updateAccount";
 import { setAccountStatus } from "./capabilities/actions/setAccountStatus";
 import { listTransfers } from "./capabilities/reads/listTransfers";
@@ -337,7 +341,8 @@ export function createApp(): Express {
 
   app.get("/stores", requireTenantUser, async (req, res) => {
     try {
-      const stores = await listMyStores(getActor(req));
+      // The switcher and till see only stores that are on; Settings asks for all of them.
+      const stores = await listMyStores(getActor(req), { includeInactive: req.query.include === "all" });
       res.json({ stores });
     } catch (error) {
       console.error("[stores] loading the shop list failed:", error);
@@ -345,6 +350,34 @@ export function createApp(): Express {
         res.status(503).json({ error: "Temporary problem, please try again." });
       }
     }
+  });
+
+  app.get("/store-types", requireTenantUser, async (req, res) => {
+    try {
+      res.json({ types: await listStoreTypes(getActor(req)) });
+    } catch (error) {
+      console.error("[store-types] loading the store types failed:", error);
+      if (!res.headersSent) {
+        res.status(503).json({ error: "Temporary problem, please try again." });
+      }
+    }
+  });
+
+  app.post("/stores", requireTenantUser, async (req, res) => {
+    const result = await createStore.execute(getActor(req), req.body);
+    sendCapabilityResult(res, result, 201);
+  });
+
+  app.put("/stores/:id", requireTenantUser, async (req, res) => {
+    const storeId = req.params.id as string;
+    const result = await renameStore.execute(getActor(req), { ...req.body, storeId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/stores/:id/status", requireTenantUser, async (req, res) => {
+    const storeId = req.params.id as string;
+    const result = await setStoreStatus.execute(getActor(req), { ...req.body, storeId });
+    sendCapabilityResult(res, result);
   });
 
   app.get("/categories", requireTenantUser, async (req, res) => {

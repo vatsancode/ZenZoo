@@ -8,6 +8,7 @@ import { listAccounts } from "./accounts";
 import { listCategories } from "../../lib/catalogue";
 import { listAuditEntries } from "../../lib/audit";
 import { listPaymentMethods } from "./paymentMethods";
+import { listStores } from "./stores";
 import { listUnits } from "./units";
 import { listRoles } from "./roles";
 import { listUsers } from "./userDirectory";
@@ -33,6 +34,7 @@ export default function SettingsHome() {
   const [hovered, setHovered] = useState<string | null>(null);
   const [auditCount, setAuditCount] = useState(0);
   const [counts, setCounts] = useState({
+    stores: 0,
     categories: 0,
     subcategories: 0,
     units: 0,
@@ -59,6 +61,7 @@ export default function SettingsHome() {
         subcategories: categories.reduce((sum, category) => sum + category.subcategories.length, 0),
       }),
     );
+    when("/settings/stores", listStores, (stores) => add({ stores: stores.length }));
     when("/settings/units", listUnits, (units) => add({ units: units.length }));
     when("/settings/expense-categories", listExpenseCategories, (list) =>
       add({ expenseCategories: list.length }),
@@ -78,6 +81,13 @@ export default function SettingsHome() {
   }, [me, canOpen]);
 
   const tiles: Tile[] = [
+    {
+      href: "/settings/stores",
+      icon: "store",
+      name: "Stores",
+      description: "The shops you run.",
+      detail: `${counts.stores} ${counts.stores === 1 ? "store" : "stores"}`,
+    },
     {
       href: "/settings/categories",
       icon: "tag",

@@ -11,7 +11,7 @@ export const listStores = defineCapability<void, MyStoreDto[]>({
   name: "listStores",
   kind: "read",
   description:
-    "List the stores this person can work in, by name, with each store's id and code. Other tools that take a storeId need an id from this list. Takes no input.",
+    "List the stores this person can work in, by name, with each store's id, code and type (the kind of business, such as retail). Other tools that take a storeId need an id from this list. Takes no input.",
   input: z.void(),
   requiredPermission: "settings:view",
   async handler(actor) {

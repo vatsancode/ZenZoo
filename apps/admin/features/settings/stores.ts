@@ -1,0 +1,144 @@
+import { apiFetch } from "../../lib/apiFetch";
+import { redirectToSignInIfUnauthorized } from "../../lib/auth";
+import { clearStoresCache } from "../../lib/storeContext";
+import { NAME_MAX, cleanName } from "../../lib/text";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
+/** A kind of store the shop can pick when it adds one. The list comes from the server. */
+export interface StoreType {
+  code: string;
+  name: string;
+}
+
+export interface ManagedStore {
+  id: string;
+  name: string;
+  code: string;
+  /** The store type's code. */
+  type: string;
+  /** The store type as the person reads it. */
+  typeName: string;
+  status: "active" | "disabled";
+}
+
+export interface NewStore {
+  name: string;
+  code: string;
+  type: string;
+}
+
+interface StoreResponse {
+  id: string;
+  name: string;
+  code: string;
+  type: string;
+  typeName: string;
+  /** "active", or "suspended" for a store that has been turned off. */
+  status: string;
+}
+
+function toManaged(store: StoreResponse): ManagedStore {
+  return {
+    id: store.id,
+    name: store.name,
+    code: store.code,
+    type: store.type,
+    typeName: store.typeName,
+    status: store.status === "active" ? "active" : "disabled",
+  };
+}
+
+/** A problem the person can fix, worded to be shown as it is. */
+export class StoreInputError extends Error {}
+
+async function parseError(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: string };
+    return data.error ?? "Something went wrong.";
+  } catch {
+    return "Something went wrong.";
+  }
+}
+
+/** Every store you can reach, turned off ones included, oldest first. The first is the "main" store. */
+export async function listStores(): Promise<ManagedStore[]> {
+  const response = await apiFetch(`${API_URL}/stores?include=all`, { credentials: "include" });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new Error("Couldn't load stores.");
+  }
+  const data = (await response.json()) as { stores: StoreResponse[] };
+  return data.stores.map(toManaged);
+}
+
+/** The kinds of store that can be chosen when adding one. */
+export async function listStoreTypes(): Promise<StoreType[]> {
+  const response = await apiFetch(`${API_URL}/store-types`, { credentials: "include" });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new Error("Couldn't load store types.");
+  }
+  const data = (await response.json()) as { types: StoreType[] };
+  return data.types;
+}
+
+/** Adds a store - requires "settings:edit". Returns the new store, or a sentence saying what to fix. */
+export async function createStore(input: NewStore): Promise<ManagedStore | string> {
+  const name = cleanName(input.name);
+  if (!name) return "Enter the store's name.";
+  if (name.length > NAME_MAX) return `Keep the name to ${NAME_MAX} characters.`;
+  if (!input.type) return "Choose a store type.";
+
+  const response = await apiFetch(`${API_URL}/stores`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ name, code: input.code.trim().toLowerCase(), type: input.type }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    return await parseError(response);
+  }
+  clearStoresCache();
+  return toManaged((await response.json()) as StoreResponse);
+}
+
+/** Returns the saved name. Throws a StoreInputError with a plain sentence when it can't. */
+export async function renameStore(store: ManagedStore, rawName: string): Promise<string> {
+  const name = cleanName(rawName);
+  if (!name) throw new StoreInputError("Enter the store's name.");
+  if (name.length > NAME_MAX) throw new StoreInputError(`Keep the name to ${NAME_MAX} characters.`);
+
+  const response = await apiFetch(`${API_URL}/stores/${store.id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new StoreInputError(await parseError(response));
+  }
+  clearStoresCache();
+  return ((await response.json()) as { name: string }).name;
+}
+
+/** Turns a store off or back on. Throws a StoreInputError with a plain sentence when it can't. */
+export async function setStoreStatus(
+  store: ManagedStore,
+  status: ManagedStore["status"],
+): Promise<void> {
+  const response = await apiFetch(`${API_URL}/stores/${store.id}/status`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    // The server's word for "disabled" is "suspended".
+    body: JSON.stringify({ status: status === "active" ? "active" : "suspended" }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new StoreInputError(await parseError(response));
+  }
+  clearStoresCache();
+}
