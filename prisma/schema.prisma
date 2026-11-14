@@ -578,6 +578,7 @@ model stores {
   receipt_counters        receipt_counters[]
   sales                   sales[]
   sellables               sellables[]
+  pos_devices             pos_devices[]
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expenses                expenses[]
 
@@ -621,6 +622,7 @@ model tenant_memberships {
   agent_tokens            agent_tokens[]
   agent_connections       agent_connections[]
   oauth_codes             oauth_codes[]
+  pos_devices             pos_devices[]
   roles                   roles                     @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "tenant_memberships_role_fk")
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users                   users?                    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -653,6 +655,8 @@ model tenants {
   agent_tokens            agent_tokens[]
   agent_connections       agent_connections[]
   oauth_codes             oauth_codes[]
+  pos_devices             pos_devices[]
+  pos_device_tokens       pos_device_tokens[]
   payment_accounts        payment_accounts[]
   account_ledger          account_ledger[]
   payment_methods         payment_methods[]
@@ -976,4 +980,54 @@ model oauth_codes {
   tenants            tenants            @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "oauth_codes_tenant_id_fkey")
 
   @@index([expires_at], map: "idx_oauth_codes_expires_at")
+}
+
+/// A tablet or till paired to one store. Starts "pending" with a one-time pairing code (code_hash), becomes "active" once the code is used, "revoked" when switched off. status and the code/paired/revoked rules are CHECKs in the database.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model pos_devices {
+  id                       String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id                String              @db.Uuid
+  store_id                 String              @db.Uuid
+  name                     String              @db.VarChar(100)
+  /// "pending", "active" or "revoked" (CHECK in the database).
+  status                   String              @default("pending") @db.VarChar(20)
+  code_hash                String?             @db.VarChar(64)
+  code_expires_at          DateTime?           @db.Timestamptz(6)
+  paired_at                DateTime?           @db.Timestamptz(6)
+  last_seen_at             DateTime?           @db.Timestamptz(6)
+  revoked_at               DateTime?           @db.Timestamptz(6)
+  created_by_membership_id String              @db.Uuid
+  created_at               DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime            @default(now()) @db.Timestamptz(6)
+  pos_device_tokens        pos_device_tokens[]
+  stores                   stores              @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_store_fk")
+  tenant_memberships       tenant_memberships  @relation(fields: [tenant_id, created_by_membership_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_created_by_fk")
+  tenants                  tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_tenant_id_fkey")
+
+  @@unique([tenant_id, id], map: "pos_devices_tenant_id_id_unique")
+  @@index([store_id], map: "idx_pos_devices_store_id")
+  @@index([tenant_id], map: "idx_pos_devices_tenant_id")
+  @@index([tenant_id, status], map: "idx_pos_devices_tenant_status")
+}
+
+/// The keys a paired device sends with every request (access + refresh). Only the hash is stored.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model pos_device_tokens {
+  id          String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id   String      @db.Uuid
+  device_id   String      @db.Uuid
+  /// "access" or "refresh" (CHECK in the database).
+  kind        String      @db.VarChar(10)
+  token_hash  String      @unique(map: "pos_device_tokens_token_hash_unique") @db.VarChar(64)
+  expires_at  DateTime    @db.Timestamptz(6)
+  created_at  DateTime    @default(now()) @db.Timestamptz(6)
+  revoked_at  DateTime?   @db.Timestamptz(6)
+  replaced_at DateTime?   @db.Timestamptz(6)
+  pos_devices pos_devices @relation(fields: [tenant_id, device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_device_fk")
+  tenants     tenants     @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_tenant_id_fkey")
+
+  @@index([device_id], map: "idx_pos_device_tokens_device_id")
+  @@index([tenant_id], map: "idx_pos_device_tokens_tenant_id")
 }
