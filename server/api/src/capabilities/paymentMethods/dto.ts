@@ -3,6 +3,13 @@ export interface PaymentMethodDto {
   name: string;
   code: string;
   status: "active" | "disabled";
+  /** "global" (the whole business - switching it off switches it off everywhere) or "local" (one store only). */
+  scope: "global" | "local";
+  /** The store a local method belongs to; null for a global one. */
+  storeId: string | null;
+  /** The account its money lands in; null only for the store-credit kind, which moves no money. */
+  accountId: string | null;
+  accountName: string | null;
   /** Where the shop placed it (1, 2, 3 ...), or null while it follows the A-Z default. */
   sortOrder: number | null;
   /** One every shop starts with (Cash, UPI, Card, Bank transfer, Store credit, On account) - its name can't change. */
@@ -14,6 +21,10 @@ interface PaymentMethodRow {
   name: string;
   code: string;
   status: string;
+  scope: string;
+  store_id: string | null;
+  payment_account_id: string | null;
+  payment_accounts: { name: string } | null;
   sort_order: number | null;
   is_customer_credit: boolean;
 }
@@ -35,6 +46,10 @@ export function toPaymentMethodDto(row: PaymentMethodRow): PaymentMethodDto {
     name: row.name,
     code: row.code,
     status: row.status === "disabled" ? "disabled" : "active",
+    scope: row.scope === "local" ? "local" : "global",
+    storeId: row.store_id,
+    accountId: row.payment_account_id,
+    accountName: row.payment_accounts?.name ?? null,
     sortOrder: row.sort_order,
     builtIn: isBuiltInPaymentMethod(row),
   };
@@ -45,6 +60,10 @@ export const PAYMENT_METHOD_SELECT = {
   name: true,
   code: true,
   status: true,
+  scope: true,
+  store_id: true,
+  payment_account_id: true,
+  payment_accounts: { select: { name: true } },
   sort_order: true,
   is_customer_credit: true,
 } as const;

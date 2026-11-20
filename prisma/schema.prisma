@@ -136,7 +136,10 @@ model membership_store_access {
 model payment_accounts {
   id                                                                                       String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenant_id                                                                                String              @db.Uuid
-  store_id                                                                                 String              @db.Uuid
+  /// Filled for a local (one-store) account, empty for a global (business-wide) one. scope says which; a CHECK keeps the two in step.
+  store_id                                                                                 String?             @db.Uuid
+  /// "global" or "local" (CHECK in the database).
+  scope                                                                                    String              @default("local") @db.VarChar(10)
   name                                                                                     String              @db.VarChar(200)
   code                                                                                     String              @db.VarChar(50)
   status                                                                                   String              @default("active") @db.VarChar(20)
@@ -147,7 +150,8 @@ model payment_accounts {
   opening_locked                                                                           Boolean             @default(false)
   account_transfers_account_transfers_tenant_id_store_id_from_account_idTopayment_accounts account_transfers[] @relation("account_transfers_tenant_id_store_id_from_account_idTopayment_accounts")
   account_transfers_account_transfers_tenant_id_store_id_to_account_idTopayment_accounts   account_transfers[] @relation("account_transfers_tenant_id_store_id_to_account_idTopayment_accounts")
-  stores                                                                                   stores              @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "payment_accounts_store_fk")
+  stores                                                                                   stores?             @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "payment_accounts_store_fk")
+  payment_methods                                                                          payment_methods[]
   tenants                                                                                  tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   purchase_payments                                                                        purchase_payments[]
   expenses                                                                                 expenses[]
@@ -157,6 +161,7 @@ model payment_accounts {
 
   @@unique([tenant_id, store_id, code], map: "payment_accounts_tenant_store_code_unique")
   @@unique([tenant_id, store_id, id], map: "payment_accounts_tenant_store_id_unique")
+  @@unique([tenant_id, id], map: "payment_accounts_tenant_id_id_unique")
   @@index([tenant_id, store_id, status], map: "idx_payment_accounts_store_status")
 }
 
@@ -169,15 +174,23 @@ model payment_methods {
   code               String              @db.VarChar(30)
   is_customer_credit Boolean             @default(false)
   status             String              @default("active") @db.VarChar(20)
+  /// "global" (the whole business; switching it off switches it off everywhere) or "local" (one store). CHECK in the database.
+  scope              String              @default("global") @db.VarChar(10)
+  /// Filled exactly when scope is "local".
+  store_id           String?             @db.Uuid
+  /// Where the money lands. Required for every method except the customer-credit one (CHECK in the database).
+  payment_account_id String?             @db.Uuid
   sort_order         Int?
   created_at         DateTime            @default(now()) @db.Timestamptz(6)
   updated_at         DateTime            @default(now()) @db.Timestamptz(6)
   tenants            tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  stores             stores?             @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "payment_methods_store_fk")
+  payment_accounts   payment_accounts?   @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "payment_methods_account_fk")
   purchase_payments  purchase_payments[]
   sale_returns       sale_returns[]
   sale_payments      sale_payments[]
 
-  @@unique([tenant_id, code], map: "payment_methods_tenant_code_unique")
+  // Code uniqueness is two partial unique indexes that only exist in the migration: one per business for global methods, one per store for local ones.
   @@unique([tenant_id, id], map: "payment_methods_tenant_id_id_unique")
   @@index([tenant_id, status], map: "idx_payment_methods_tenant_status")
 }
@@ -396,7 +409,7 @@ model sale_payments {
   updated_at             DateTime                 @default(now()) @db.Timestamptz(6)
   customer_credit_ledger customer_credit_ledger[]
   users                  users                    @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  payment_accounts       payment_accounts?        @relation(fields: [tenant_id, store_id, payment_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_payment_account_fk")
+  payment_accounts       payment_accounts?        @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_payment_account_fk")
   payment_methods        payment_methods          @relation(fields: [tenant_id, payment_method_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_payment_method_fk")
   sales                  sales                    @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_sale_fk")
   tenants                tenants                  @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -454,7 +467,7 @@ model sale_returns {
   created_at        DateTime            @default(now()) @db.Timestamptz(6)
   updated_at        DateTime            @default(now()) @db.Timestamptz(6)
   payment_methods   payment_methods?    @relation(fields: [tenant_id, refund_method_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_returns_refund_method_fk")
-  payment_accounts  payment_accounts?   @relation(fields: [tenant_id, store_id, refund_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_returns_refund_account_fk")
+  payment_accounts  payment_accounts?   @relation(fields: [tenant_id, refund_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_returns_refund_account_fk")
   sale_return_items sale_return_items[]
   users             users               @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   sales             sales               @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_returns_sale_fk")
@@ -581,6 +594,7 @@ model stores {
   sales                   sales[]
   sellables               sellables[]
   pos_devices             pos_devices[]
+  payment_methods         payment_methods[]
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expenses                expenses[]
 
@@ -631,6 +645,9 @@ model tenant_memberships {
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
   role_id                 String                    @db.Uuid
+  /// Salted hash of the till PIN (owner only for now). Null = not set. pin_hash and pin_set_at are both set or both null (CHECK in the database).
+  pin_hash                String?                   @db.VarChar(255)
+  pin_set_at              DateTime?                 @db.Timestamptz(6)
   membership_store_access membership_store_access[]
   agent_tokens            agent_tokens[]
   agent_connections       agent_connections[]
@@ -769,10 +786,10 @@ model account_transfers {
   created_at                                                                              DateTime         @default(now()) @db.Timestamptz(6)
   updated_at                                                                              DateTime         @default(now()) @db.Timestamptz(6)
   users                                                                                   users            @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  payment_accounts_account_transfers_tenant_id_store_id_from_account_idTopayment_accounts payment_accounts @relation("account_transfers_tenant_id_store_id_from_account_idTopayment_accounts", fields: [tenant_id, store_id, from_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_transfers_from_account_fk")
+  payment_accounts_account_transfers_tenant_id_store_id_from_account_idTopayment_accounts payment_accounts @relation("account_transfers_tenant_id_store_id_from_account_idTopayment_accounts", fields: [tenant_id, from_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_transfers_from_account_fk")
   stores                                                                                  stores           @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_transfers_store_fk")
   tenants                                                                                 tenants          @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  payment_accounts_account_transfers_tenant_id_store_id_to_account_idTopayment_accounts   payment_accounts @relation("account_transfers_tenant_id_store_id_to_account_idTopayment_accounts", fields: [tenant_id, store_id, to_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_transfers_to_account_fk")
+  payment_accounts_account_transfers_tenant_id_store_id_to_account_idTopayment_accounts   payment_accounts @relation("account_transfers_tenant_id_store_id_to_account_idTopayment_accounts", fields: [tenant_id, to_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_transfers_to_account_fk")
 
   @@index([tenant_id, from_account_id], map: "idx_account_transfers_from_account")
   @@index([tenant_id, to_account_id], map: "idx_account_transfers_to_account")
@@ -794,7 +811,7 @@ model purchase_payments {
   created_by         String           @db.Uuid
   created_at         DateTime         @default(now()) @db.Timestamptz(6)
   updated_at         DateTime         @default(now()) @db.Timestamptz(6)
-  payment_accounts   payment_accounts @relation(fields: [tenant_id, store_id, payment_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "purchase_payments_account_fk")
+  payment_accounts   payment_accounts @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "purchase_payments_account_fk")
   users              users            @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   payment_methods    payment_methods  @relation(fields: [tenant_id, payment_method_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "purchase_payments_method_fk")
   purchases          purchases        @relation(fields: [tenant_id, store_id, purchase_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "purchase_payments_purchase_fk")
@@ -871,7 +888,7 @@ model expenses {
   created_at         DateTime          @default(now()) @db.Timestamptz(6)
   updated_at         DateTime          @default(now()) @db.Timestamptz(6)
   users              users             @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  payment_accounts   payment_accounts? @relation(fields: [tenant_id, store_id, payment_account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_account_fk")
+  payment_accounts   payment_accounts? @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_account_fk")
   stores             stores            @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_store_fk")
   tenants            tenants           @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expense_lines      expense_lines[]
@@ -905,7 +922,7 @@ model expense_lines {
 model account_ledger {
   id               String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenant_id        String           @db.Uuid
-  store_id         String           @db.Uuid
+  store_id         String?          @db.Uuid
   account_id       String           @db.Uuid
   kind             String           @db.VarChar(30)
   source_id        String?          @db.Uuid
@@ -913,7 +930,7 @@ model account_ledger {
   balance_after    Decimal          @db.Decimal(14, 2)
   created_by       String?          @default(dbgenerated("(NULLIF(current_setting('app.current_user_id'::text, true), ''::text))::uuid")) @db.Uuid
   created_at       DateTime         @default(now()) @db.Timestamptz(6)
-  payment_accounts payment_accounts @relation(fields: [tenant_id, store_id, account_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_ledger_account_fk")
+  payment_accounts payment_accounts @relation(fields: [tenant_id, account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_ledger_account_fk")
   tenants          tenants          @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "account_ledger_tenant_fk")
 
   @@index([tenant_id, store_id, created_at(sort: Desc), id(sort: Desc)], map: "idx_account_ledger_store_created")
@@ -1010,6 +1027,9 @@ model pos_devices {
   paired_at                DateTime?           @db.Timestamptz(6)
   last_seen_at             DateTime?           @db.Timestamptz(6)
   revoked_at               DateTime?           @db.Timestamptz(6)
+  /// Hashes of the code and the tablet's own key from the pairing that made it active, so a lost reply can be retried for a short while. Both set or both null (CHECK in the database).
+  redeemed_code_hash       String?             @db.VarChar(64)
+  redeemed_key_hash        String?             @db.VarChar(64)
   created_by_membership_id String              @db.Uuid
   created_at               DateTime            @default(now()) @db.Timestamptz(6)
   updated_at               DateTime            @default(now()) @db.Timestamptz(6)
@@ -1038,6 +1058,12 @@ model pos_device_tokens {
   created_at  DateTime    @default(now()) @db.Timestamptz(6)
   revoked_at  DateTime?   @db.Timestamptz(6)
   replaced_at DateTime?   @db.Timestamptz(6)
+  /// An access and a refresh token made together share a pair_id. Set by the database functions, never by app code.
+  pair_id     String?     @db.Uuid
+  /// When the till first used this token (access: first request; refresh: when it was swapped). Empty = never received.
+  first_used_at DateTime? @db.Timestamptz(6)
+  /// On a swapped refresh token: the pair that replaced it. Tells a lost reply from a replayed copy.
+  replaced_by_pair_id String? @db.Uuid
   pos_devices pos_devices @relation(fields: [tenant_id, device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_device_fk")
   tenants     tenants     @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_tenant_id_fkey")
 

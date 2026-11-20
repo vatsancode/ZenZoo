@@ -1,11 +1,10 @@
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Card, Input, Modal, textStyle } from "@zenzoo/ui-native";
+import { Button, Card, Input, Modal, textStyle, useToast } from "@zenzoo/ui-native";
 import { useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import Badge from "../../components/Badge";
 import StatTile, { StatRow } from "../../components/StatTile";
-import { useToast } from "../../components/Toast";
 import { formatRupees } from "../billing/money";
 import { receiptFromSale } from "../receipt/buildReceipt";
 import ReceiptPanel from "../receipt/ReceiptPanel";

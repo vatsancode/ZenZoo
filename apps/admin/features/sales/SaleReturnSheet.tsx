@@ -494,16 +494,8 @@ export default function SaleReturnSheet({
                           aria-invalid={touched && problems.method ? true : undefined}
                           onChange={(next) => {
                             setMethod(next);
-                            // The cash drawer for cash, otherwise the first account.
-                            const code = methods.find((item) => item.id === next)?.code;
-                            setAccountId(
-                              (code === "CASH"
-                                ? accounts.find((account) => /cash|drawer/i.test(account.name))
-                                : undefined
-                              )?.id ??
-                                accounts[0]?.id ??
-                                "",
-                            );
+                            // The refund is paid out of the account this method is linked to.
+                            setAccountId(methods.find((item) => item.id === next)?.accountId ?? "");
                           }}
                         />
                       </FormField>
@@ -519,6 +511,7 @@ export default function SaleReturnSheet({
                           value={accountId}
                           placeholder="Account"
                           searchable={false}
+                          disabled
                           aria-invalid={touched && problems.account ? true : undefined}
                           onChange={setAccountId}
                         />

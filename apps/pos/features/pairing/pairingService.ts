@@ -1,11 +1,12 @@
-// UI-stage mock. Replaced by the real pairing endpoint (code -> device token)
-// once the admin side can generate pairing codes.
+import { ApiError, NetworkError, apiPostPublic } from "../../services/api/client";
+import {
+  forgetPairingKey,
+  getPairingKey,
+  saveSession,
+  type PairedTill,
+} from "../../services/api/deviceSession";
 
-export interface PairedTill {
-  storeName: string;
-  tillName: string;
-  receiptPrefix: string;
-}
+export type { PairedTill };
 
 export const PAIRING_CODE_LENGTH = 8;
 
@@ -15,15 +16,37 @@ export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, PAIRING_CODE_LENGTH);
 }
 
+interface PairResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  device: { id: string; name: string };
+  store: { id: string; name: string };
+}
+
+/** Swaps the code from admin for this till's sign-in keys, and remembers them on the device. */
 export async function pairTill(code: string): Promise<PairResult> {
-  await new Promise((resolve) => setTimeout(resolve, 900));
-
-  if (code === "00000000") {
-    return { ok: false, error: "This code has expired or was already used. Ask admin for a new one." };
+  try {
+    const deviceKey = await getPairingKey();
+    const result = await apiPostPublic<PairResponse>("/pos/pair", { code, deviceKey });
+    const till: PairedTill = {
+      deviceId: result.device.id,
+      tillName: result.device.name,
+      storeId: result.store.id,
+      storeName: result.store.name,
+    };
+    await saveSession({
+      till,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      accessExpiresAt: new Date(Date.now() + result.expiresIn * 1000).toISOString(),
+    });
+    await forgetPairingKey();
+    return { ok: true, till };
+  } catch (error) {
+    if (error instanceof NetworkError || error instanceof ApiError) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Couldn't pair this till. Please try again." };
   }
-
-  return {
-    ok: true,
-    till: { storeName: "ZenZoo Cafe - Main Street", tillName: "Counter 1", receiptPrefix: "T1" },
-  };
 }

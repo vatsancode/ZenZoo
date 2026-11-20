@@ -20,18 +20,32 @@ export const setAccountStatus = defineCapability<SetAccountStatusInput, AccountD
         select: { store_id: true },
       });
       if (!existing) throw new UserFacingError("That account doesn't exist.");
-      await assertStoreAccess(actor, existing.store_id);
+      if (existing.store_id) await assertStoreAccess(actor, existing.store_id);
 
       if (input.disabled) {
-        const othersActive = await tx.payment_accounts.count({
-          where: {
-            id: { not: input.id },
-            tenant_id: actor.tenantId,
-            store_id: existing.store_id,
-            status: "active",
-          },
+        // A store keeps at least one account of its own; a business-wide account has no store to keep.
+        if (existing.store_id) {
+          const othersActive = await tx.payment_accounts.count({
+            where: {
+              id: { not: input.id },
+              tenant_id: actor.tenantId,
+              store_id: existing.store_id,
+              status: "active",
+            },
+          });
+          if (othersActive === 0) throw new UserFacingError("At least one account has to stay on.");
+        }
+
+        // A method's money lands in its account, so the account can't be switched off under it.
+        const inUse = await tx.payment_methods.findFirst({
+          where: { tenant_id: actor.tenantId, payment_account_id: input.id, status: "active" },
+          select: { name: true },
         });
-        if (othersActive === 0) throw new UserFacingError("At least one account has to stay on.");
+        if (inUse) {
+          throw new UserFacingError(
+            `${inUse.name} puts its money into this account. Link it to another account first.`,
+          );
+        }
       }
 
       const updated = await tx.payment_accounts.update({

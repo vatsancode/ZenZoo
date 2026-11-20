@@ -46,9 +46,9 @@ export async function listTillItems(): Promise<TillItem[]> {
 /** What the till offers at checkout - the server's TillPaymentOptionsDto. */
 export interface TillPaymentOptions {
   /** Ways to take money now (customer credit isn't one). */
-  methods: { id: string; code: string; name: string }[];
-  /** This store's accounts the money can land in. */
-  accounts: { id: string; code: string; name: string }[];
+  methods: { id: string; code: string; name: string; accountId: string | null }[];
+  /** The accounts this store can use: its own plus the business-wide ones. */
+  accounts: { id: string; code: string; name: string; scope: "global" | "local" }[];
 }
 
 /** The active payment methods and accounts the till can use - requires "pos:view", not Settings access. */

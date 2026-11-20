@@ -10,6 +10,7 @@ import {
   Input,
   Modal,
   Notice,
+  Select,
   Switch,
   textStyle,
 } from "@zenzoo/ui-web";
@@ -41,6 +42,8 @@ export default function AccountsSettings() {
   const [editing, setEditing] = useState<Account | "new" | null>(null);
   const [name, setName] = useState("");
   const [opening, setOpening] = useState("");
+  // A new account is this store's own, or a business-wide one every store can use (a bank, say).
+  const [scope, setScope] = useState<"global" | "local">("local");
   const [error, setError] = useState<string | null>(null);
   const { busy: saving, run } = useSingleFlight();
   const [notice, setNotice] = useState<string | null>(null);
@@ -64,6 +67,7 @@ export default function AccountsSettings() {
     setEditing(target);
     setName(target === "new" ? "" : target.name);
     setOpening(target === "new" ? "" : String(target.openingBalance));
+    setScope(target === "new" ? "local" : target.scope);
     setError(null);
   }
 
@@ -81,7 +85,7 @@ export default function AccountsSettings() {
       }
       const result =
         editing === "new"
-          ? await addAccount(name, amount)
+          ? await addAccount(name, amount, scope)
           : editing
             ? await editAccount(editing.id, name, amount)
             : null;
@@ -161,6 +165,7 @@ export default function AccountsSettings() {
                   }}
                 >
                   {account.name}
+                  {account.scope === "global" ? <Badge tone="neutral">Business-wide</Badge> : null}
                   {disabled ? <Badge tone="neutral">Disabled</Badge> : null}
                 </div>
                 <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
@@ -242,6 +247,20 @@ export default function AccountsSettings() {
                 }}
               />
             </FormField>
+            {editing === "new" ? (
+              <FormField id="account-scope" label="WHO CAN USE IT" span={12}>
+                <Select
+                  options={[
+                    { value: "local", label: "This store only" },
+                    { value: "global", label: "Every store (business-wide, such as a bank)" },
+                  ]}
+                  value={scope}
+                  searchable={false}
+                  aria-label="Who can use this account"
+                  onChange={(value) => setScope(value === "global" ? "global" : "local")}
+                />
+              </FormField>
+            ) : null}
             <FormField id="account-opening" label="OPENING BALANCE (₹)" span={12}>
               <Input
                 id="account-opening"

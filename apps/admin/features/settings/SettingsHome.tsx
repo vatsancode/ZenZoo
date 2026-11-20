@@ -8,6 +8,7 @@ import { listAccounts } from "./accounts";
 import { listCategories } from "../../lib/catalogue";
 import { listAuditEntries } from "../../lib/audit";
 import { listPaymentMethods } from "./paymentMethods";
+import { listPosDevices } from "./posDevices";
 import { listStores } from "./stores";
 import { listUnits } from "./units";
 import { listRoles } from "./roles";
@@ -35,6 +36,7 @@ export default function SettingsHome() {
   const [auditCount, setAuditCount] = useState(0);
   const [counts, setCounts] = useState({
     stores: 0,
+    posDevices: 0,
     categories: 0,
     subcategories: 0,
     units: 0,
@@ -62,6 +64,7 @@ export default function SettingsHome() {
       }),
     );
     when("/settings/stores", listStores, (stores) => add({ stores: stores.length }));
+    when("/settings/pos-devices", listPosDevices, (list) => add({ posDevices: list.filter((device) => device.status !== "revoked").length }));
     when("/settings/units", listUnits, (units) => add({ units: units.length }));
     when("/settings/expense-categories", listExpenseCategories, (list) =>
       add({ expenseCategories: list.length }),
@@ -87,6 +90,13 @@ export default function SettingsHome() {
       name: "Stores",
       description: "The shops you run.",
       detail: `${counts.stores} ${counts.stores === 1 ? "store" : "stores"}`,
+    },
+    {
+      href: "/settings/pos-devices",
+      icon: "plug",
+      name: "POS devices",
+      description: "Pair tills and tablets to your stores, or switch them off.",
+      detail: `${counts.posDevices} ${counts.posDevices === 1 ? "device" : "devices"}`,
     },
     {
       href: "/settings/categories",

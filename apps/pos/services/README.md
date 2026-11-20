@@ -11,7 +11,7 @@ POS UI -> services -> local-db -> sync -> backend   (future, not built yet)
 ```
 
 - `api/` - the HTTP client POS screens actually call today.
-- `local-db/` - interface only for now; no SQLite wired up yet.
+- `local-db/` - the till's own SQLite database (schema, migrations, outbox, receipt counter). Built, but no screen uses it yet.
 - `sync/` - interface only for now; no sync engine wired up yet.
 
 Do not implement the sync engine or add PowerSync yet - the goal right now

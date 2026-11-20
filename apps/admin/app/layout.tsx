@@ -1,4 +1,4 @@
-import { ThemeProvider } from "@zenzoo/ui-web";
+import { ThemeProvider, ToastProvider } from "@zenzoo/ui-web";
 import type { Metadata } from "next";
 import { JetBrains_Mono, Manrope } from "next/font/google";
 import type { ReactNode } from "react";
@@ -18,7 +18,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body>
         <ThemeProvider>
-          <ThemedBody>{children}</ThemedBody>
+          <ToastProvider>
+            <ThemedBody>{children}</ThemedBody>
+          </ToastProvider>
         </ThemeProvider>
       </body>
     </html>

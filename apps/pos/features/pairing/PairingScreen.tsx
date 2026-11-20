@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import BigButton from "../../components/BigButton";
+import { takePairingEndedNotice } from "../../services/api/client";
 import {
   PAIRING_CODE_LENGTH,
   normalizeCode,
@@ -22,7 +23,7 @@ export default function PairingScreen() {
 
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => takePairingEndedNotice());
   const [till, setTill] = useState<PairedTill | null>(null);
 
   const canSubmit = code.length === PAIRING_CODE_LENGTH && !loading;
@@ -69,7 +70,6 @@ export default function PairingScreen() {
             >
               <Detail label="STORE" value={till.storeName} />
               <Detail label="TILL" value={till.tillName} />
-              <Detail label="RECEIPT PREFIX" value={till.receiptPrefix} />
             </View>
 
             <BigButton label="Continue to sign in" onPress={() => router.replace("/sign-in")} />
@@ -79,7 +79,7 @@ export default function PairingScreen() {
             <View style={{ gap: spacing[2] }}>
               <Text style={[textStyle("title1"), { color: colors.ink }]}>Pair this till</Text>
               <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
-                In ZenZoo admin, open Settings, then Tills, and generate a pairing code.
+                In ZenZoo admin, open Settings, then POS devices, and add a device to get a pairing code.
               </Text>
             </View>
 

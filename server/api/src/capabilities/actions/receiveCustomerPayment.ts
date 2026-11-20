@@ -5,6 +5,7 @@ import type { CapabilityActor } from "@zenzoo/types";
 import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { customerBalance, lockCustomer } from "../customers/ledger";
+import { resolveMethodAccount } from "../payments/scope";
 import {
   PAYMENT_SELECT,
   toCustomerPaymentDto,
@@ -17,8 +18,8 @@ export interface ReceiveCustomerPaymentInput {
   /** Rupees received. */
   amount: number | string;
   paymentMethodId: string;
-  /** The account the money went into. */
-  paymentAccountId: string;
+  /** Ignored: the money lands in the account the method is linked to. */
+  paymentAccountId?: string;
   reference?: string;
   note?: string;
   /**
@@ -57,7 +58,6 @@ export async function receivePaymentInTx(
   // A missing id must never reach a lookup: an undefined filter matches everything.
   if (!input.customerId) throw new UserFacingError("Choose a customer.");
   if (!input.paymentMethodId) throw new UserFacingError("Choose how they paid.");
-  if (!input.paymentAccountId) throw new UserFacingError("Choose the account the money went into.");
 
   const customer = await tx.customers.findFirst({
     where: { id: input.customerId, tenant_id: actor.tenantId },
@@ -65,26 +65,9 @@ export async function receivePaymentInTx(
   });
   if (!customer) throw new UserFacingError("That customer doesn't exist.");
 
-  const method = await tx.payment_methods.findFirst({
-    where: {
-      id: input.paymentMethodId,
-      tenant_id: actor.tenantId,
-      status: "active",
-      is_customer_credit: false,
-    },
-    select: { id: true, code: true, name: true },
-  });
-  if (!method) throw new UserFacingError("That payment method isn't available.");
-  const account = await tx.payment_accounts.findFirst({
-    where: {
-      id: input.paymentAccountId,
-      tenant_id: actor.tenantId,
-      store_id: input.storeId,
-      status: "active",
-    },
-    select: { id: true, name: true },
-  });
-  if (!account) throw new UserFacingError("That account isn't available.");
+  const resolved = await resolveMethodAccount(tx, actor.tenantId, input.storeId, input.paymentMethodId);
+  const method = { id: resolved.methodId, code: resolved.methodCode, name: resolved.methodName };
+  const account = { id: resolved.accountId, name: resolved.accountName };
 
   // Their balance can't move under us between reading it and writing the payment.
   await lockCustomer(tx, customer.id);

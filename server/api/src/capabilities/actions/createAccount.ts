@@ -12,6 +12,12 @@ export interface CreateAccountInput {
   /** A short slug the frontend derives from the name, e.g. "hdfc-current". */
   code: string;
   openingBalance: number;
+  /**
+   * "local" (default) is this store's own account; "global" is a business-wide one, such as a bank
+   * account every store can use. TODO: restrict global creation to the business owner once the
+   * global portal exists.
+   */
+  scope?: "global" | "local";
 }
 
 const CODE_PATTERN = /^[a-z0-9-]+$/;
@@ -22,6 +28,9 @@ export const createAccount = defineCapability<CreateAccountInput, AccountDto>({
   requiredPermission: "accounts:edit",
   async handler(actor, input) {
     await assertStoreAccess(actor, input.storeId);
+    const scope = input.scope === "global" ? "global" : "local";
+    // Where the new account lives, for the name and code checks below.
+    const place = scope === "global" ? { scope: "global" } : { store_id: input.storeId };
 
     const name = cleanName(input.name);
     if (!name) throw new UserFacingError("Give the account a name.");
@@ -41,7 +50,7 @@ export const createAccount = defineCapability<CreateAccountInput, AccountDto>({
         const clash = await tx.payment_accounts.findFirst({
           where: {
             tenant_id: actor.tenantId,
-            store_id: input.storeId,
+            ...place,
             name: { equals: name, mode: "insensitive" },
           },
           select: { id: true },
@@ -50,7 +59,7 @@ export const createAccount = defineCapability<CreateAccountInput, AccountDto>({
 
         const code = await firstFreeCode(requestedCode || "account", "-", 50, async (candidate) => {
           const taken = await tx.payment_accounts.findFirst({
-            where: { tenant_id: actor.tenantId, store_id: input.storeId, code: candidate },
+            where: { tenant_id: actor.tenantId, ...place, code: candidate },
             select: { id: true },
           });
           return taken !== null;
@@ -59,7 +68,8 @@ export const createAccount = defineCapability<CreateAccountInput, AccountDto>({
         const created = await tx.payment_accounts.create({
           data: {
             tenant_id: actor.tenantId,
-            store_id: input.storeId,
+            scope,
+            store_id: scope === "global" ? null : input.storeId,
             name,
             code,
             opening_balance: input.openingBalance,

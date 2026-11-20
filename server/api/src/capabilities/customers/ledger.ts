@@ -61,9 +61,9 @@ export async function creditMethods(
     INSERT INTO payment_methods (tenant_id, name, code, is_customer_credit)
     VALUES (${tenantId}::uuid, 'Store credit', ${STORE_CREDIT_CODE}, true),
            (${tenantId}::uuid, 'On account', ${ON_ACCOUNT_CODE}, true)
-    ON CONFLICT (tenant_id, code) DO NOTHING`;
+    ON CONFLICT (tenant_id, code) WHERE scope = 'global' DO NOTHING`;
   const methods = await tx.payment_methods.findMany({
-    where: { tenant_id: tenantId, code: { in: [STORE_CREDIT_CODE, ON_ACCOUNT_CODE] } },
+    where: { tenant_id: tenantId, scope: "global", code: { in: [STORE_CREDIT_CODE, ON_ACCOUNT_CODE] } },
     select: { id: true, code: true, status: true },
   });
   const active = (code: string) => {

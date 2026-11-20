@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
+import { usableByStore } from "../payments/scope";
 import {
   LEDGER_KINDS,
   LEDGER_SELECT,
@@ -104,7 +105,7 @@ export const listAccountLedger = defineCapability<ListAccountLedgerInput, Ledger
           _sum: { amount: true },
         }),
         tx.payment_accounts.findMany({
-          where: { tenant_id: actor.tenantId, store_id: input.storeId },
+          where: { tenant_id: actor.tenantId, ...usableByStore(input.storeId) },
           select: { id: true, name: true },
         }),
       ]);

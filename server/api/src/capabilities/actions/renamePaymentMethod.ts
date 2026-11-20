@@ -2,6 +2,7 @@ import { UserFacingError } from "../../shared/errors";
 import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertFits, cleanName } from "../../shared/names";
+import { usableByStore } from "../payments/scope";
 import {
   PAYMENT_METHOD_SELECT,
   isBuiltInPaymentMethod,
@@ -39,10 +40,13 @@ export const renamePaymentMethod = defineCapability<RenamePaymentMethodInput, Pa
       if (existing.name === name) return toPaymentMethodDto(existing);
 
       // Leaves this method out, so "upi wallet" -> "UPI Wallet" is allowed.
+      // Compared with what the method's own store sees (its methods and the business-wide ones);
+      // a business-wide method is compared with everything.
       const clash = await tx.payment_methods.findFirst({
         where: {
           tenant_id: actor.tenantId,
           id: { not: input.id },
+          ...(existing.store_id ? usableByStore(existing.store_id) : {}),
           name: { equals: name, mode: "insensitive" },
         },
         select: { id: true },

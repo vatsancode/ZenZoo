@@ -36,13 +36,14 @@ export const updateAccount = defineCapability<UpdateAccountInput, AccountDto>({
         select: { store_id: true, opening_balance: true, opening_locked: true },
       });
       if (!existing) throw new UserFacingError("That account doesn't exist.");
-      await assertStoreAccess(actor, existing.store_id);
+      if (existing.store_id) await assertStoreAccess(actor, existing.store_id);
 
       const clash = await tx.payment_accounts.findFirst({
         where: {
           id: { not: input.id },
           tenant_id: actor.tenantId,
-          store_id: existing.store_id,
+          // Compared with the accounts in the same place: this store's own, or the business-wide ones.
+          ...(existing.store_id ? { store_id: existing.store_id } : { scope: "global" }),
           name: { equals: name, mode: "insensitive" },
         },
         select: { id: true },

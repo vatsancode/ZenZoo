@@ -1,11 +1,10 @@
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Modal, textStyle } from "@zenzoo/ui-native";
+import { Button, Input, Modal, textStyle, useToast } from "@zenzoo/ui-native";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import SelectField from "../../components/SelectField";
 import SideMenu from "../../components/SideMenu";
-import { useToast } from "../../components/Toast";
 import {
   KIND_LABEL,
   type CatalogueItem,

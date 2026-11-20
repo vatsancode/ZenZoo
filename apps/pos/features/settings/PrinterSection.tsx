@@ -1,11 +1,10 @@
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Card, textStyle } from "@zenzoo/ui-native";
+import { Button, Card, textStyle, useToast } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Badge from "../../components/Badge";
 import Chips from "../../components/Chips";
 import Toggle from "../../components/Toggle";
-import { useToast } from "../../components/Toast";
 import {
   AREA_STEP,
   CONNECTION_LABEL,

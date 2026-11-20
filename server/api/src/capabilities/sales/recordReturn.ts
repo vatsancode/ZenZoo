@@ -8,6 +8,7 @@ import { generateBarcode } from "../purchases/barcode";
 import type { SaleDto } from "./dto";
 import { money } from "./pricing";
 import { findSale } from "./recordSale";
+import { resolveMethodAccount } from "../payments/scope";
 import { addQuantities, subtractQuantity, toQuantity } from "../../shared/quantity";
 
 export type RefundMode = "money" | "credit" | "none";
@@ -245,30 +246,17 @@ export async function recordReturn(
   let methodId: string | null = null;
   let accountId: string | null = null;
   if (mode === "money") {
-    // A missing id must never reach the lookup: an undefined filter matches everything.
+    // The refund is paid out of the account the chosen method is linked to.
     if (!input.refund.paymentMethodId) throw new UserFacingError("Choose how the refund is paid.");
-    if (!input.refund.paymentAccountId)
-      throw new UserFacingError("Choose the account the refund is paid from.");
-    const method = await tx.payment_methods.findFirst({
-      where: {
-        id: input.refund.paymentMethodId,
-        tenant_id: actor.tenantId,
-        status: "active",
-        is_customer_credit: false,
-      },
-      select: { id: true },
-    });
-    if (!method) throw new UserFacingError("Choose how the refund is paid.");
-    const account = await tx.payment_accounts.findFirst({
-      where: {
-        id: input.refund.paymentAccountId,
-        tenant_id: actor.tenantId,
-        store_id: input.storeId,
-        status: "active",
-      },
-      select: { id: true },
-    });
-    if (!account) throw new UserFacingError("Choose the account the refund is paid from.");
+    const resolved = await resolveMethodAccount(
+      tx,
+      actor.tenantId,
+      input.storeId,
+      input.refund.paymentMethodId,
+      "Choose how the refund is paid.",
+    );
+    const method = { id: resolved.methodId };
+    const account = { id: resolved.accountId };
     methodId = method.id;
     accountId = account.id;
   }

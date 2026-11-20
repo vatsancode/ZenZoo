@@ -2,6 +2,7 @@
 
 import { useTheme } from "@zenzoo/design-tokens";
 import {
+  Badge,
   Button,
   Card,
   Icon,
@@ -9,6 +10,7 @@ import {
   Input,
   Modal,
   Notice,
+  Select,
   Switch,
   textStyle,
 } from "@zenzoo/ui-web";
@@ -17,12 +19,14 @@ import { useAccess } from "../../lib/access";
 import { NAME_MAX, cleanName } from "../../lib/text";
 import { useListOrder } from "../../lib/useListOrder";
 import { useSingleFlight } from "../../lib/useSingleFlight";
+import { listAccounts, type Account } from "./accounts";
 import {
   addPaymentMethod,
   listPaymentMethods,
   renamePaymentMethod,
   reorderPaymentMethods,
   resetPaymentMethodOrder,
+  setPaymentMethodAccount,
   setPaymentMethodEnabled,
   type PaymentMethod,
 } from "./paymentMethods";
@@ -47,9 +51,14 @@ export default function PaymentMethodsSettings() {
   const canEdit = useAccess().can("settings", "edit");
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [message, setMessage] = useState<string | null>(null);
-  // The Add / Rename box: null while closed, `renaming` null when adding a new one.
-  const [dialog, setDialog] = useState<{ renaming: PaymentMethod | null } | null>(null);
+  // The Add / Rename / Change-account box: null while closed. `method` is null when adding.
+  const [dialog, setDialog] = useState<{
+    mode: "add" | "rename" | "account";
+    method: PaymentMethod | null;
+  } | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [draftAccountId, setDraftAccountId] = useState("");
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const { busy: saving, run } = useSingleFlight();
 
@@ -59,6 +68,10 @@ export default function PaymentMethodsSettings() {
 
   useEffect(() => {
     void reload();
+    // The accounts a method can point at: this store's own and the business-wide ones.
+    void listAccounts()
+      .then(setAccounts)
+      .catch(() => setAccounts([]));
   }, []);
 
   useEffect(() => {
@@ -81,37 +94,58 @@ export default function PaymentMethodsSettings() {
     void reload();
   }
 
-  function openDialog(renaming: PaymentMethod | null) {
-    setDraftName(renaming?.name ?? "");
+  function openDialog(mode: "add" | "rename" | "account", method: PaymentMethod | null) {
+    setDraftName(method?.name ?? "");
+    setDraftAccountId(method?.accountId ?? "");
     setDialogError(null);
-    setDialog({ renaming });
+    setDialog({ mode, method });
   }
 
   function submitDialog() {
     return run(async () => {
-      const renaming = dialog?.renaming;
-      if (renaming) {
-        const problem = await renamePaymentMethod(renaming, draftName);
+      if (!dialog) return;
+      const { mode, method } = dialog;
+      if (mode === "rename" && method) {
+        const problem = await renamePaymentMethod(method, draftName);
         if (problem) {
           setDialogError(problem);
           return;
         }
         const renamed = cleanName(draftName);
-        if (renamed !== renaming.name) {
-          setMessage(`Renamed ${renaming.name} to ${renamed}. Past sales show the new name.`);
+        if (renamed !== method.name) {
+          setMessage(`Renamed ${method.name} to ${renamed}. Past sales show the new name.`);
         }
+      } else if (mode === "account" && method) {
+        const problem = await setPaymentMethodAccount(method, draftAccountId);
+        if (problem) {
+          setDialogError(problem);
+          return;
+        }
+        setMessage(`${method.name} now goes into the new account. Past sales keep theirs.`);
       } else {
-        const result = await addPaymentMethod(draftName);
+        const result = await addPaymentMethod(draftName, draftAccountId);
         if (typeof result === "string") {
           setDialogError(result);
           return;
         }
-        setMessage(`${result.name} added and switched on.`);
+        setMessage(`${result.name} added for this store and switched on.`);
       }
       setDialog(null);
       void reload();
     });
   }
+
+  // Business-wide methods need a business-wide account; this store's methods can use either.
+  const accountChoices = accounts
+    .filter(
+      (account) =>
+        account.status === "active" &&
+        (dialog?.method?.scope !== "global" || account.scope === "global"),
+    )
+    .map((account) => ({
+      value: account.id,
+      label: account.scope === "global" ? `${account.name} (business-wide)` : account.name,
+    }));
 
   const order = useListOrder({
     enabled: canEdit,
@@ -135,7 +169,7 @@ export default function PaymentMethodsSettings() {
         backLabel="Back to settings"
         action={
           canEdit ? (
-            <Button type="button" variant="primary" onClick={() => openDialog(null)}>
+            <Button type="button" variant="primary" onClick={() => openDialog("add", null)}>
               Add payment method
             </Button>
           ) : undefined
@@ -183,18 +217,37 @@ export default function PaymentMethodsSettings() {
                 }}
               >
                 {method.name}
+                {!method.accountId ? null : (
+                  <span style={{ marginLeft: spacing[2] }}>
+                    <Badge tone="neutral">
+                      {method.scope === "global" ? "Business-wide" : "This store"}
+                    </Badge>
+                  </span>
+                )}
               </div>
               <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
                 {NOTES[method.code] ?? "Added by you."}
                 {method.builtIn && canEdit ? " Built-in, can't be renamed." : ""}
+                {method.accountName ? ` Money goes into ${method.accountName}.` : ""}
+                {method.scope === "global" && method.accountId
+                  ? " Turning it off turns it off in every store."
+                  : ""}
               </div>
             </label>
+            {canEdit && method.accountId ? (
+              <IconButton
+                icon="plug"
+                label={`Change the account for ${method.name}`}
+                disabled={saving}
+                onClick={() => openDialog("account", method)}
+              />
+            ) : null}
             {canEdit && !method.builtIn ? (
               <IconButton
                 icon="edit"
                 label={`Rename ${method.name}`}
                 disabled={saving}
-                onClick={() => openDialog(method)}
+                onClick={() => openDialog("rename", method)}
               />
             ) : null}
             {canEdit ? (
@@ -252,30 +305,62 @@ export default function PaymentMethodsSettings() {
           }}
         >
           <div style={{ ...textStyle("title3"), color: colors.ink }}>
-            {dialog?.renaming ? `Rename ${dialog.renaming.name}` : "Add payment method"}
+            {dialog?.mode === "rename" && dialog.method
+              ? `Rename ${dialog.method.name}`
+              : dialog?.mode === "account" && dialog.method
+                ? `Account for ${dialog.method.name}`
+                : "Add payment method"}
           </div>
-          {dialog?.renaming ? (
+          {dialog?.mode === "rename" ? (
             <div
               style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[2] }}
             >
               Past sales and statements will show the new name too.
             </div>
-          ) : null}
-          <div style={{ marginTop: spacing[5] }}>
-            <Input
-              autoFocus
-              autoComplete="off"
-              aria-label="Payment method name"
-              placeholder="e.g. Cheque, Paytm wallet, Gift voucher"
-              maxLength={NAME_MAX}
-              value={draftName}
-              disabled={saving}
-              aria-invalid={dialogError ? true : undefined}
-              onChange={(event) => {
-                setDraftName(event.target.value);
-                setDialogError(null);
-              }}
-            />
+          ) : dialog?.mode === "account" ? (
+            <div
+              style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[2] }}
+            >
+              New payments go into this account. Past sales keep the account they were saved with.
+            </div>
+          ) : (
+            <div
+              style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[2] }}
+            >
+              This method is for this store only. Choose the account its money goes into, so the
+              till never has to ask.
+            </div>
+          )}
+          <div style={{ marginTop: spacing[5], display: "flex", flexDirection: "column", gap: spacing[4] }}>
+            {dialog?.mode !== "account" ? (
+              <Input
+                autoFocus
+                autoComplete="off"
+                aria-label="Payment method name"
+                placeholder="e.g. Cheque, Paytm wallet, Gift voucher"
+                maxLength={NAME_MAX}
+                value={draftName}
+                disabled={saving}
+                aria-invalid={dialogError ? true : undefined}
+                onChange={(event) => {
+                  setDraftName(event.target.value);
+                  setDialogError(null);
+                }}
+              />
+            ) : null}
+            {dialog?.mode !== "rename" ? (
+              <Select
+                options={accountChoices}
+                value={draftAccountId}
+                placeholder="Money goes into"
+                searchable={false}
+                aria-label="Account the money goes into"
+                onChange={(value) => {
+                  setDraftAccountId(value);
+                  setDialogError(null);
+                }}
+              />
+            ) : null}
             {dialogError ? (
               <div
                 role="alert"
@@ -302,7 +387,7 @@ export default function PaymentMethodsSettings() {
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={saving}>
-              {dialog?.renaming ? "Save" : "Add"}
+              {dialog?.mode === "add" ? "Add" : "Save"}
             </Button>
           </div>
         </form>

@@ -3,6 +3,7 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { assertFits } from "../../shared/names";
+import { usableByStore } from "../payments/scope";
 import { TRANSFER_SELECT, toTransferDto, type TransferDto } from "../accounts/dto";
 
 export interface CreateTransferInput {
@@ -43,7 +44,7 @@ export const createTransfer = defineCapability<CreateTransferInput, TransferDto>
         const accounts = await tx.payment_accounts.findMany({
           where: {
             tenant_id: actor.tenantId,
-            store_id: input.storeId,
+            ...usableByStore(input.storeId),
             id: { in: [input.fromAccountId, input.toAccountId] },
           },
           select: { id: true },

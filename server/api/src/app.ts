@@ -15,6 +15,8 @@ import { getActor } from "./auth/actor";
 import { failedTokenLimiter, tokenLimiter } from "./mcp/rateLimit";
 import { handleMcpPost, methodNotAllowed } from "./mcp/server";
 import { registerOauthRoutes } from "./oauth/routes";
+import { registerPosRoutes } from "./pos/routes";
+import { registerTillSignIn } from "./pos/tillSignIn";
 import { signIn } from "./auth/signIn";
 import { SESSION_COOKIE_NAME } from "./auth/session";
 import { listTenants } from "./modules/platform/listTenants";
@@ -76,6 +78,14 @@ import { createAccount } from "./capabilities/actions/createAccount";
 import { createStore } from "./capabilities/actions/createStore";
 import { renameStore } from "./capabilities/actions/renameStore";
 import { setStoreStatus } from "./capabilities/actions/setStoreStatus";
+import { createPosDevice } from "./capabilities/actions/createPosDevice";
+import { revokePosDevice } from "./capabilities/actions/revokePosDevice";
+import { rePairPosDevice } from "./capabilities/actions/rePairPosDevice";
+import { renamePosDevice } from "./capabilities/actions/renamePosDevice";
+import { regeneratePairingCode } from "./capabilities/actions/regeneratePairingCode";
+import { listPosDevices } from "./capabilities/reads/listPosDevices";
+import { setTillPin } from "./capabilities/actions/setTillPin";
+import { getTillPinStatus } from "./capabilities/reads/getTillPinStatus";
 import { listStoreTypes } from "./modules/self/listStoreTypes";
 import { updateAccount } from "./capabilities/actions/updateAccount";
 import { setAccountStatus } from "./capabilities/actions/setAccountStatus";
@@ -85,6 +95,7 @@ import { listPaymentMethods } from "./capabilities/reads/listPaymentMethods";
 import { createPaymentMethod } from "./capabilities/actions/createPaymentMethod";
 import { setPaymentMethodStatus } from "./capabilities/actions/setPaymentMethodStatus";
 import { renamePaymentMethod } from "./capabilities/actions/renamePaymentMethod";
+import { setPaymentMethodAccount } from "./capabilities/actions/setPaymentMethodAccount";
 import { createPurchasePayment } from "./capabilities/actions/createPurchasePayment";
 import { listPurchasePayments } from "./capabilities/reads/listPurchasePayments";
 import { listUnits } from "./capabilities/reads/listUnits";
@@ -188,10 +199,23 @@ const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? "http://localhost:3000";
 
 export function createApp(): Express {
   const app = express();
+  // Behind a proxy or load balancer every request arrives from the proxy's address, so rate limits
+  // would count all tills together. Set TRUST_PROXY_HOPS to how many proxies sit in front of this
+  // server (usually 1) so Express reads each till's real address. Leave it unset locally.
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+  if (Number.isInteger(proxyHops) && proxyHops > 0) app.set("trust proxy", proxyHops);
   // credentials: true + an explicit origin (never "*") is required for the
   // browser to send/receive the session cookie across the admin app's
   // origin (port 3000) and this API's origin (port 4000) in dev.
-  app.use(cors({ origin: FRONTEND_ORIGIN, credentials: true }));
+  const adminCors = cors({ origin: FRONTEND_ORIGIN, credentials: true });
+  // The till's browser preview (Expo web, port 8081) calls /pos/*. It sends a Bearer token, not the
+  // admin cookie, so it gets its own origin list and no credentials. A real tablet app isn't a
+  // browser and ignores CORS. Set POS_ORIGINS (comma separated) for any other preview address.
+  const posCors = cors({
+    origin: (process.env.POS_ORIGINS ?? "http://localhost:8081").split(",").map((o) => o.trim()),
+  });
+  app.use("/pos", posCors);
+  app.use((req, res, next) => (req.path.startsWith("/pos/") ? next() : adminCors(req, res, next)));
   app.use(express.json());
 
   app.get("/health", (_req, res) => {
@@ -202,6 +226,8 @@ export function createApp(): Express {
   app.get("/mcp", methodNotAllowed);
   app.delete("/mcp", methodNotAllowed);
   registerOauthRoutes(app);
+  registerPosRoutes(app);
+  registerTillSignIn(app);
 
   app.post("/auth/sign-in", async (req, res) => {
     const { email, password } = req.body as Partial<{ email: string; password: string }>;
@@ -378,6 +404,52 @@ export function createApp(): Express {
     const storeId = req.params.id as string;
     const result = await setStoreStatus.execute(getActor(req), { ...req.body, storeId });
     sendCapabilityResult(res, result);
+  });
+
+  app.get("/till-pin", requireTenantUser, async (req, res) => {
+    const result = await getTillPinStatus.execute(getActor(req), undefined);
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/till-pin", requireTenantUser, async (req, res) => {
+    const result = await setTillPin.execute(getActor(req), req.body);
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/pos-devices", requireTenantUser, async (req, res) => {
+    const storeId = typeof req.query.storeId === "string" ? req.query.storeId : undefined;
+    const includeRevoked = req.query.includeRevoked === "true";
+    const result = await listPosDevices.execute(getActor(req), { storeId, includeRevoked });
+    sendCapabilityResult(res, result);
+  });
+
+  app.post("/pos-devices/:id/revoke", requireTenantUser, async (req, res) => {
+    const deviceId = req.params.id as string;
+    const result = await revokePosDevice.execute(getActor(req), { deviceId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.post("/pos-devices/:id/re-pair", requireTenantUser, async (req, res) => {
+    const deviceId = req.params.id as string;
+    const result = await rePairPosDevice.execute(getActor(req), { deviceId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/pos-devices/:id", requireTenantUser, async (req, res) => {
+    const deviceId = req.params.id as string;
+    const result = await renamePosDevice.execute(getActor(req), { ...req.body, deviceId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.post("/pos-devices/:id/code", requireTenantUser, async (req, res) => {
+    const deviceId = req.params.id as string;
+    const result = await regeneratePairingCode.execute(getActor(req), { deviceId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.post("/pos-devices", requireTenantUser, async (req, res) => {
+    const result = await createPosDevice.execute(getActor(req), req.body);
+    sendCapabilityResult(res, result, 201);
   });
 
   app.get("/categories", requireTenantUser, async (req, res) => {
@@ -889,7 +961,8 @@ export function createApp(): Express {
   });
 
   app.get("/payment-methods", requireTenantUser, async (req, res) => {
-    const result = await listPaymentMethods.execute(getActor(req), undefined);
+    const storeId = typeof req.query.storeId === "string" ? req.query.storeId : undefined;
+    const result = await listPaymentMethods.execute(getActor(req), { storeId });
     sendCapabilityResult(res, result);
   });
 
@@ -905,6 +978,12 @@ export function createApp(): Express {
 
   app.delete("/payment-methods/order", requireTenantUser, async (req, res) => {
     const result = await resetPaymentMethodOrder.execute(getActor(req), undefined);
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/payment-methods/:id/account", requireTenantUser, async (req, res) => {
+    const id = req.params.id as string;
+    const result = await setPaymentMethodAccount.execute(getActor(req), { ...req.body, id });
     sendCapabilityResult(res, result);
   });
 

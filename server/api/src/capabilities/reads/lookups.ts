@@ -5,6 +5,7 @@ import { assertStoreAccess } from "../../shared/storeAccess";
 import type { CategoryDto } from "../categories/dto";
 import type { UnitDto } from "../units/dto";
 import { sortByPlacement } from "../../shared/placement";
+import { usableByStore } from "../payments/scope";
 import { categoriesInTx, unitsInTx } from "../lookups/queries";
 
 /**
@@ -78,7 +79,7 @@ export const lookupAccounts = defineCapability<LookupStoreInput, AccountLookup[]
     await assertStoreAccess(actor, input.storeId);
     return runInTenantContext(actor, async (tx) => {
       const rows = await tx.payment_accounts.findMany({
-        where: { tenant_id: actor.tenantId, store_id: input.storeId },
+        where: { tenant_id: actor.tenantId, ...usableByStore(input.storeId) },
         orderBy: { created_at: "asc" },
         select: { id: true, name: true, code: true, status: true },
       });
@@ -98,7 +99,7 @@ export interface PaymentMethodLookup extends LookupStatus {
   code: string;
 }
 
-/** Tenant-wide - payment_methods has no store_id. */
+/** Every method in the business, business-wide and each store's own - used to name past payments. */
 export const lookupPaymentMethods = defineCapability<void, PaymentMethodLookup[]>({
   name: "lookupPaymentMethods",
   kind: "read",

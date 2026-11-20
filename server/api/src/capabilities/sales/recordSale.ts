@@ -6,11 +6,16 @@ import { ConflictError } from "../capability";
 import { SALE_SELECT, toSaleDto, type SaleDto } from "./dto";
 import { customerBalance, creditMethods, lockCustomer } from "../customers/ledger";
 import { money, priceSale, type SalePricingInput } from "./pricing";
+import { resolveMethodAccount, usableByStore } from "../payments/scope";
 import { addQuantities, subtractQuantity, toQuantity } from "../../shared/quantity";
 
 export interface SalePaymentInput {
   paymentMethodId: string;
-  paymentAccountId: string;
+  /**
+   * Ignored: a payment lands in the account its method is linked to (Settings), so the till never
+   * picks one. Still accepted so older tills keep working.
+   */
+  paymentAccountId?: string;
   /** Rupees. */
   amount: number | string;
   reference?: string;
@@ -205,7 +210,12 @@ export async function recordSale(
 
   const methodIds = [...new Set(payments.map((payment) => payment.paymentMethodId))];
   const methods = await tx.payment_methods.findMany({
-    where: { id: { in: methodIds }, tenant_id: actor.tenantId, status: "active" },
+    where: {
+      id: { in: methodIds },
+      tenant_id: actor.tenantId,
+      status: "active",
+      ...usableByStore(input.storeId),
+    },
     select: { id: true, is_customer_credit: true },
   });
   if (methods.length !== methodIds.length)
@@ -215,18 +225,12 @@ export async function recordSale(
       "Use the store credit and pay-later amounts for those, not a payment method.",
     );
   }
-  const accountIds = [...new Set(payments.map((payment) => payment.paymentAccountId))];
-  const accounts = await tx.payment_accounts.findMany({
-    where: {
-      id: { in: accountIds },
-      tenant_id: actor.tenantId,
-      store_id: input.storeId,
-      status: "active",
-    },
-    select: { id: true },
-  });
-  if (accounts.length !== accountIds.length)
-    throw new UserFacingError("One of the payment accounts isn't available.");
+  // Each method lands in the account it is linked to, so there is nothing for the till to pick.
+  const accountByMethod = new Map<string, string>();
+  for (const methodId of methodIds) {
+    const resolved = await resolveMethodAccount(tx, actor.tenantId, input.storeId, methodId);
+    accountByMethod.set(methodId, resolved.accountId);
+  }
 
   // Putting part of the bill on the customer's account: who, and how much they can.
   let credit: { storeCredit: string | null; onAccount: string | null } | undefined;
@@ -335,7 +339,7 @@ export async function recordSale(
         store_id: input.storeId,
         sale_id: input.id,
         payment_method_id: payment.paymentMethodId,
-        payment_account_id: payment.paymentAccountId,
+        payment_account_id: accountByMethod.get(payment.paymentMethodId) ?? null,
         amount: money(paid[index]!),
         received_at: soldAt,
         reference: payment.reference?.trim() || null,

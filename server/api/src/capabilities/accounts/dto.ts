@@ -3,6 +3,8 @@ export interface AccountDto {
   name: string;
   code: string;
   status: "active" | "disabled";
+  /** "global" (a business-wide account such as a bank) or "local" (one store's own, such as its till drawer). */
+  scope: "global" | "local";
   openingBalance: string;
   balance: string;
   /** True once money has moved in or out - the opening balance can no longer change. */
@@ -14,6 +16,7 @@ interface AccountRow {
   name: string;
   code: string;
   status: string;
+  scope: string;
   opening_balance: { toString(): string };
   balance: { toString(): string };
   opening_locked: boolean;
@@ -25,6 +28,7 @@ export function toAccountDto(row: AccountRow): AccountDto {
     name: row.name,
     code: row.code,
     status: row.status === "disabled" ? "disabled" : "active",
+    scope: row.scope === "global" ? "global" : "local",
     openingBalance: row.opening_balance.toString(),
     balance: row.balance.toString(),
     openingLocked: row.opening_locked,
@@ -36,6 +40,7 @@ export const ACCOUNT_SELECT = {
   name: true,
   code: true,
   status: true,
+  scope: true,
   opening_balance: true,
   balance: true,
   opening_locked: true,

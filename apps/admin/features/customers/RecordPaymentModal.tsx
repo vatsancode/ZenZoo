@@ -141,16 +141,8 @@ export default function RecordPaymentModal({
             aria-invalid={showErrors && method === "" ? true : undefined}
             onChange={(next) => {
               setMethod(next);
-              // A sensible place for the money: the cash drawer for cash, else the first account.
-              const code = methods.find((item) => item.id === next)?.code;
-              setAccountId(
-                (code === "CASH"
-                  ? accounts.find((account) => /cash|drawer/i.test(account.name))
-                  : undefined
-                )?.id ??
-                  accounts[0]?.id ??
-                  "",
-              );
+              // The money lands in the account this method is linked to in Settings.
+              setAccountId(methods.find((item) => item.id === next)?.accountId ?? "");
             }}
           />
           <Select
@@ -158,6 +150,7 @@ export default function RecordPaymentModal({
             value={accountId}
             placeholder="Received into"
             searchable={false}
+            disabled
             aria-label="Received into account"
             aria-invalid={showErrors && accountId === "" ? true : undefined}
             onChange={setAccountId}

@@ -118,13 +118,9 @@ export default function PosCheckout({
 
   const methods = paymentOptions?.methods ?? [];
   const accounts = paymentOptions?.accounts ?? [];
-  // A sensible place for the money to land: the cash drawer for cash, otherwise the first account.
-  // The cashier can still change it.
+  // Each method lands in the account it is linked to in Settings, so the cashier never picks one.
   const defaultAccountFor = (code: string) =>
-    (code === "CASH" ? accounts.find((account) => /cash|drawer/i.test(account.name)) : undefined)
-      ?.id ??
-    accounts[0]?.id ??
-    "";
+    methods.find((method) => method.code === code)?.accountId ?? "";
 
   const totals = cartTotals(lines, billValue, billType);
   const customer = customers.find((item) => item.id === customerId);
@@ -588,8 +584,9 @@ export default function PosCheckout({
                         value={line.accountId}
                         placeholder="Received into"
                         searchable={false}
-                        aria-label={`Payment ${index + 1} account`}
-                        onChange={(next) => updateLine(index, { accountId: next })}
+                        disabled
+                        aria-label={`Payment ${index + 1} goes into this account`}
+                        onChange={() => undefined}
                       />
                     )}
 

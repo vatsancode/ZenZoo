@@ -12,6 +12,8 @@ export interface Account {
   name: string;
   code: string;
   status: "active" | "disabled";
+  /** "global" is a business-wide account (such as a bank) every store can use; "local" is this store's own. */
+  scope: "global" | "local";
   /** What was in the account when it was added to ZenZoo. */
   openingBalance: number;
   /** The live, running balance - kept correct by the database itself, never recalculated here. */
@@ -35,6 +37,7 @@ interface AccountResponse {
   name: string;
   code: string;
   status: "active" | "disabled";
+  scope?: "global" | "local";
   openingBalance: string;
   balance: string;
   openingLocked?: boolean;
@@ -55,6 +58,7 @@ function toAccount(response: AccountResponse): Account {
     name: response.name,
     code: response.code,
     status: response.status,
+    scope: response.scope ?? "local",
     openingBalance: Number(response.openingBalance),
     balance: Number(response.balance),
     openingLocked: response.openingLocked ?? false,
@@ -96,13 +100,17 @@ export async function listAccounts(): Promise<Account[]> {
 }
 
 /** Adds an account - requires "accounts:edit". Returns the new account, or an error message. */
-export async function addAccount(name: string, openingBalance: number): Promise<Account | string> {
+export async function addAccount(
+  name: string,
+  openingBalance: number,
+  scope: "global" | "local" = "local",
+): Promise<Account | string> {
   const storeId = await ensureStoreId();
   const response = await apiFetch(`${API_URL}/accounts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ storeId, name, code: slugify(name), openingBalance }),
+    body: JSON.stringify({ storeId, name, code: slugify(name), openingBalance, scope }),
   });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);

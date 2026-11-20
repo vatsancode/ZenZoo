@@ -12,10 +12,16 @@ import {
   useFonts,
 } from "@expo-google-fonts/manrope";
 import { ThemeProvider } from "@zenzoo/ui-native";
-import { Stack } from "expo-router";
-import { ToastProvider } from "../components/Toast";
+import { Stack, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { onPairingEnded } from "../services/api/client";
+import { PosToastProvider } from "../components/Toast";
 
 export default function RootLayout() {
+  const router = useRouter();
+  // If admin switches this till off, the next request finds out and the till returns to pairing.
+  useEffect(() => onPairingEnded(() => router.replace("/pair")), [router]);
+
   const [fontsLoaded] = useFonts({
     Manrope_400Regular,
     Manrope_500Medium,
@@ -35,9 +41,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <ToastProvider>
+      <PosToastProvider>
         <Stack />
-      </ToastProvider>
+      </PosToastProvider>
     </ThemeProvider>
   );
 }

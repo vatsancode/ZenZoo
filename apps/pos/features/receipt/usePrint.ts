@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useToast } from "../../components/Toast";
+import { useToast } from "@zenzoo/ui-native";
 import { effectiveColumns, printer } from "../../services/printer";
 import { getPrinterSettings, usePrinterSettings } from "../printer/printerStore";
 import { DEFAULT_TEMPLATE, type ReceiptData } from "./receipt";

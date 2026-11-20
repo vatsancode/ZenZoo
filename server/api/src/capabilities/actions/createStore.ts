@@ -27,9 +27,9 @@ const CODE_TAKEN = "That store code is already used. Pick another.";
 
 /**
  * Adds a store to the caller's own tenant, empty but ready to sell from: the "Others" category
- * every product needs, a "Cash drawer" account for cash to land in, and - only if the tenant has
- * somehow lost it - the Cash payment method (payment methods belong to the tenant, so a tenant
- * that already has Cash gets no second one). Catalogue copying is a separate, later feature.
+ * every product needs, a "Cash drawer" account for cash to land in, and the store's own Cash
+ * payment method on that drawer (Cash is a local method: every store has its own). Catalogue
+ * copying is a separate, later feature.
  */
 export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
   name: "createStore",
@@ -100,24 +100,27 @@ export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
           data: { tenant_id: actor.tenantId, store_id: store.id, name: "Others" },
         });
 
-        await tx.payment_accounts.create({
+        const drawer = await tx.payment_accounts.create({
           data: {
             tenant_id: actor.tenantId,
             store_id: store.id,
             name: "Cash drawer",
             code: "cash-drawer",
           },
-        });
-
-        const cash = await tx.payment_methods.findFirst({
-          where: { tenant_id: actor.tenantId, code: "CASH" },
           select: { id: true },
         });
-        if (!cash) {
-          await tx.payment_methods.create({
-            data: { tenant_id: actor.tenantId, name: "Cash", code: "CASH" },
-          });
-        }
+
+        // Cash is a till drawer, so each store has its own Cash method on its own drawer.
+        await tx.payment_methods.create({
+          data: {
+            tenant_id: actor.tenantId,
+            name: "Cash",
+            code: "CASH",
+            scope: "local",
+            store_id: store.id,
+            payment_account_id: drawer.id,
+          },
+        });
 
         // A person limited to particular stores would otherwise never see the one they just made
         // (see shared/storeAccess.ts). Someone with no limits already sees every store.

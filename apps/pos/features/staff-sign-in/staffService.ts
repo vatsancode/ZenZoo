@@ -1,31 +1,47 @@
-// UI-stage mock. Replaced by the real staff list for the paired store and a
-// PIN check (hashed PIN cached on the till so it also works offline).
+import { ApiError, NetworkError, apiPost } from "../../services/api/client";
+import { setTillSession, type SignedInStaff } from "../../services/api/tillSession";
 
-export interface StaffMember {
-  id: string;
-  name: string;
-  role: string;
-}
+export type StaffMember = SignedInStaff;
 
 export const PIN_LENGTH = 4;
-export const MAX_PIN_ATTEMPTS = 5;
 
-const MOCK_STAFF: StaffMember[] = [
-  { id: "s1", name: "Asha", role: "Manager" },
-  { id: "s2", name: "Ravi", role: "Cashier" },
-  { id: "s3", name: "Meena", role: "Cashier" },
-];
+export type PinResult =
+  | { ok: true; staff: StaffMember }
+  | {
+      ok: false;
+      error: string;
+      /** Set when the server has locked this till for a moment: seconds until it may try again. */
+      lockedSeconds?: number;
+    };
 
-// Mock rule: the PIN for every staff member is 1234.
-const MOCK_PIN = "1234";
-
-export async function listStaff(): Promise<StaffMember[]> {
-  return MOCK_STAFF;
+interface SignInResponse {
+  sessionToken: string;
+  expiresIn: number;
+  staff: StaffMember;
 }
 
-export type PinResult = { ok: true } | { ok: false; error: string };
-
-export async function verifyPin(_staffId: string, pin: string): Promise<PinResult> {
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  return pin === MOCK_PIN ? { ok: true } : { ok: false, error: "Wrong PIN. Try again." };
+/**
+ * Signs a person in with their PIN alone. The server checks the PIN, counts wrong tries for this
+ * till (5 wrong tries lock it for 60 seconds) and returns who the PIN belongs to.
+ */
+export async function signInWithPin(pin: string): Promise<PinResult> {
+  try {
+    const result = await apiPost<SignInResponse>("/pos/sign-in", { pin });
+    setTillSession({
+      token: result.sessionToken,
+      expiresAt: new Date(Date.now() + result.expiresIn * 1000).toISOString(),
+      staff: result.staff,
+    });
+    return { ok: true, staff: result.staff };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return {
+        ok: false,
+        error: error.message,
+        lockedSeconds: error.status === 429 ? (error.retryAfterSeconds ?? 60) : undefined,
+      };
+    }
+    if (error instanceof NetworkError) return { ok: false, error: error.message };
+    return { ok: false, error: "Couldn't sign in. Please try again." };
+  }
 }

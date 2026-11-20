@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, Icon, LoadError, Notice, Skeleton, textStyle } from "@zenzoo/ui-web";
+import { Badge, Button, Card, Icon, LoadError, Skeleton, textStyle, useToast } from "@zenzoo/ui-web";
 import { useCallback, useEffect, useState } from "react";
 import {
   disconnectAgent,
@@ -30,7 +30,7 @@ export default function AiConnectorsSettings() {
   const [connectingClaude, setConnectingClaude] = useState(false);
   const [connections, setConnections] = useState<AgentConnection[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const [disconnectFailed, setDisconnectFailed] = useState(false);
   const { busy, run } = useSingleFlight();
 
@@ -47,14 +47,15 @@ export default function AiConnectorsSettings() {
 
   function disconnect(connection: AgentConnection) {
     return run(async () => {
-      setNotice(null);
       setDisconnectFailed(false);
       const ok = await disconnectAgent(connection.id);
       if (!ok) {
         setDisconnectFailed(true);
         return;
       }
-      setNotice(`${connection.name} is disconnected. It can no longer read your shop.`);
+      toast.show(`${connection.name} is disconnected. It can no longer read your shop.`, {
+        tone: "success",
+      });
       await load();
     });
   }
@@ -116,7 +117,6 @@ export default function AiConnectorsSettings() {
       <section style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
         <h2 style={{ ...textStyle("title3"), color: colors.ink, margin: 0 }}>Connected</h2>
 
-        {notice ? <Notice style={{ maxWidth: 720 }}>{notice}</Notice> : null}
         {disconnectFailed ? (
           <div style={{ ...textStyle("callout"), color: colors.danger }} role="alert">
             Couldn&apos;t disconnect. Try again.
