@@ -4,6 +4,7 @@ import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { STOCK_MOVEMENT_SELECT, toStockMovementDto, type StockMovementDto } from "../stock/dto";
 import { recordOpeningStock } from "../stocks/openingStock";
+import { closeShortfallsByCount, fillShortfalls, lockItems } from "../sales/stock";
 import { assertQuantity, subtractQuantity, toQuantity } from "../../shared/quantity";
 
 export type StockMovementAction = "add" | "remove" | "count";
@@ -26,8 +27,15 @@ export interface RecordStockMovementInput {
  * stock, shrinkage, a correction after a physical count. Always append-only,
  * same as every other stock_movements write (see stock_movements_reject_change
  * - this table can't be edited, only added to).
+ *
+ * Units till sales are still owed (sale_item_shortfalls): adding stock pays them off, and a count
+ * closes them without taking stock. A count that matches the system but closes some returns null,
+ * as no stock moved.
  */
-export const recordStockMovement = defineCapability<RecordStockMovementInput, StockMovementDto>({
+export const recordStockMovement = defineCapability<
+  RecordStockMovementInput,
+  StockMovementDto | null
+>({
   name: "recordStockMovement",
   kind: "action",
   requiredPermission: "stocks:edit",
@@ -71,6 +79,10 @@ export const recordStockMovement = defineCapability<RecordStockMovementInput, St
         return toStockMovementDto(movement);
       }
 
+      // Before the batch is read: a sale saving right now must finish first, or a count would be
+      // worked out from stock that is already on its way out.
+      await lockItems(tx, [input.variantId]);
+
       const batch = await tx.inventory_batches.findFirst({
         where: {
           id: input.batchId,
@@ -100,7 +112,14 @@ export const recordStockMovement = defineCapability<RecordStockMovementInput, St
         quantity = input.quantity;
       } else {
         const delta = subtractQuantity(input.quantity, available);
+        const closed = await closeShortfallsByCount(
+          tx,
+          actor,
+          variant.store_id,
+          input.variantId,
+        );
         if (delta === 0) {
+          if (closed > 0) return null;
           throw new UserFacingError(
             "That matches what we already have, so there is nothing to fix.",
           );
@@ -123,6 +142,16 @@ export const recordStockMovement = defineCapability<RecordStockMovementInput, St
         },
         select: STOCK_MOVEMENT_SELECT,
       });
+      if (input.action === "add") {
+        await fillShortfalls(tx, actor, [
+          {
+            storeId: variant.store_id,
+            variantId: input.variantId,
+            batchId: input.batchId,
+            quantity,
+          },
+        ]);
+      }
       return toStockMovementDto(movement);
     });
   },

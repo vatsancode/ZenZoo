@@ -13,7 +13,13 @@ export default function HomeScreen() {
   const [paired, setPaired] = useState<boolean | null>(null);
 
   useEffect(() => {
-    void getPairedTill().then((till) => setPaired(till !== null));
+    getPairedTill()
+      .then((till) => setPaired(till !== null))
+      .catch((error) => {
+        // Can't read the pairing: go to pairing rather than sit on a blank screen.
+        console.error("[home] could not read this till's pairing:", error);
+        setPaired(false);
+      });
   }, []);
 
   if (paired === null) {

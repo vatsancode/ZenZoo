@@ -102,6 +102,7 @@ export async function recordReturn(
       variant_id: true,
       quantity: true,
       line_total: true,
+      sale_item_shortfalls: { select: { closed_reason: true } },
       variants: {
         select: {
           name: true,
@@ -152,8 +153,17 @@ export async function recordReturn(
         : `${line.variants.sellables.name} - ${line.variants.name}`;
     const quantityProblem = quantityIssue(request.quantity, line.variants.units.allow_decimals);
     if (quantityProblem) throw new UserFacingError(`${label}: ${quantityProblem}`);
+    // Units sold from stock that was never recorded have no batch to go back against.
+    const shortfall = line.sale_item_shortfalls[0];
+    const noStockRecord = shortfall
+      ? shortfall.closed_reason === null
+        ? "was sold before its stock was recorded, so those units can't be returned yet. Record the stock that is owed first."
+        : "was sold from stock that was never recorded, so those units can't be returned."
+      : null;
+
     // Made-to-order items have no stock to put back (and the return tables work per stock batch).
     if (line.sale_item_batches.length === 0) {
+      if (noStockRecord) throw new ConflictError(`${label} ${noStockRecord}`);
       throw new UserFacingError(
         `${label} is a service, not stock, so it can't be returned. Cancel the sale instead.`,
       );
@@ -215,7 +225,13 @@ export async function recordReturn(
       valueGiven += value;
       toTake = subtractQuantity(toTake, take);
     }
-    if (toTake > 0) throw new ConflictError(`Not enough of ${label} left to return.`);
+    if (toTake > 0) {
+      throw new ConflictError(
+        noStockRecord
+          ? `Only ${subtractQuantity(request.quantity, toTake)} of ${label} can be returned now: the rest ${noStockRecord}`
+          : `Not enough of ${label} left to return.`,
+      );
+    }
     totalValue += valueGiven;
   }
 

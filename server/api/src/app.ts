@@ -17,6 +17,10 @@ import { handleMcpPost, methodNotAllowed } from "./mcp/server";
 import { registerOauthRoutes } from "./oauth/routes";
 import { registerPosRoutes } from "./pos/routes";
 import { registerTillSignIn } from "./pos/tillSignIn";
+import { registerCatalogueSync } from "./pos/catalogueSync";
+import { registerCustomerSync } from "./pos/customerSync";
+import { registerPaymentMethodSync } from "./pos/paymentMethodSync";
+import { registerSalesUpload } from "./pos/salesUpload";
 import { signIn } from "./auth/signIn";
 import { SESSION_COOKIE_NAME } from "./auth/session";
 import { listTenants } from "./modules/platform/listTenants";
@@ -143,6 +147,7 @@ import { setCustomerStatus } from "./capabilities/actions/setCustomerStatus";
 import { listCatalogueCandidates } from "./capabilities/reads/listCatalogueCandidates";
 import { getCatalogueSettings } from "./capabilities/reads/getCatalogueSettings";
 import { addToCatalogue } from "./capabilities/actions/addToCatalogue";
+import { setCatalogueItemEnabled } from "./capabilities/actions/setCatalogueItemEnabled";
 import { removeFromCatalogue } from "./capabilities/actions/removeFromCatalogue";
 import { setCatalogueAutoImport } from "./capabilities/actions/setCatalogueAutoImport";
 import { createMadeToOrderItem } from "./capabilities/actions/createMadeToOrderItem";
@@ -216,6 +221,8 @@ export function createApp(): Express {
   });
   app.use("/pos", posCors);
   app.use((req, res, next) => (req.path.startsWith("/pos/") ? next() : adminCors(req, res, next)));
+  // Before express.json(): an upload needs a larger limit, and only after the till is checked.
+  registerSalesUpload(app);
   app.use(express.json());
 
   app.get("/health", (_req, res) => {
@@ -228,6 +235,9 @@ export function createApp(): Express {
   registerOauthRoutes(app);
   registerPosRoutes(app);
   registerTillSignIn(app);
+  registerCatalogueSync(app);
+  registerCustomerSync(app);
+  registerPaymentMethodSync(app);
 
   app.post("/auth/sign-in", async (req, res) => {
     const { email, password } = req.body as Partial<{ email: string; password: string }>;
@@ -599,6 +609,12 @@ export function createApp(): Express {
   app.put("/catalogue/items/:id", requireTenantUser, async (req, res) => {
     const id = req.params.id as string;
     const result = await updateMadeToOrderItem.execute(getActor(req), { ...req.body, id });
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/catalogue/items/:id/enabled", requireTenantUser, async (req, res) => {
+    const id = req.params.id as string;
+    const result = await setCatalogueItemEnabled.execute(getActor(req), { ...req.body, id });
     sendCapabilityResult(res, result);
   });
 

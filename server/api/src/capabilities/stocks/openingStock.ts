@@ -2,6 +2,7 @@ import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
 import { generateBarcode } from "../purchases/barcode";
 import { assertVariantQuantities } from "../../shared/quantity";
+import { fillShortfalls } from "../sales/stock";
 
 export interface RecordOpeningStockInput {
   storeId: string;
@@ -67,6 +68,16 @@ export async function recordOpeningStock(
     },
     select: { id: true },
   });
+
+  // Stock that wasn't recorded until now first pays what till sales are still owed.
+  await fillShortfalls(tx, actor, [
+    {
+      storeId: input.storeId,
+      variantId: input.variantId,
+      batchId: batch.id,
+      quantity: input.quantity,
+    },
+  ]);
 
   return { batchId: batch.id, movementId: movement.id };
 }

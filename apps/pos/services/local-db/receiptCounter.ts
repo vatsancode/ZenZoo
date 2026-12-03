@@ -1,6 +1,27 @@
-import type { Db } from "./database";
+import { getDb, writeOne, type Db } from "./database";
 
-/** "T1" + 7 -> "T1-000007". The prefix is this till's own (set when it is paired). */
+/**
+ * What this pairing's receipt numbers start with ("T3"). The server hands it out and sends it with
+ * the PIN sign-in; it is kept here so the till can number receipts itself.
+ */
+export async function getReceiptPrefix(): Promise<string | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM meta WHERE key = 'receipt_prefix'",
+  );
+  return row?.value ?? null;
+}
+
+export async function saveReceiptPrefix(prefix: string): Promise<void> {
+  await writeOne("INSERT OR REPLACE INTO meta (key, value) VALUES ('receipt_prefix', ?)", prefix);
+}
+
+/** Called when the till is paired: the old pairing's prefix must not number another sale. */
+export async function forgetReceiptPrefix(): Promise<void> {
+  await writeOne("DELETE FROM meta WHERE key = 'receipt_prefix'");
+}
+
+/** "T1" + 7 -> "T1-000007". */
 export function formatReceiptNumber(prefix: string, n: number): string {
   return `${prefix}-${String(n).padStart(6, "0")}`;
 }

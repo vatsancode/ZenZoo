@@ -6,13 +6,15 @@ export interface ModalProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
+  /** Fade in and out. Default true; pass false for a popup that must appear instantly. */
+  animated?: boolean;
 }
 
-export function Modal({ open, onClose, children }: ModalProps) {
+export function Modal({ open, onClose, children, animated = true }: ModalProps) {
   const { colors, radius, spacing, elevation } = useTheme();
 
   return (
-    <RNModal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+    <RNModal visible={open} transparent animationType={animated ? "fade" : "none"} onRequestClose={onClose}>
       <Pressable
         style={{
           flex: 1,

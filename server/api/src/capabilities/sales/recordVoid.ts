@@ -1,4 +1,5 @@
 import { UserFacingError } from "../../shared/errors";
+import { addQuantities, toQuantity } from "../../shared/quantity";
 import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
 import { ConflictError } from "../capability";
@@ -6,6 +7,7 @@ import { lockCustomer } from "../customers/ledger";
 import type { SaleDto } from "./dto";
 import { friendlyDatabaseError, lockSale } from "./recordReturn";
 import { findSale } from "./recordSale";
+import { lockItems } from "./stock";
 
 export interface RecordVoidInput {
   storeId: string;
@@ -54,14 +56,43 @@ export async function recordVoid(
     throw new ConflictError("This sale has items returned already, so it can't be cancelled.");
   }
 
+  // Units still owed to this sale stop being owed. The item locks come first, so stock arriving
+  // right now can't fill one after the batches below have been read.
+  const owed = await tx.sale_item_shortfalls.findMany({
+    where: { tenant_id: actor.tenantId, sale_items: { sale_id: input.saleId } },
+    select: { variant_id: true },
+  });
+  if (owed.length > 0) {
+    await lockItems(
+      tx,
+      owed.map((shortfall) => shortfall.variant_id),
+    );
+    await tx.sale_item_shortfalls.updateMany({
+      where: {
+        tenant_id: actor.tenantId,
+        sale_items: { sale_id: input.saleId },
+        closed_at: null,
+      },
+      data: { closed_at: new Date(), closed_reason: "voided" },
+    });
+  }
+
   // Every unit back into the batch it came from.
   const allocations = await tx.sale_item_batches.findMany({
     where: { tenant_id: actor.tenantId, sale_items: { sale_id: input.saleId } },
     orderBy: { id: "asc" },
     select: { sale_item_id: true, variant_id: true, batch_id: true, quantity: true },
   });
-  const now = new Date();
+  // One reversal for each line and batch: a till line filled later can have two allocations from
+  // the same batch.
+  const back = new Map<string, (typeof allocations)[number] & { total: number }>();
   for (const allocation of allocations) {
+    const key = `${allocation.sale_item_id}:${allocation.batch_id}`;
+    const total = addQuantities(back.get(key)?.total ?? 0, toQuantity(allocation.quantity));
+    back.set(key, { ...allocation, total });
+  }
+  const now = new Date();
+  for (const allocation of back.values()) {
     await tx.stock_movements.create({
       data: {
         tenant_id: actor.tenantId,
@@ -69,7 +100,7 @@ export async function recordVoid(
         variant_id: allocation.variant_id,
         batch_id: allocation.batch_id,
         movement_type: "SOLD_REVERSAL",
-        quantity: allocation.quantity,
+        quantity: allocation.total,
         reference_type: "SALE_ITEM",
         reference_id: allocation.sale_item_id,
         occurred_at: now,

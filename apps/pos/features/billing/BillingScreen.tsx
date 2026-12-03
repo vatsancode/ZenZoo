@@ -23,8 +23,10 @@ export default function BillingScreen() {
   const [paying, setPaying] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  function quantityInCart(itemId: string) {
-    return bill.lines.find((line) => line.itemId === itemId)?.quantity ?? 0;
+  function quantityInCart(itemId: string, variantId?: string) {
+    return bill.lines
+      .filter((line) => line.itemId === itemId && (!variantId || line.variantId === variantId))
+      .reduce((sum, line) => sum + line.quantity, 0);
   }
 
   function handleCharge() {

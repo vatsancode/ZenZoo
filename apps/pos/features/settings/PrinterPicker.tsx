@@ -58,11 +58,19 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
     let cancelled = false;
     setScanning(true);
     setDevices(null);
-    printer.scan(connection).then((found) => {
-      if (cancelled) return;
-      setDevices(found);
-      setScanning(false);
-    });
+    printer
+      .scan(connection)
+      .then((found) => {
+        if (cancelled) return;
+        setDevices(found);
+        setScanning(false);
+      })
+      .catch((error) => {
+        console.error("[printer] search failed:", error);
+        if (cancelled) return;
+        setDevices([]);
+        setScanning(false);
+      });
     return () => {
       cancelled = true;
     };

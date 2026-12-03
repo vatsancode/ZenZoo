@@ -9,6 +9,14 @@ export type PricingMode = "fixed" | "custom";
 /** product = an inventory product made sellable; made_to_order = never counted as stock. */
 export type CatalogueKind = "product" | "made_to_order";
 
+/** One size / flavour / pack of a product, with its own price. */
+export interface CatalogueVariant {
+  id: string;
+  name: string;
+  price: Paise;
+  enabled: boolean;
+}
+
 export interface CatalogueItem {
   id: string;
   name: string;
@@ -18,6 +26,8 @@ export interface CatalogueItem {
   /** The set price - for a product, its lowest active variant price. */
   price?: Paise;
   variantCount: number;
+  /** Every variant of the item (on or off), A-Z by price. Empty for the mock items. */
+  variants?: CatalogueVariant[];
   /**
    * Switched on = sold at the till and shown in online orders. Switched off = hidden from online
    * orders, and listed last (greyed, marked Disabled) at the till so it can't be rung up.

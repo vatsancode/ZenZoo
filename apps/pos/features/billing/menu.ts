@@ -3,13 +3,23 @@
 // why they can't be sold. Items priced per order have no set price, so they are not on the grid.
 import type { Paise } from "@zenzoo/pricing";
 import { useMemo } from "react";
-import { CATEGORIES, type CatalogueItem } from "../catalogue/catalogueData";
+import type { Category, CatalogueItem } from "../catalogue/catalogueData";
 import { getCatalogueState, useCatalogueState } from "../catalogue/catalogueStore";
+
+export interface MenuVariant {
+  id: string;
+  name: string;
+  price: Paise;
+  /** Switched off: shown in the picker, greyed, and can't be added. */
+  disabled: boolean;
+}
 
 export interface MenuItem {
   id: string;
   name: string;
   price: Paise;
+  /** Every variant, at least one. With more than one, the cashier picks in a popup. */
+  variants: MenuVariant[];
   /** Switched off in the catalogue: shown last, greyed, and can't be added to a bill. */
   disabled: boolean;
 }
@@ -20,14 +30,22 @@ export interface MenuCategory {
   items: MenuItem[];
 }
 
-function topLevelCategoryId(categoryId: string): string {
-  const row = CATEGORIES.find((category) => category.id === categoryId);
+function topLevelCategoryId(categories: Category[], categoryId: string): string {
+  const row = categories.find((category) => category.id === categoryId);
   return row?.parentId ?? row?.id ?? "";
 }
 
 function toMenuItem(item: CatalogueItem): MenuItem | null {
   if (item.pricing !== "fixed" || item.price === undefined) return null;
-  return { id: item.id, name: item.name, price: item.price, disabled: !item.enabled };
+  const variants: MenuVariant[] = (item.variants ?? []).map((v) => ({
+    id: v.id,
+    name: v.name,
+    price: v.price,
+    disabled: !v.enabled,
+  }));
+  // A bill line must name the variant sold, so an item with none can't be rung up.
+  if (variants.length === 0) return null;
+  return { id: item.id, name: item.name, price: item.price, variants, disabled: !item.enabled };
 }
 
 /** Enabled items first, disabled ones last; each keeps its own order. */
@@ -35,13 +53,16 @@ function enabledFirst(items: MenuItem[]): MenuItem[] {
   return [...items.filter((item) => !item.disabled), ...items.filter((item) => item.disabled)];
 }
 
-function build(items: CatalogueItem[]) {
+function build(items: CatalogueItem[], allCategories: Category[]) {
   const sellable = items.flatMap((item) => {
     const menuItem = toMenuItem(item);
-    return menuItem ? [{ menuItem, topId: topLevelCategoryId(item.categoryId) }] : [];
+    return menuItem
+      ? [{ menuItem, topId: topLevelCategoryId(allCategories, item.categoryId) }]
+      : [];
   });
 
-  const categories: MenuCategory[] = CATEGORIES.filter((category) => category.parentId === null)
+  const categories: MenuCategory[] = allCategories
+    .filter((category) => category.parentId === null)
     .map((category) => ({
       id: category.id,
       name: category.name,
@@ -56,8 +77,8 @@ function build(items: CatalogueItem[]) {
 
 /** The menu for the billing grid. Re-renders when the catalogue changes. */
 export function useMenu() {
-  const { items } = useCatalogueState();
-  return useMemo(() => build(items), [items]);
+  const { items, categories } = useCatalogueState();
+  return useMemo(() => build(items, categories), [items, categories]);
 }
 
 /** One item by id, even if disabled (an open QR order may still hold it). */

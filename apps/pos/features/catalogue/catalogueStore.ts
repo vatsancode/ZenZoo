@@ -1,20 +1,20 @@
 import { useSyncExternalStore } from "react";
-import {
-  SEED_INVENTORY,
-  SEED_ITEMS,
-  type CatalogueItem,
-  type InventoryItem,
-} from "./catalogueData";
+import type { Category, CatalogueItem, InventoryItem } from "./catalogueData";
 
-// One shared copy of the catalogue, so a change made on the Catalogue screen shows up in Billing
-// straight away (both screens stay open). UI-stage mock: replaced by the local database that sync keeps.
+// One shared copy of the catalogue in memory, so a change made on the Catalogue screen shows up in
+// Billing straight away (both screens stay open). The real copy lives in the tablet's database
+// (services/catalogue); the sync worker and the on/off switch refresh this one from it.
+// `inventory` (products not yet in the catalogue) is still the UI-stage mock: always empty for now.
 
 export interface CatalogueState {
   items: CatalogueItem[];
   inventory: InventoryItem[];
+  categories: Category[];
+  /** ISO time the till last finished a pull from the server; null until the first one. */
+  lastSyncedAt: string | null;
 }
 
-let state: CatalogueState = { items: SEED_ITEMS, inventory: SEED_INVENTORY };
+let state: CatalogueState = { items: [], inventory: [], categories: [], lastSyncedAt: null };
 const listeners = new Set<() => void>();
 
 export function getCatalogueState(): CatalogueState {

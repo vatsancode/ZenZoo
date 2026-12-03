@@ -37,6 +37,14 @@ export class NetworkError extends Error {
   }
 }
 
+/** The server did not answer in time. The request may still have been carried out. */
+export class TimeoutError extends NetworkError {
+  constructor() {
+    super();
+    this.name = "TimeoutError";
+  }
+}
+
 // --- the till being switched off -------------------------------------------------------------
 
 type EndedListener = () => void;
@@ -75,11 +83,21 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
   }
 }
 
-async function send(path: string, init: RequestInit): Promise<Response> {
+async function send(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
+  const controller = timeoutMs === undefined ? null : new AbortController();
+  let timedOut = false;
+  const timer = controller
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : null;
   try {
-    return await fetch(`${API_URL}${path}`, init);
+    return await fetch(`${API_URL}${path}`, controller ? { ...init, signal: controller.signal } : init);
   } catch {
-    throw new NetworkError();
+    throw timedOut ? new TimeoutError() : new NetworkError();
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -155,34 +173,77 @@ async function validSession(): Promise<DeviceSession> {
   return session;
 }
 
-async function authed(path: string, init: RequestInit): Promise<Response> {
+async function authed(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
   const call = (session: DeviceSession) =>
-    send(path, {
-      ...init,
-      headers: { ...init.headers, Authorization: `Bearer ${session.accessToken}` },
-    });
+    send(
+      path,
+      {
+        ...init,
+        headers: { ...init.headers, Authorization: `Bearer ${session.accessToken}` },
+      },
+      timeoutMs,
+    );
 
   let response = await call(await validSession());
-  if (response.status === 401) {
+  if (response.status === 401 && !(await isSignInRequired(response))) {
     response = await call(await renew());
   }
   return response;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const response = await authed(path, {});
+/**
+ * A 401 with code SIGN_IN_REQUIRED means the cashier's PIN session is gone, not the till's own
+ * token: renewing the device token cannot fix it (and every renewal swaps the refresh token, which
+ * is a risk for nothing). The caller gets the 401 and asks for the PIN again.
+ */
+async function isSignInRequired(response: Response): Promise<boolean> {
+  try {
+    const data = (await response.clone().json()) as { code?: string };
+    return data.code === "SIGN_IN_REQUIRED";
+  } catch {
+    return false;
+  }
+}
+
+export async function apiGet<T>(path: string, headers?: Record<string, string>): Promise<T> {
+  const response = await authed(path, { headers });
   if (!response.ok) {
     throw new ApiError(await errorMessage(response, `GET ${path} failed`), response.status);
   }
   return (await response.json()) as T;
 }
 
-export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+/** PUT for the calls that need the signed-in person too: pass their till-session header. */
+export async function apiPut<T>(
+  path: string,
+  body: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
   const response = await authed(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+  if (!response.ok) {
+    throw new ApiError(await errorMessage(response, `PUT ${path} failed`), response.status);
+  }
+  return (await response.json()) as T;
+}
+
+export async function apiPost<T>(
+  path: string,
+  body: unknown,
+  options?: { timeoutMs?: number },
+): Promise<T> {
+  const response = await authed(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    options?.timeoutMs,
+  );
   if (!response.ok) {
     const retry = Number(response.headers.get("Retry-After"));
     throw new ApiError(

@@ -57,7 +57,8 @@ function tooManyTries(res: Response, seconds: number): void {
  * POST /pos/sign-in  { pin }
  * The paired till's device token says which store this is; the PIN says who is selling. For now
  * the only PIN is the owner's (set in Admin), so it is checked against the owner of the till's
- * business. Returns the person's name and a till-session token for the sales requests that follow.
+ * business. Returns the person's name, a till-session token for the sales requests that follow,
+ * and the prefix this till's receipt numbers start with.
  */
 async function signIn(req: Request, res: Response): Promise<void> {
   res.set("Cache-Control", "no-store");
@@ -110,14 +111,21 @@ async function signIn(req: Request, res: Response): Promise<void> {
   }
   attempts.delete(device.deviceId);
 
-  const name = await runInTenantContext(
+  const { name, receiptPrefix } = await runInTenantContext(
     { tenantId: device.tenantId, userId: owner.user_id },
     async (tx) => {
       const user = await tx.users.findFirst({
         where: { id: owner.user_id as string },
         select: { first_name: true, last_name: true },
       });
-      return user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "Owner";
+      const till = await tx.pos_devices.findFirst({
+        where: { id: device.deviceId, tenant_id: device.tenantId },
+        select: { receipt_prefix: true },
+      });
+      return {
+        name: user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "Owner",
+        receiptPrefix: till?.receipt_prefix ?? null,
+      };
     },
   );
 
@@ -133,6 +141,7 @@ async function signIn(req: Request, res: Response): Promise<void> {
     sessionToken: signSessionToken(payload),
     expiresIn: TILL_SESSION_TTL_SECONDS,
     staff: { id: owner.id, name, role: "Owner" },
+    receiptPrefix,
   });
 }
 

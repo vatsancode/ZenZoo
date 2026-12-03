@@ -10,6 +10,8 @@ export interface CatalogueItemDto {
   /** Read-time projections over active variants - never stored, so they can't drift. */
   lowestPrice: string | null;
   variantCount: number;
+  /** Switched on for sale. Off items stay listed (greyed) so they can be switched back on. */
+  enabled: boolean;
 }
 
 export interface CatalogueSettingsDto {
@@ -23,6 +25,7 @@ interface CatalogueRow {
   kind: string;
   category_id: string;
   pricing_mode: string;
+  catalogue_enabled: boolean;
   categories: { name: string };
   variants: { base_price: { toString(): string } }[];
 }
@@ -38,6 +41,7 @@ export function toCatalogueItemDto(row: CatalogueRow): CatalogueItemDto {
     pricing: row.pricing_mode === "custom" ? "custom" : "fixed",
     lowestPrice: prices.length > 0 ? Math.min(...prices).toString() : null,
     variantCount: prices.length,
+    enabled: row.catalogue_enabled,
   };
 }
 
@@ -48,6 +52,7 @@ export const CATALOGUE_SELECT = {
   kind: true,
   category_id: true,
   pricing_mode: true,
+  catalogue_enabled: true,
   categories: { select: { name: true } },
   variants: { where: { status: "active" }, select: { base_price: true } },
 } as const;

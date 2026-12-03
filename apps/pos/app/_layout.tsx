@@ -15,10 +15,25 @@ import { ThemeProvider } from "@zenzoo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { onPairingEnded } from "../services/api/client";
+import { startSalesUpload } from "../services/sync/salesUpload";
+import { prepareHistory } from "../services/local-db/salesHistory";
+import { refreshCatalogueState } from "../services/catalogue/catalogueRepo";
 import { PosToastProvider } from "../components/Toast";
 
 export default function RootLayout() {
   const router = useRouter();
+  // The catalogue saved on the tablet loads as soon as the app opens, so the menu is there even
+  // with no connection. Signing in later brings it up to date from the server.
+  useEffect(() => {
+    refreshCatalogueState().catch((error) => console.error("[catalogue] load failed:", error));
+  }, []);
+  // Sales saved on this tablet go to the server from the moment the app opens, with no PIN needed.
+  useEffect(() => {
+    startSalesUpload();
+    // Sales saved before the Sales screen read the database get their list columns, and uploaded
+    // sales past 90 days leave the tablet (at most once a day).
+    prepareHistory().catch((error) => console.error("[sales] history upkeep failed:", error));
+  }, []);
   // If admin switches this till off, the next request finds out and the till returns to pairing.
   useEffect(() => onPairingEnded(() => router.replace("/pair")), [router]);
 

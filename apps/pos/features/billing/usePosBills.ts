@@ -1,11 +1,15 @@
 import { parseTypedDiscount, priceCart, type Paise } from "@zenzoo/pricing";
 import { useMemo, useRef, useState } from "react";
-import { findMenuItem, type MenuItem } from "./menu";
-import { MOCK_QR_ORDERS, type QrOrder } from "./qrOrders";
+import { useCatalogueState } from "../catalogue/catalogueStore";
+import { checkLine, type LineIssue } from "./lineCheck";
+import { findMenuItem, type MenuItem, type MenuVariant } from "./menu";
+import { MOCK_QR_ORDERS, type QrOrder, type QrOrderLine } from "./qrOrders";
 
 export interface BillLine {
   id: string;
   itemId: string;
+  /** The exact variant sold - every item has at least one. */
+  variantId: string;
   name: string;
   unitPrice: Paise;
   quantity: number;
@@ -42,16 +46,38 @@ function emptyBill(number: number): PosBill {
   };
 }
 
+/** The variant meant when none is named: the item's only one. With several there is no guessing. */
+function onlyVariant(item: MenuItem): MenuVariant | undefined {
+  return item.variants.length === 1 ? item.variants[0] : undefined;
+}
+
+/** The variant's name is only worth showing when there was a choice. */
+function lineName(item: MenuItem, variant: MenuVariant): string {
+  return item.variants.length > 1 ? `${item.name} · ${variant.name}` : item.name;
+}
+
+/** The item and variant a QR order line asks for, if the till's catalogue still has them. */
+function resolveQrLine(line: QrOrderLine) {
+  const item = findMenuItem(line.itemId);
+  if (!item) return null;
+  const variant = line.variantId
+    ? item.variants.find((candidate) => candidate.id === line.variantId)
+    : onlyVariant(item);
+  return variant ? { item, variant } : null;
+}
+
 function billFromQrOrder(order: QrOrder): PosBill {
   const lines: BillLine[] = [];
   for (const line of order.lines) {
-    const item = findMenuItem(line.itemId);
-    if (!item) continue;
+    const found = resolveQrLine(line);
+    if (!found) continue;
+    const { item, variant } = found;
     lines.push({
       id: lineId(item.id),
       itemId: item.id,
-      name: item.name,
-      unitPrice: item.price,
+      variantId: variant.id,
+      name: lineName(item, variant),
+      unitPrice: variant.price,
       quantity: line.quantity,
       note: line.note,
     });
@@ -76,8 +102,8 @@ export function linesTotal(lines: { unitPrice: Paise; quantity: number }[]): Pai
 export function qrOrderTotal(order: QrOrder): Paise {
   return linesTotal(
     order.lines.flatMap((line) => {
-      const item = findMenuItem(line.itemId);
-      return item ? [{ unitPrice: item.price, quantity: line.quantity }] : [];
+      const found = resolveQrLine(line);
+      return found ? [{ unitPrice: found.variant.price, quantity: line.quantity }] : [];
     }),
   );
 }
@@ -110,6 +136,17 @@ export function usePosBills() {
     [active.lines, active.discountText, active.discountKind],
   );
 
+  // Re-checked whenever the catalogue in memory changes, by line id. Empty when all is well.
+  const { items: catalogueItems } = useCatalogueState();
+  const lineIssues = useMemo(() => {
+    const issues = new Map<string, LineIssue>();
+    for (const line of active.lines) {
+      const issue = checkLine(line, catalogueItems);
+      if (issue) issues.set(line.id, issue);
+    }
+    return issues;
+  }, [active.lines, catalogueItems]);
+
   const toPay = priced.total;
   const itemCount = active.lines.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -117,9 +154,14 @@ export function usePosBills() {
     setBills((current) => current.map((bill) => (bill.id === active.id ? change(bill) : bill)));
   }
 
-  function add(item: MenuItem) {
+  /** Adds one of the picked variant, or of the item's only variant when none was picked. */
+  function add(item: MenuItem, picked?: MenuVariant) {
+    const variant = picked ?? onlyVariant(item);
+    if (!variant || variant.disabled) return;
     updateActive((bill) => {
-      const existing = bill.lines.find((line) => line.itemId === item.id);
+      const existing = bill.lines.find(
+        (line) => line.itemId === item.id && line.variantId === variant.id,
+      );
       if (existing) {
         return {
           ...bill,
@@ -135,8 +177,9 @@ export function usePosBills() {
           {
             id: lineId(item.id),
             itemId: item.id,
-            name: item.name,
-            unitPrice: item.price,
+            variantId: variant.id,
+            name: lineName(item, variant),
+            unitPrice: variant.price,
             quantity: 1,
             note: "",
           },
@@ -168,6 +211,18 @@ export function usePosBills() {
     }));
   }
 
+  /** The cashier takes the new price for a line that was flagged. */
+  function acceptPrice(id: string) {
+    const issue = lineIssues.get(id);
+    if (issue?.kind !== "price") return;
+    updateActive((bill) => ({
+      ...bill,
+      lines: bill.lines.map((line) =>
+        line.id === id ? { ...line, unitPrice: issue.price } : line,
+      ),
+    }));
+  }
+
   function removeLine(id: string) {
     const index = active.lines.findIndex((line) => line.id === id);
     const line = active.lines[index];
@@ -181,7 +236,9 @@ export function usePosBills() {
     const { line, index } = lastRemoved;
     setLastRemoved(null);
     updateActive((bill) => {
-      const same = bill.lines.find((l) => l.itemId === line.itemId);
+      const same = bill.lines.find(
+        (l) => l.itemId === line.itemId && l.variantId === line.variantId,
+      );
       if (same) {
         return {
           ...bill,
@@ -263,6 +320,10 @@ export function usePosBills() {
     discountText: active.discountText,
     discountKind: active.discountKind,
     toPay,
+    lineIssues,
+    /** True while the bill can't be charged until the cashier deals with a flagged line. */
+    needsReview: lineIssues.size > 0,
+    acceptPrice,
     add,
     setQuantity,
     changeQuantity,

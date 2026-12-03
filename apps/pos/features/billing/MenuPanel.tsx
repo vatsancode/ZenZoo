@@ -3,15 +3,16 @@ import { Input, textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { formatRupees } from "./money";
-import { useMenu, type MenuItem } from "./menu";
+import { useMenu, type MenuItem, type MenuVariant } from "./menu";
+import VariantPicker from "./VariantPicker";
 
 const ALL_ID = "all";
 
 interface MenuPanelProps {
   /** Width of the panel itself, so the grid can pick how many tiles fit. */
   width: number;
-  quantityInCart: (itemId: string) => number;
-  onAdd: (item: MenuItem) => void;
+  quantityInCart: (itemId: string, variantId?: string) => number;
+  onAdd: (item: MenuItem, variant?: MenuVariant) => void;
 }
 
 const MIN_TILE = 210;
@@ -22,6 +23,8 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
   const menu = useMenu();
   const [categoryId, setCategoryId] = useState(ALL_ID);
   const [query, setQuery] = useState("");
+  // An item with several variants waits here while the cashier picks one.
+  const [picking, setPicking] = useState<MenuItem | null>(null);
 
   const tabs = [{ id: ALL_ID, name: "All" }, ...menu.categories.map(({ id, name }) => ({ id, name }))];
   const searching = query.trim().length > 0;
@@ -36,6 +39,11 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
   const inner = width - spacing[4] * 2;
   const columns = Math.max(2, Math.floor((inner + gap) / (MIN_TILE + gap)));
   const tileWidth = Math.floor((inner - gap * (columns - 1)) / columns);
+
+  function tapItem(item: MenuItem) {
+    if (item.variants.length > 1) setPicking(item);
+    else onAdd(item);
+  }
 
   function pickCategory(id: string) {
     setQuery("");
@@ -138,7 +146,7 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
               return (
                 <Pressable
                   key={item.id}
-                  onPress={() => onAdd(item)}
+                  onPress={() => tapItem(item)}
                   disabled={item.disabled}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: item.disabled }}
@@ -173,7 +181,9 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
                   >
                     <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
-                      {formatRupees(item.price)}
+                      {item.variants.length > 1
+                        ? `from ${formatRupees(item.price)}`
+                        : formatRupees(item.price)}
                     </Text>
                     {item.disabled ? (
                       <View
@@ -202,6 +212,13 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
           </View>
         )}
       </ScrollView>
+      <VariantPicker
+        item={picking}
+        quantityInCart={(variantId) => (picking ? quantityInCart(picking.id, variantId) : 0)}
+        // Stays open so several variants of the same item can be added; closes on Close or a tap outside.
+        onPick={(item, variant) => onAdd(item, variant)}
+        onClose={() => setPicking(null)}
+      />
     </View>
   );
 }

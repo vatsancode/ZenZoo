@@ -1,77 +1,86 @@
-import { toPaise, type Paise } from "@zenzoo/pricing";
-import { useState } from "react";
+import type { Paise } from "@zenzoo/pricing";
+import { useEffect, useRef, useState } from "react";
 import { formatRupees } from "../billing/money";
-import { MOCK_CUSTOMERS, WALK_IN_ID, type PosCustomer } from "./customers";
-import { CASH, MOCK_PAYMENT_OPTIONS, ON_ACCOUNT } from "./paymentOptions";
-
-/** One way the customer is paying, as the cashier is filling it in. */
-export interface PayLine {
-  method: string;
-  /** Rupees as typed. Blank on the last line means "whatever is left". */
-  amount: string;
-  /** For cash: rupees the customer handed over. Blank means the exact amount. */
-  tendered: string;
-}
-
-const blankLine = (): PayLine => ({ method: "", amount: "", tendered: "" });
-
-/** Rupees as typed -> paise; null when nothing was typed. */
-export function typedPaise(value: string): Paise | null {
-  if (value.trim() === "") return null;
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 ? toPaise(number) : 0;
-}
+import type { PosCustomer } from "./customers";
+import {
+  blankLine,
+  changeDue,
+  lineAmounts,
+  typedPaise,
+  withAmount,
+  type PayLine,
+} from "./payLines";
+import { CASH } from "./paymentOptions";
+import { useChosenCustomer } from "./useCustomers";
+import { usePaymentMethods } from "./usePaymentMethods";
 
 /**
  * Who is paying and how, for one bill: the customer (walk-in by default), one or more payment
  * lines, and what is still to pay. `payNow` is what the bill needs.
  */
 export function usePayment(payNow: Paise) {
-  const options = MOCK_PAYMENT_OPTIONS;
-  const [customerId, setCustomerId] = useState(WALK_IN_ID);
+  const { methods, loading: methodsLoading } = usePaymentMethods();
   const [pay, setPay] = useState<PayLine[]>([blankLine()]);
+  const [removedName, setRemovedName] = useState<string | null>(null);
 
-  const customer: PosCustomer | undefined = MOCK_CUSTOMERS.find((c) => c.id === customerId);
+  // A customer archived while chosen: back to walk-in.
+  const [customer, setCustomer] = useChosenCustomer((removed) => setRemovedName(removed.name));
 
-  const typedOthers = (index: number) =>
-    pay.reduce((sum, line, i) => (i === index ? sum : sum + (typedPaise(line.amount) ?? 0)), 0);
+  // A method switched off while chosen: that payment goes back to having no method.
+  const [removedMethod, setRemovedMethod] = useState<string | null>(null);
+  const knownNames = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (methodsLoading) return;
+    const offered = (id: string) => methods.some((method) => method.id === id);
+    const gone = pay.find(
+      (line) => line.method !== "" && !offered(line.method),
+    );
+    if (gone) {
+      setRemovedMethod(knownNames.current.get(gone.method) ?? "That payment method");
+      setPay((current) =>
+        current.map((line) =>
+          line.method === "" || offered(line.method)
+            ? line
+            : { ...line, method: "", tendered: "" },
+        ),
+      );
+    }
+    for (const method of methods) knownNames.current.set(method.id, method.name);
+    // Only a change in what is offered can take a choice away.
+  }, [methods, methodsLoading]);
 
-  const amounts: Paise[] = pay.map((line, index) => {
-    const own = typedPaise(line.amount);
-    if (own !== null) return own;
-    return index === pay.length - 1 ? Math.max(payNow - typedOthers(index), 0) : 0;
-  });
+  /** Cash is the one method with money handed over and change given back. */
+  const isCash = (id: string) => methods.some((m) => m.id === id && m.code === CASH);
 
+  const amounts = lineAmounts(pay, payNow);
   const covered = amounts.reduce((sum, value) => sum + value, 0);
   const remaining = payNow - covered;
+  const changeGiven = changeDue(pay, payNow, isCash);
 
-  const onAccount = pay.reduce(
-    (sum, line, index) => (line.method === ON_ACCOUNT ? sum + (amounts[index] ?? 0) : sum),
-    0,
-  );
+  // Pay later is not offered until the till can check the customer's balance with the server.
+  const methodChips = methods.map((method) => ({ id: method.id, name: method.name }));
 
-  const changeGiven = pay.reduce((sum, line, index) => {
-    const given = typedPaise(line.tendered);
-    const amount = amounts[index] ?? 0;
-    return line.method === CASH && given !== null && given > amount ? sum + (given - amount) : sum;
-  }, 0);
-
-  const methodChips = [
-    ...options.methods.map((method) => ({ code: method.code, name: method.name })),
-    ...(customer ? [{ code: ON_ACCOUNT, name: "Pay later" }] : []),
-  ];
+  /** Why there is nothing, or not yet everything, to choose from. */
+  const methodsNote = methodsLoading
+    ? "Loading payment methods. They need the internet the first time."
+    : methods.length === 0
+      ? "No payment methods. Add one in admin Settings."
+      : null;
 
   /** The first thing still wrong with the payment, or null when it can be completed. */
   function problem(): string | null {
     if (payNow === 0) return null;
+    if (methodsLoading) return "Loading payment methods.";
     for (let index = 0; index < pay.length; index += 1) {
       const line = pay[index]!;
       const amount = amounts[index] ?? 0;
       const which = pay.length > 1 ? ` for payment ${index + 1}` : "";
-      if (line.method === "") return `Choose how the customer is paying${which}.`;
+      if (!methodChips.some((chip) => chip.id === line.method)) {
+        return `Choose how the customer is paying${which}.`;
+      }
       if (amount <= 0) return `Enter the amount${which}.`;
       const given = typedPaise(line.tendered);
-      if (line.method === CASH && given !== null && given < amount) {
+      if (isCash(line.method) && given !== null && given < amount) {
         return `Balance to be paid ${formatRupees(amount - given)}.`;
       }
     }
@@ -80,33 +89,23 @@ export function usePayment(payNow: Paise) {
     return null;
   }
 
-  function pickCustomer(id: string) {
-    setCustomerId(id);
-    // "Pay later" only makes sense for a known customer, so a change of customer starts over.
-    setPay([blankLine()]);
+  /** Pass nothing for a walk-in customer. */
+  function pickCustomer(picked?: PosCustomer) {
+    setCustomer(picked);
+    setRemovedName(null);
   }
 
   function updateLine(index: number, patch: Partial<PayLine>) {
     setPay((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
   }
 
-  /**
-   * The amount typed on one payment. With two payments the other one takes whatever is left, so
-   * typing 100 on Cash leaves 130 on UPI without touching it; with more, the last one balances.
-   */
   function setLineAmount(index: number, text: string) {
-    setPay((current) => {
-      const next = current.map((line, i) => (i === index ? { ...line, amount: text } : line));
-      if (current.length !== 2) return next;
-      const other = index === 0 ? 1 : 0;
-      const typed = typedPaise(text);
-      const rest = typed === null ? "" : String(Math.max(payNow - typed, 0) / 100);
-      return next.map((line, i) => (i === other ? { ...line, amount: rest, tendered: "" } : line));
-    });
+    setPay((current) => withAmount(current, index, text, payNow));
   }
 
   function chooseMethod(index: number, method: string) {
     // Which account the money lands in is mapped to the method in Settings, not chosen here.
+    setRemovedMethod(null);
     updateLine(index, { method, tendered: "" });
   }
 
@@ -124,9 +123,15 @@ export function usePayment(payNow: Paise) {
 
   function removeLine(index: number) {
     setPay((current) => {
-      const left = current.filter((_, i) => i !== index);
+      const kept = current.filter((_, i) => i !== index);
       // Back to one payment: it covers the whole bill again, so drop any amount typed for the split.
-      return left.length === 1 ? [{ ...left[0]!, amount: "" }] : left;
+      const next = kept.length === 1 ? [{ ...kept[0]!, amount: "" }] : kept;
+      const amountsBefore = lineAmounts(current, payNow).filter((_, i) => i !== index);
+      const amountsAfter = lineAmounts(next, payNow);
+      // Cash received typed against an amount that has now moved is cleared.
+      return next.map((line, i) =>
+        amountsBefore[i] === amountsAfter[i] ? line : { ...line, tendered: "" },
+      );
     });
   }
 
@@ -143,13 +148,34 @@ export function usePayment(payNow: Paise) {
     setPay((current) => [{ ...current[0]!, amount: "", tendered: "" }]);
   }
 
+  /** The payments as they would be saved on the sale. */
+  function records() {
+    return pay.flatMap((line, index) => {
+      const method = methods.find((candidate) => candidate.id === line.method);
+      if (!method) return [];
+      const given = method.code === CASH ? typedPaise(line.tendered) : null;
+      return [
+        {
+          methodId: method.id,
+          code: method.code,
+          name: method.name,
+          amount: amounts[index] ?? 0,
+          ...(given === null ? {} : { tendered: given }),
+        },
+      ];
+    });
+  }
+
   return {
-    options,
+    records,
     customer,
+    removedName,
+    removedMethod,
+    methodsNote,
+    isCash,
     pay,
     amounts,
     remaining,
-    onAccount,
     changeGiven,
     methodChips,
     missing: problem(),

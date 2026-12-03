@@ -2,6 +2,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
+import UploadStatus from "../upload/UploadStatus";
 import { formatRupees } from "./money";
 import type { QrOrder } from "./qrOrders";
 import { linesTotal, qrOrderTotal, type PosBill } from "./usePosBills";
@@ -56,6 +57,9 @@ export default function OrderChips({
       >
         <MenuIcon color={colors.ink} />
       </Pressable>
+
+      {/* Sales still on their way to the server; hidden when all have arrived. */}
+      <UploadStatus />
 
       {/* Stays put while the chips beside it scroll. */}
       <Pressable

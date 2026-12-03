@@ -60,11 +60,3 @@ export function formatWhen(date: Date): string {
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()} ${hours % 12 || 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`;
 }
-
-// UI stage: the till numbers its own receipts (prefix per till, so two tills never clash). It
-// carries on from the last sale in the mock sales list.
-let receiptSeq = 14;
-export function nextReceiptNumber(): string {
-  receiptSeq += 1;
-  return `T1-${String(receiptSeq).padStart(4, "0")}`;
-}

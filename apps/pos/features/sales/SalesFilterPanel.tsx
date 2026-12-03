@@ -5,31 +5,26 @@ import { Text, View } from "react-native";
 import Chips from "../../components/Chips";
 import DatePicker from "../../components/DatePicker";
 import SidePanel from "../../components/SidePanel";
-import { MOCK_PAYMENT_OPTIONS, ON_ACCOUNT } from "../payment/paymentOptions";
-import { datePresets, STORE_CREDIT } from "./salesData";
+import type { HistoryFilters, UploadFilter } from "../../services/local-db/salesHistory";
+import { datePresets } from "./dates";
+import { useHistoryMethods } from "./useSalesHistory";
 
-export interface SalesFilters {
-  /** Payment method codes to show; empty means every method. */
-  methods: string[];
-  /** Accounts the money was received into; empty means every account. */
-  accounts: string[];
-  /** ISO dates, YYYY-MM-DD, or "" for no limit on that side. */
-  from: string;
-  to: string;
+/** The filters the panel sets; the search box sits on the screen itself. */
+export type SalesFilters = Omit<HistoryFilters, "search">;
+
+export const NO_FILTERS: SalesFilters = { from: "", to: "", methods: [], upload: "all" };
+
+/** What the Sales screen opens with: today's sales. */
+export function todayFilters(): SalesFilters {
+  const today = datePresets()[0]!;
+  return { ...NO_FILTERS, from: today.from, to: today.to };
 }
 
-export const NO_FILTERS: SalesFilters = { methods: [], accounts: [], from: "", to: "" };
-
-const METHOD_OPTIONS = [
-  ...MOCK_PAYMENT_OPTIONS.methods.map((method) => ({ value: method.code, label: method.name })),
-  { value: STORE_CREDIT, label: "Store credit" },
-  { value: ON_ACCOUNT, label: "On account" },
+const UPLOAD_OPTIONS: { value: Exclude<UploadFilter, "all">; label: string }[] = [
+  { value: "waiting", label: "Waiting" },
+  { value: "needs_review", label: "Needs attention" },
+  { value: "uploaded", label: "Uploaded" },
 ];
-
-const ACCOUNT_OPTIONS = MOCK_PAYMENT_OPTIONS.accounts.map((account) => ({
-  value: account.id,
-  label: account.name,
-}));
 
 interface SalesFilterPanelProps {
   open: boolean;
@@ -38,10 +33,16 @@ interface SalesFilterPanelProps {
   onApply: (filters: SalesFilters) => void;
 }
 
-/** The sales filters in a side panel: the timeline, the payment method and the account. */
-export default function SalesFilterPanel({ open, filters, onClose, onApply }: SalesFilterPanelProps) {
+/** The sales filters in a side panel: the timeline, the payment method and the upload state. */
+export default function SalesFilterPanel({
+  open,
+  filters,
+  onClose,
+  onApply,
+}: SalesFilterPanelProps) {
   const { colors, spacing } = useTheme();
   const [draft, setDraft] = useState<SalesFilters>(filters);
+  const methods = useHistoryMethods(open);
 
   // Each time the panel opens, start from what is currently applied.
   useEffect(() => {
@@ -49,7 +50,9 @@ export default function SalesFilterPanel({ open, filters, onClose, onApply }: Sa
   }, [open, filters]);
 
   const presets = datePresets();
-  const activePreset = presets.find((preset) => preset.from === draft.from && preset.to === draft.to);
+  const activePreset = presets.find(
+    (preset) => preset.from === draft.from && preset.to === draft.to,
+  );
   const backwards = draft.from !== "" && draft.to !== "" && draft.from > draft.to;
 
   const heading = (text: string) => (
@@ -122,36 +125,48 @@ export default function SalesFilterPanel({ open, filters, onClose, onApply }: Sa
               Must be after the start date.
             </Text>
           ) : (
-            hint(
-              draft.from || draft.to
-                ? "Showing sales in this period."
-                : "Showing every date.",
-            )
+            hint(draft.from || draft.to ? "Showing sales in this period." : "Showing every date.")
           )}
         </View>
 
         <View style={{ gap: spacing[4] }}>
           {heading("Payment method")}
-          <Chips
-            multiple
-            accessibilityLabel="Payment methods"
-            options={METHOD_OPTIONS}
-            value={draft.methods}
-            onChange={(methods) => setDraft((current) => ({ ...current, methods }))}
-          />
-          {hint(draft.methods.length === 0 ? "Showing every method." : "Pick as many as you like.")}
+          {methods.length === 0 ? (
+            hint("No payments recorded on this till yet.")
+          ) : (
+            <>
+              <Chips
+                multiple
+                accessibilityLabel="Payment methods"
+                options={methods.map((name) => ({ value: name, label: name }))}
+                value={draft.methods}
+                onChange={(next) => setDraft((current) => ({ ...current, methods: next }))}
+              />
+              {hint(
+                draft.methods.length === 0 ? "Showing every method." : "Pick as many as you like.",
+              )}
+            </>
+          )}
         </View>
 
         <View style={{ gap: spacing[4] }}>
-          {heading("Received into")}
+          {heading("Upload")}
           <Chips
-            multiple
-            accessibilityLabel="Accounts the money was received into"
-            options={ACCOUNT_OPTIONS}
-            value={draft.accounts}
-            onChange={(accounts) => setDraft((current) => ({ ...current, accounts }))}
+            accessibilityLabel="Upload state"
+            options={UPLOAD_OPTIONS}
+            value={draft.upload === "all" ? [] : [draft.upload]}
+            onChange={(next) =>
+              setDraft((current) => ({
+                ...current,
+                upload: (next[0] as UploadFilter | undefined) ?? "all",
+              }))
+            }
           />
-          {hint(draft.accounts.length === 0 ? "Showing every account." : "Pick as many as you like.")}
+          {hint(
+            draft.upload === "all"
+              ? "Showing uploaded and unsent sales."
+              : "Only sales in this state.",
+          )}
         </View>
       </View>
     </SidePanel>

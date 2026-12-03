@@ -82,6 +82,7 @@ model customers {
 
   @@unique([tenant_id, id], map: "customers_tenant_id_id_unique")
   @@index([tenant_id, status], map: "idx_customers_tenant_status")
+  @@index([tenant_id, updated_at, id], map: "idx_customers_tenant_changed")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -385,6 +386,7 @@ model sale_items {
   tenants             tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   variants            variants            @relation(fields: [tenant_id, variant_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_items_variant_fk")
   sale_return_items   sale_return_items[]
+  sale_item_shortfalls sale_item_shortfalls[]
 
   @@unique([tenant_id, store_id, id, variant_id], map: "sale_items_batch_target_unique")
   @@index([sale_id], map: "idx_sale_items_sale")
@@ -413,6 +415,7 @@ model sale_payments {
   payment_methods        payment_methods          @relation(fields: [tenant_id, payment_method_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_payment_method_fk")
   sales                  sales                    @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_payments_sale_fk")
   tenants                tenants                  @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tendered_amount        Decimal?                 @db.Decimal(12, 2)
 
   @@unique([tenant_id, id], map: "sale_payments_tenant_id_id_unique")
   @@index([tenant_id, payment_method_id], map: "idx_sale_payments_method")
@@ -510,6 +513,12 @@ model sales {
   customers              customers?               @relation(fields: [tenant_id, customer_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sales_customer_fk")
   stores                 stores                   @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sales_store_fk")
   tenants                tenants                  @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pos_device_id          String?                  @db.Uuid
+  received_at            DateTime?                @db.Timestamptz(6)
+  /// What is on the customer's paper. sale_number differs only when two sales were printed alike.
+  printed_receipt_number String?                  @db.VarChar(50)
+  pos_devices            pos_devices?             @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sales_pos_device_fk")
+  sale_flags             sale_flags[]
 
   @@unique([tenant_id, store_id, id], map: "sales_tenant_store_id_unique")
   @@index([tenant_id, store_id, status], map: "idx_sales_status")
@@ -529,6 +538,8 @@ model sellables {
   updated_at   DateTime   @default(now()) @db.Timestamptz(6)
   category_id  String     @db.Uuid
   is_sellable  Boolean    @default(false)
+  /// On or off for sale while staying in the catalogue (separate from status and is_sellable).
+  catalogue_enabled Boolean @default(true)
   pricing_mode String     @default("fixed") @db.VarChar(10)
   categories   categories @relation(fields: [tenant_id, store_id, category_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_category_fk")
   stores       stores     @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_store_fk")
@@ -597,6 +608,7 @@ model stores {
   payment_methods         payment_methods[]
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expenses                expenses[]
+  held_sales held_sales[]
 
   @@unique([tenant_id, code], map: "stores_tenant_code_unique")
   @@unique([tenant_id, id], map: "stores_tenant_id_id_unique")
@@ -1034,9 +1046,13 @@ model pos_devices {
   created_at               DateTime            @default(now()) @db.Timestamptz(6)
   updated_at               DateTime            @default(now()) @db.Timestamptz(6)
   pos_device_tokens        pos_device_tokens[]
+  /// What this pairing's receipt numbers start with ("T3"). Set by a database trigger, never by app code.
+  receipt_prefix           String?             @db.VarChar(10)
   stores                   stores              @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_store_fk")
   tenant_memberships       tenant_memberships  @relation(fields: [tenant_id, created_by_membership_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_created_by_fk")
   tenants                  tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_tenant_id_fkey")
+  sales                    sales[]
+  held_sales               held_sales[]
 
   @@unique([tenant_id, id], map: "pos_devices_tenant_id_id_unique")
   @@index([store_id], map: "idx_pos_devices_store_id")
@@ -1070,3 +1086,50 @@ model pos_device_tokens {
   @@index([device_id], map: "idx_pos_device_tokens_device_id")
   @@index([tenant_id], map: "idx_pos_device_tokens_tenant_id")
 }
+
+/// Things about a till sale a manager should look at.
+model sale_flags {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id   String    @db.Uuid
+  store_id    String    @db.Uuid
+  sale_id     String    @db.Uuid
+  kind        String    @db.VarChar(30)
+  details     Json      @default("{}")
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  resolved_at DateTime? @db.Timestamptz(6)
+  sales       sales     @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_flags_sale_fk")
+
+  @@unique([tenant_id, sale_id, kind], map: "sale_flags_sale_kind_unique")
+}
+
+/// A sale that happened but couldn't be saved as one. Moves no stock and no money.
+model held_sales {
+  tenant_id     String      @db.Uuid
+  id            String      @db.Uuid
+  store_id      String      @db.Uuid
+  pos_device_id String      @db.Uuid
+  reason        String
+  payload       Json
+  received_at   DateTime    @default(now()) @db.Timestamptz(6)
+  resolved_at   DateTime?   @db.Timestamptz(6)
+  stores        stores      @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_store_fk")
+  pos_devices   pos_devices @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_device_fk")
+
+  @@id([tenant_id, id])
+}
+
+/// Units a till sold that recorded stock didn't have. Open while closed_at is empty.
+model sale_item_shortfalls {
+  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id       String     @db.Uuid
+  store_id        String     @db.Uuid
+  variant_id      String     @db.Uuid
+  sale_item_id    String     @unique(map: "sale_item_shortfalls_item_unique") @db.Uuid
+  quantity        Decimal    @db.Decimal(12, 3)
+  filled_quantity Decimal    @default(0) @db.Decimal(12, 3)
+  closed_at       DateTime?  @db.Timestamptz(6)
+  closed_reason   String?    @db.VarChar(10)
+  created_at      DateTime   @default(now()) @db.Timestamptz(6)
+  sale_items      sale_items @relation(fields: [tenant_id, store_id, sale_item_id, variant_id], references: [tenant_id, store_id, id, variant_id], onDelete: NoAction, onUpdate: NoAction, map: "sale_item_shortfalls_sale_item_fk")
+}
+

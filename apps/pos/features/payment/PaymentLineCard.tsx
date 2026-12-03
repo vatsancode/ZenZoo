@@ -2,18 +2,15 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle } from "@zenzoo/ui-native";
 import { Pressable, Text, View } from "react-native";
 import { formatRupees } from "../billing/money";
-import { CASH, ON_ACCOUNT } from "./paymentOptions";
-import { typedPaise, type Payment } from "./usePayment";
+import { MONEY_TEXT, typedPaise } from "./payLines";
+import type { Payment } from "./usePayment";
 
 const NOTES_PAISE = [10000, 20000, 50000, 200000];
 
 interface PaymentLineCardProps {
   index: number;
   payment: Payment;
-  customerName: string;
 }
-
-const decimal = /^\d*\.?\d*$/;
 
 function Chip({
   label,
@@ -56,12 +53,12 @@ function Chip({
  * One payment: its method, (when split) its amount, and for cash the change. The account the money
  * lands in is mapped to the method in Settings, so it is not asked here.
  */
-export default function PaymentLineCard({ index, payment, customerName }: PaymentLineCardProps) {
+export default function PaymentLineCard({ index, payment }: PaymentLineCardProps) {
   const { colors, spacing, radius } = useTheme();
   const line = payment.pay[index]!;
   const amount = payment.amounts[index] ?? 0;
   const split = payment.pay.length > 1;
-  const isCash = line.method === CASH;
+  const isCash = payment.isCash(line.method);
   const given = typedPaise(line.tendered);
 
   return (
@@ -94,29 +91,19 @@ export default function PaymentLineCard({ index, payment, customerName }: Paymen
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}>
         {payment.methodChips.map((method) => (
           <Chip
-            key={method.code}
+            key={method.id}
             label={method.name}
-            selected={line.method === method.code}
-            onPress={() => payment.chooseMethod(index, method.code)}
+            selected={line.method === method.id}
+            onPress={() => payment.chooseMethod(index, method.id)}
           />
         ))}
       </View>
 
-      {line.method === "" && !payment.customer ? (
-        <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
-          To pay later, choose a customer first.
-        </Text>
-      ) : null}
-
       {/* A split payment: every method, UPI and card included, gets its own amount to adjust. */}
       {split ? (
         <View style={{ gap: spacing[2] }}>
-          {/* For cash this one box is both: the amount counted towards the bill and the cash taken. */}
-          <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
-            {isCash ? "CASH RECEIVED" : "AMOUNT"}
-          </Text>
+          <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>AMOUNT</Text>
           <Input
-            autoFocus={isCash}
             keyboardType="decimal-pad"
             placeholder="0"
             accessibilityLabel={`Amount for payment ${index + 1}`}
@@ -124,7 +111,7 @@ export default function PaymentLineCard({ index, payment, customerName }: Paymen
             selectTextOnFocus
             value={line.amount === "" ? String(amount ? amount / 100 : "") : line.amount}
             onChangeText={(text) => {
-              if (decimal.test(text)) payment.setLineAmount(index, text);
+              if (MONEY_TEXT.test(text)) payment.setLineAmount(index, text);
             }}
             style={{
               height: 64,
@@ -137,24 +124,19 @@ export default function PaymentLineCard({ index, payment, customerName }: Paymen
         </View>
       ) : null}
 
-      {line.method === ON_ACCOUNT ? (
-        <Text style={[textStyle("callout"), { color: colors.warning }]}>
-          {formatRupees(amount)} goes on {customerName}&apos;s account, to collect later.
-        </Text>
-      ) : null}
-
-      {isCash && !split ? (
+      {isCash ? (
         <View style={{ gap: spacing[2] }}>
           <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>CASH RECEIVED</Text>
           <Input
             // Picking Cash puts the cursor here; on a phone or tablet with no keyboard
-            // attached the on-screen keypad opens by itself.
-            autoFocus
+            // attached the on-screen keypad opens by itself. In a split the amount comes first.
+            autoFocus={!split}
+            accessibilityLabel={`Cash received for payment ${index + 1}`}
             keyboardType="decimal-pad"
             placeholder={String(amount / 100)}
             value={line.tendered}
             onChangeText={(text) => {
-              if (decimal.test(text)) payment.updateLine(index, { tendered: text });
+              if (MONEY_TEXT.test(text)) payment.updateLine(index, { tendered: text });
             }}
             invalid={given !== null && given < amount}
             style={{

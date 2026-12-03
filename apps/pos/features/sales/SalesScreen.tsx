@@ -7,73 +7,47 @@ import Badge from "../../components/Badge";
 import MenuIcon from "../../components/MenuIcon";
 import SideMenu from "../../components/SideMenu";
 import StatTile, { StatRow } from "../../components/StatTile";
+import type { HistoryRow } from "../../services/local-db/salesHistory";
 import { formatRupees } from "../billing/money";
-import SalesFilterPanel, { NO_FILTERS, type SalesFilters } from "./SalesFilterPanel";
-import {
-  accountLabel,
-  formatDate,
-  methodLabel,
-  SALE_STATUS_LABEL,
-  saleDiscountTotal,
-  saleMethods,
-  salePaymentLabel,
-  saleRefundTotal,
-  saleStatus,
-  saleUnits,
-  type Sale,
-} from "./salesData";
-import { useSalesList } from "./salesStore";
-import { statusTone } from "./statusTone";
+import { WALK_IN_NAME } from "../payment/customers";
+import { datePresets, formatDate, formatDateTime } from "./dates";
+import SalesFilterPanel, { NO_FILTERS, todayFilters, type SalesFilters } from "./SalesFilterPanel";
+import { UPLOAD_LABEL, uploadTone } from "./uploadState";
+import { useSalesHistory } from "./useSalesHistory";
 
 const WIDE_BREAKPOINT = 900;
 const PAGE_SIZES = [10, 25, 50];
 
-/** Every sale made at this till: totals up top, then a searchable, filterable list. Same flow as the admin's Sales. */
+const UPLOAD_PILL: Record<Exclude<SalesFilters["upload"], "all">, string> = {
+  waiting: "Waiting",
+  needs_review: "Needs attention",
+  uploaded: "Uploaded",
+};
+
+/**
+ * The sales this tablet made, from its own saved copies: totals up top, then a searchable,
+ * filterable list showing whether each has reached the server. Opens on today.
+ */
 export default function SalesScreen() {
   const { colors, spacing, radius } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
   const router = useRouter();
-  const sales = useSalesList();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<SalesFilters>(NO_FILTERS);
+  const [filters, setFilters] = useState<SalesFilters>(todayFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(25);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return sales.filter((sale) => {
-      // A sale that spent any store credit counts under "Store credit", even if money paid the rest.
-      if (filters.methods.length > 0 && !saleMethods(sale).some((m) => filters.methods.includes(m)))
-        return false;
-      if (
-        filters.accounts.length > 0 &&
-        !sale.payments.some((payment) => filters.accounts.includes(payment.accountId))
-      )
-        return false;
-      if (filters.from !== "" && sale.date < filters.from) return false;
-      if (filters.to !== "" && sale.date > filters.to) return false;
-      if (!q) return true;
-      return (
-        sale.number.toLowerCase().includes(q) ||
-        sale.customerName.toLowerCase().includes(q) ||
-        sale.lines.some((line) => line.name.toLowerCase().includes(q))
-      );
-    });
-  }, [sales, query, filters]);
+  const applied = useMemo(() => ({ ...filters, search: query }), [filters, query]);
+  const { rows, totals, loading } = useSalesHistory(applied, page, pageSize);
 
-  // The figures follow the filter. A cancelled sale never happened: listed, but counts for nothing.
-  const counted = filtered.filter((sale) => !sale.voided);
-  const refunds = counted.reduce((sum, sale) => sum + saleRefundTotal(sale), 0);
-  const revenue = counted.reduce((sum, sale) => sum + sale.total, 0) - refunds;
-  const discounts = counted.reduce((sum, sale) => sum + saleDiscountTotal(sale), 0);
-  const units = counted.reduce((sum, sale) => sum + saleUnits(sale), 0);
-
-  const rangeLabel =
-    filters.from && filters.to
+  const preset = datePresets().find((item) => item.from === filters.from && item.to === filters.to);
+  const rangeLabel = preset
+    ? preset.label
+    : filters.from && filters.to
       ? filters.from === filters.to
         ? formatDate(filters.from)
         : `${formatDate(filters.from)} - ${formatDate(filters.to)}`
@@ -88,30 +62,23 @@ export default function SalesScreen() {
       ? [{ key: "range", text: `Date: ${rangeLabel}`, clear: { from: "", to: "" } }]
       : []),
     ...(filters.methods.length > 0
-      ? [
-          {
-            key: "methods",
-            text: `Payment: ${filters.methods.map(methodLabel).join(", ")}`,
-            clear: { methods: [] },
-          },
-        ]
+      ? [{ key: "methods", text: `Payment: ${filters.methods.join(", ")}`, clear: { methods: [] } }]
       : []),
-    ...(filters.accounts.length > 0
+    ...(filters.upload !== "all"
       ? [
           {
-            key: "accounts",
-            text: `Received into: ${filters.accounts.map((id) => accountLabel(id)).join(", ")}`,
-            clear: { accounts: [] },
+            key: "upload",
+            text: `Upload: ${UPLOAD_PILL[filters.upload]}`,
+            clear: { upload: "all" as const },
           },
         ]
       : []),
   ];
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pageCount = Math.max(1, Math.ceil(totals.count / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  const open = (sale: Sale) => router.push(`/sales/${encodeURIComponent(sale.id)}`);
+  const open = (sale: HistoryRow) => router.push(`/sales/${encodeURIComponent(sale.id)}`);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}>
@@ -138,7 +105,12 @@ export default function SalesScreen() {
           >
             <MenuIcon color={colors.ink} />
           </Pressable>
-          <Text style={[textStyle("title1"), { color: colors.ink }]}>Sales</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[textStyle("title1"), { color: colors.ink }]}>Sales</Text>
+            <Text style={[textStyle("footnote"), { color: colors.inkMuted }]}>
+              Sales made on this till. Every till&apos;s sales are in admin.
+            </Text>
+          </View>
         </View>
 
         {/* Search and filters */}
@@ -153,7 +125,7 @@ export default function SalesScreen() {
           >
             <View style={{ flex: 1, maxWidth: wide ? 380 : undefined }}>
               <Input
-                placeholder="Search invoice, customer, item..."
+                placeholder="Search receipt, customer, item..."
                 accessibilityLabel="Search sales"
                 value={query}
                 onChangeText={(text) => {
@@ -172,7 +144,14 @@ export default function SalesScreen() {
           </View>
 
           {pills.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing[2] }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: spacing[2],
+              }}
+            >
               {pills.map((pill) => (
                 <Pressable
                   key={pill.key}
@@ -218,34 +197,39 @@ export default function SalesScreen() {
         <StatRow>
           <StatTile
             label="Sales"
-            value={String(filtered.length)}
-            hint={`${units} ${units === 1 ? "unit" : "units"} sold`}
+            value={String(totals.count)}
+            hint={`${totals.units} ${totals.units === 1 ? "unit" : "units"} sold`}
           />
+          <StatTile label="Total" value={formatRupees(totals.total)} hint="Taken after discounts" />
           <StatTile
-            label="Revenue"
-            value={formatRupees(revenue)}
-            hint={refunds > 0 ? `After ${formatRupees(refunds)} refunded` : "Taken after discounts"}
+            label="Cash received"
+            value={formatRupees(totals.cash)}
+            hint="Should be in the drawer from these sales"
           />
           <StatTile
             label="Discounts given"
-            value={formatRupees(discounts)}
+            value={formatRupees(totals.discount)}
             hint="On items and bills"
           />
         </StatRow>
 
-        {filtered.length === 0 ? (
+        {loading ? null : totals.count === 0 ? (
           <Text style={[textStyle("callout"), { color: colors.inkMuted, padding: spacing[6] }]}>
-            {sales.length === 0
-              ? "No sales yet. Sales made in Billing appear here."
-              : "No sales match your search."}
+            {query.trim() || pills.some((pill) => pill.key !== "range")
+              ? "No sales match your search."
+              : rangeLabel
+                ? rangeLabel === "Today"
+                  ? "No sales yet today. Sales made in Billing appear here."
+                  : "No sales in this period."
+                : "No sales yet. Sales made in Billing appear here."}
           </Text>
         ) : (
           <>
             {wide ? (
-              <SalesTable rows={visible} onOpen={open} />
+              <SalesTable rows={rows} onOpen={open} />
             ) : (
               <View style={{ gap: spacing[3] }}>
-                {visible.map((sale) => (
+                {rows.map((sale) => (
                   <SaleCard key={sale.id} sale={sale} onOpen={open} />
                 ))}
               </View>
@@ -299,7 +283,7 @@ export default function SalesScreen() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
                 <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
                   {(currentPage - 1) * pageSize + 1}&ndash;
-                  {Math.min(currentPage * pageSize, filtered.length)} of {filtered.length}
+                  {Math.min(currentPage * pageSize, totals.count)} of {totals.count}
                 </Text>
                 <PagerButton
                   label={"‹"}
@@ -335,26 +319,45 @@ export default function SalesScreen() {
   );
 }
 
-function paymentSubline(sale: Sale): string {
-  const accounts =
-    sale.payments.length === 0
-      ? "No money taken"
-      : Array.from(new Set(sale.payments.map((payment) => accountLabel(payment.accountId)))).join(", ");
-  return `${accounts}${sale.creditUsed ? ` · ${formatRupees(sale.creditUsed)} credit` : ""}${
-    sale.dueAmount ? ` · ${formatRupees(sale.dueAmount)} due` : ""
-  }`;
+function itemsLabel(sale: HistoryRow): string {
+  if (sale.units === null) return "-";
+  return `${sale.units} ${sale.units === 1 ? "item" : "items"}`;
 }
 
-function itemsLabel(sale: Sale): string {
-  const count = saleUnits(sale);
-  return `${count} ${count === 1 ? "item" : "items"}`;
+function paymentLabel(sale: HistoryRow): string {
+  if (sale.units === null) return "This sale can't be shown";
+  return sale.methods.length === 0 ? "No money taken" : sale.methods.join(" + ");
 }
 
-/** The admin's sales table: Invoice, Date, Customer, Items, Payment, Status, Discount, Total. */
-function SalesTable({ rows, onOpen }: { rows: Sale[]; onOpen: (sale: Sale) => void }) {
+/** Receipt number, and under it the number the server saved it as when that differs. */
+function ReceiptNumber({ sale }: { sale: HistoryRow }) {
+  const { colors } = useTheme();
+  return (
+    <View>
+      <Text style={[textStyle("dataSmall"), { color: colors.inkMuted }]}>{sale.receiptNumber}</Text>
+      {sale.serverNumber ? (
+        <Text style={[textStyle("footnote"), { color: colors.inkMuted }]}>
+          Saved as {sale.serverNumber}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** The sales as a table: Receipt, Time, Customer, Items, Payment, Upload, Discount, Total. */
+function SalesTable({ rows, onOpen }: { rows: HistoryRow[]; onOpen: (sale: HistoryRow) => void }) {
   const { colors, spacing, radius } = useTheme();
   // flex weights per column
-  const W = { number: 1.5, date: 1.5, customer: 2.2, items: 1, payment: 3, status: 1.8, discount: 1.4, total: 1.4 };
+  const W = {
+    number: 1.6,
+    date: 2,
+    customer: 2,
+    items: 1,
+    payment: 2.2,
+    upload: 1.8,
+    discount: 1.3,
+    total: 1.4,
+  };
   const header = (label: string, flex: number, align: "left" | "right" = "left") => (
     <Text
       style={[
@@ -385,90 +388,91 @@ function SalesTable({ rows, onOpen }: { rows: Sale[]; onOpen: (sale: Sale) => vo
           backgroundColor: colors.surfaceSunken,
         }}
       >
-        {header("INVOICE", W.number)}
-        {header("DATE", W.date)}
+        {header("RECEIPT", W.number)}
+        {header("TIME", W.date)}
         {header("CUSTOMER", W.customer)}
         {header("ITEMS", W.items)}
         {header("PAYMENT", W.payment)}
-        {header("STATUS", W.status)}
+        {header("UPLOAD", W.upload)}
         {header("DISCOUNT", W.discount, "right")}
         {header("TOTAL", W.total, "right")}
       </View>
 
-      {rows.map((sale) => {
-        const status = saleStatus(sale);
-        const off = saleDiscountTotal(sale);
-        return (
-          <Pressable
-            key={sale.id}
-            onPress={() => onOpen(sale)}
-            accessibilityRole="button"
-            accessibilityLabel={`Open sale ${sale.number}`}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing[3],
-              minHeight: 72,
-              paddingHorizontal: spacing[4],
-              borderTopWidth: 1,
-              borderTopColor: colors.inkFaint,
-              backgroundColor: pressed ? colors.surfaceSunken : "transparent",
-            })}
+      {rows.map((sale) => (
+        <Pressable
+          key={sale.id}
+          onPress={() => onOpen(sale)}
+          accessibilityRole="button"
+          accessibilityLabel={`Open sale ${sale.receiptNumber}`}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing[3],
+            minHeight: 72,
+            paddingHorizontal: spacing[4],
+            borderTopWidth: 1,
+            borderTopColor: colors.inkFaint,
+            backgroundColor: pressed ? colors.surfaceSunken : "transparent",
+          })}
+        >
+          <View style={{ flex: W.number }}>
+            <ReceiptNumber sale={sale} />
+          </View>
+          <Text style={[textStyle("body"), { flex: W.date, color: colors.ink }]}>
+            {formatDateTime(sale.soldAt)}
+          </Text>
+          <Text
+            style={[
+              textStyle("body"),
+              { flex: W.customer, color: sale.customerName ? colors.ink : colors.inkMuted },
+            ]}
+            numberOfLines={1}
           >
-            <Text style={[textStyle("dataSmall"), { flex: W.number, color: colors.inkMuted }]}>
-              {sale.number}
-            </Text>
-            <Text style={[textStyle("body"), { flex: W.date, color: colors.ink }]}>
-              {formatDate(sale.date)}
-            </Text>
-            <Text
-              style={[
-                textStyle("body"),
-                { flex: W.customer, color: sale.customerId ? colors.ink : colors.inkMuted },
-              ]}
-              numberOfLines={1}
-            >
-              {sale.customerName}
-            </Text>
-            <Text style={[textStyle("body"), { flex: W.items, color: colors.ink }]}>
-              {itemsLabel(sale)}
-            </Text>
-            <View style={{ flex: W.payment }}>
-              <Text style={[textStyle("body"), { color: colors.ink }]}>{salePaymentLabel(sale)}</Text>
-              <Text style={[textStyle("footnote"), { color: colors.inkMuted }]} numberOfLines={1}>
-                {paymentSubline(sale)}
-              </Text>
-            </View>
-            <View style={{ flex: W.status }}>
-              <Badge label={SALE_STATUS_LABEL[status]} tone={statusTone(status)} />
-            </View>
-            <Text
-              style={[
-                textStyle("data"),
-                { flex: W.discount, textAlign: "right", color: off > 0 ? colors.warning : colors.inkMuted },
-              ]}
-            >
-              {off > 0 ? `- ${formatRupees(off)}` : "-"}
-            </Text>
-            <Text style={[textStyle("data"), { flex: W.total, textAlign: "right", color: colors.ink }]}>
-              {formatRupees(sale.total)}
-            </Text>
-          </Pressable>
-        );
-      })}
+            {sale.customerName ?? WALK_IN_NAME}
+          </Text>
+          <Text style={[textStyle("body"), { flex: W.items, color: colors.ink }]}>
+            {itemsLabel(sale)}
+          </Text>
+          <Text
+            style={[textStyle("body"), { flex: W.payment, color: colors.ink }]}
+            numberOfLines={2}
+          >
+            {paymentLabel(sale)}
+          </Text>
+          <View style={{ flex: W.upload }}>
+            <Badge label={UPLOAD_LABEL[sale.status]} tone={uploadTone(sale.status)} />
+          </View>
+          <Text
+            style={[
+              textStyle("data"),
+              {
+                flex: W.discount,
+                textAlign: "right",
+                color: sale.discount > 0 ? colors.warning : colors.inkMuted,
+              },
+            ]}
+          >
+            {sale.discount > 0 ? `- ${formatRupees(sale.discount)}` : "-"}
+          </Text>
+          <Text
+            style={[textStyle("data"), { flex: W.total, textAlign: "right", color: colors.ink }]}
+          >
+            {formatRupees(sale.total)}
+          </Text>
+        </Pressable>
+      ))}
     </View>
   );
 }
 
 /** A sale as a card, on a narrow screen. */
-function SaleCard({ sale, onOpen }: { sale: Sale; onOpen: (sale: Sale) => void }) {
+function SaleCard({ sale, onOpen }: { sale: HistoryRow; onOpen: (sale: HistoryRow) => void }) {
   const { colors, spacing, radius } = useTheme();
-  const status = saleStatus(sale);
   return (
     <Pressable
       onPress={() => onOpen(sale)}
       accessibilityRole="button"
-      accessibilityLabel={`Open sale ${sale.number}`}
+      accessibilityLabel={`Open sale ${sale.receiptNumber}`}
       style={({ pressed }) => ({
         gap: spacing[2],
         padding: spacing[4],
@@ -477,18 +481,35 @@ function SaleCard({ sale, onOpen }: { sale: Sale; onOpen: (sale: Sale) => void }
         opacity: pressed ? 0.7 : 1,
       })}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[3] }}>
-        <Text style={[textStyle("dataSmall"), { color: colors.inkMuted }]}>{sale.number}</Text>
-        <Badge label={SALE_STATUS_LABEL[status]} tone={statusTone(status)} />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: spacing[3],
+        }}
+      >
+        <ReceiptNumber sale={sale} />
+        <Badge label={UPLOAD_LABEL[sale.status]} tone={uploadTone(sale.status)} />
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[3] }}>
-        <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700", flex: 1 }]} numberOfLines={1}>
-          {sale.customerName}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: spacing[3],
+        }}
+      >
+        <Text
+          style={[textStyle("body"), { color: colors.ink, fontWeight: "700", flex: 1 }]}
+          numberOfLines={1}
+        >
+          {sale.customerName ?? WALK_IN_NAME}
         </Text>
         <Text style={[textStyle("data"), { color: colors.ink }]}>{formatRupees(sale.total)}</Text>
       </View>
       <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
-        {formatDate(sale.date)} {"·"} {itemsLabel(sale)} {"·"} {salePaymentLabel(sale)}
+        {formatDateTime(sale.soldAt)} {"·"} {itemsLabel(sale)} {"·"} {paymentLabel(sale)}
       </Text>
     </Pressable>
   );

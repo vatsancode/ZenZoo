@@ -13,14 +13,14 @@ import {
 import BigButton from "../../components/BigButton";
 import { formatRupees } from "../billing/money";
 import type { Bill } from "../billing/usePosBills";
-import { receiptFromBill } from "../receipt/buildReceipt";
+import { receiptFromRecord } from "../receipt/buildReceipt";
 import type { ReceiptData } from "../receipt/receipt";
 import ReceiptPreview from "../receipt/ReceiptPreview";
 import { usePrint } from "../receipt/usePrint";
 import CustomerPicker from "./CustomerPicker";
 import PaymentLineCard from "./PaymentLineCard";
 import { WALK_IN_NAME } from "./customers";
-import { ON_ACCOUNT } from "./paymentOptions";
+import { useCompleteSale } from "./useCompleteSale";
 import { usePayment } from "./usePayment";
 
 // Bill summary beside the payment form on tablets and desktop; stacked on phones.
@@ -37,8 +37,7 @@ interface PaymentDialogProps {
 
 interface CompletedSale {
   customerName: string;
-  paidNow: number;
-  onAccount: number;
+  total: number;
   changeGiven: number;
   methods: string[];
   receipt: ReceiptData;
@@ -51,7 +50,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
   const payment = usePayment(bill.toPay);
-  const [submitting, setSubmitting] = useState(false);
+  const sale = useCompleteSale(bill.lines.length);
   const [done, setDone] = useState<CompletedSale | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(CONFIRMATION_SECONDS);
 
@@ -72,26 +71,37 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     };
   }, [done]);
 
-  const customerName = payment.customer?.name ?? WALK_IN_NAME;
   const lastMethodChosen = (payment.pay[payment.pay.length - 1]?.method ?? "") !== "";
+  const cannotComplete =
+    payment.missing !== null || bill.needsReview || sale.blocked !== null || !sale.ready;
 
   async function handleComplete() {
-    if (payment.missing || submitting) return;
-    setSubmitting(true);
-    // UI stage: the real sale is saved through the server (or queued when offline).
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    setSubmitting(false);
-    const methods = payment.pay.flatMap((line, index) => {
-      const name = payment.methodChips.find((m) => m.code === line.method)?.name;
-      return name ? [{ label: line.method === ON_ACCOUNT ? "On account" : name, amount: payment.amounts[index] ?? 0 }] : [];
+    // The catalogue can change while the popup is open: never complete a bill that needs checking.
+    if (cannotComplete || sale.saving) return;
+    const saved = await sale.complete({
+      lines: bill.lines.map(({ itemId, variantId, name, quantity, unitPrice, note }) => ({
+        itemId,
+        variantId,
+        name,
+        quantity,
+        unitPrice,
+        note,
+      })),
+      priced: bill.priced,
+      discountText: bill.discountText,
+      discountKind: bill.discountKind,
+      customer: payment.customer
+        ? { id: payment.customer.id, name: payment.customer.name }
+        : null,
+      payments: payment.records(),
     });
+    if (!saved) return;
     setDone({
-      customerName,
-      paidNow: bill.toPay - payment.onAccount,
-      onAccount: payment.onAccount,
-      changeGiven: payment.changeGiven,
-      methods: methods.map((m) => `${m.label} ${formatRupees(m.amount)}`),
-      receipt: receiptFromBill(bill, customerName, methods, payment.changeGiven),
+      customerName: saved.customer?.name ?? WALK_IN_NAME,
+      total: saved.total,
+      changeGiven: saved.change,
+      methods: saved.payments.map((p) => `${p.name} ${formatRupees(p.amount)}`),
+      receipt: receiptFromRecord(saved),
       autoPrinted: receiptPrint.settings.autoPrint && receiptPrint.settings.configured,
     });
   }
@@ -113,10 +123,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             backgroundColor: colors.surfaceSunken,
           }}
         >
-          <SummaryRow label="Paid now" value={formatRupees(done.paidNow)} strong />
-          {done.onAccount > 0 ? (
-            <SummaryRow label="On account" value={formatRupees(done.onAccount)} />
-          ) : null}
+          <SummaryRow label="Paid now" value={formatRupees(done.total)} strong />
           {done.changeGiven > 0 ? (
             <SummaryRow
               label="Change given back"
@@ -235,6 +242,11 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
       <View style={{ gap: spacing[2] }}>
         <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>CUSTOMER</Text>
         <CustomerPicker customer={payment.customer} onPick={payment.pickCustomer} />
+        {payment.removedName ? (
+          <Text style={[textStyle("callout"), { color: colors.warning }]}>
+            {payment.removedName} is no longer a customer. Choose again.
+          </Text>
+        ) : null}
       </View>
 
       <View style={{ gap: spacing[2] }}>
@@ -265,15 +277,20 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             </Pressable>
           )}
         </View>
+        {payment.removedMethod ? (
+          <Text style={[textStyle("callout"), { color: colors.warning }]}>
+            {payment.removedMethod} is no longer available. Choose again.
+          </Text>
+        ) : null}
+        {payment.methodsNote && bill.toPay > 0 ? (
+          <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+            {payment.methodsNote}
+          </Text>
+        ) : null}
         {(
           <>
             {payment.pay.map((_, index) => (
-              <PaymentLineCard
-                key={index}
-                index={index}
-                payment={payment}
-                customerName={customerName}
-              />
+              <PaymentLineCard key={index} index={index} payment={payment} />
             ))}
             {payment.remaining > 0 && lastMethodChosen ? (
               <Pressable
@@ -304,13 +321,9 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     <View style={{ gap: spacing[2] }}>
       <View style={{ gap: spacing[2] }}>
         <BigButton
-          label={
-            payment.onAccount > 0 && payment.onAccount === bill.toPay
-              ? `Complete sale · ${formatRupees(payment.onAccount)} on account`
-              : `Complete sale · ${formatRupees(bill.toPay)}`
-          }
-          loading={submitting}
-          disabled={payment.missing !== null}
+          label={`Complete sale · ${formatRupees(bill.toPay)}`}
+          loading={sale.saving}
+          disabled={cannotComplete}
           onPress={handleComplete}
         />
         <Text
@@ -319,7 +332,9 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             { color: colors.inkMuted, textAlign: "center", minHeight: 22 },
           ]}
         >
-          {payment.missing ?? ""}
+          {bill.needsReview
+            ? "An item changed. Close and check the bill."
+            : (sale.blocked ?? payment.missing ?? sale.error ?? "")}
         </Text>
       </View>
     </View>
@@ -345,8 +360,15 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     </View>
   );
 
+  // Closing is ignored while the sale is being saved.
   return (
-    <DialogShell title="Payment" closeLabel="Close" onClose={onBack}>
+    <DialogShell
+      title="Payment"
+      closeLabel="Close"
+      onClose={() => {
+        if (!sale.saving) onBack();
+      }}
+    >
       {wide ? (
         <View
           style={{

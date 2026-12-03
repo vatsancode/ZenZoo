@@ -1,66 +1,30 @@
-import type { Bill } from "../billing/usePosBills";
-import { lineNet, methodLabel, saleDiscountTotal, type Sale } from "../sales/salesData";
-import { formatWhen, nextReceiptNumber, type ReceiptData } from "./receipt";
+import { WALK_IN_NAME } from "../payment/customers";
+import type { SaleRecord } from "../sales/saleRecord";
+import { formatWhen, type ReceiptData } from "./receipt";
 
-/** The receipt for a sale that has just been completed at the till. */
-export function receiptFromBill(
-  bill: Bill,
-  customerName: string,
-  payments: { label: string; amount: number }[],
-  changeGiven: number,
+/**
+ * The receipt for a sale saved on this till, built only from what was saved - so a reprint carries
+ * the same number, time, prices and change as the original. `duplicate` marks a reprint.
+ */
+export function receiptFromRecord(
+  sale: SaleRecord,
+  options?: { duplicate?: boolean },
 ): ReceiptData {
   return {
-    number: nextReceiptNumber(),
-    when: formatWhen(new Date()),
-    customerName,
-    lines: bill.lines.map((line) => ({
-      name: line.name,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      total: Math.round(line.quantity * line.unitPrice),
-    })),
-    subtotal: bill.priced.subtotal,
-    discount: bill.priced.lineDiscounts + bill.priced.billDiscount,
-    total: bill.priced.total,
-    payments,
-    changeGiven,
-  };
-}
-
-/** A copy of the receipt for a sale already made, for the Reprint button. */
-export function receiptFromSale(sale: Sale): ReceiptData {
-  const [year, month, day] = sale.date.split("-").map(Number);
-  const payments = [
-    ...sale.payments.map((payment) => ({
-      label: methodLabel(payment.method),
-      amount: payment.amount,
-    })),
-    ...(sale.creditUsed ? [{ label: "Store credit", amount: sale.creditUsed }] : []),
-    ...(sale.dueAmount ? [{ label: "On account", amount: sale.dueAmount }] : []),
-  ];
-  const change = sale.payments.reduce(
-    (sum, payment) =>
-      payment.tendered && payment.tendered > payment.amount
-        ? sum + (payment.tendered - payment.amount)
-        : sum,
-    0,
-  );
-  return {
-    number: sale.number,
-    // Only the day is kept on a sale, so a copy shows the day without a time.
-    when: formatWhen(new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1)).replace(/ \d+:\d+ [AP]M$/, ""),
-    customerName: sale.customerName,
+    number: sale.receiptNumber,
+    when: formatWhen(new Date(sale.soldAt)),
+    customerName: sale.customer?.name ?? WALK_IN_NAME,
     lines: sale.lines.map((line) => ({
       name: line.name,
       quantity: line.quantity,
       unitPrice: line.unitPrice,
-      total: lineNet(line),
+      total: line.gross,
     })),
     subtotal: sale.subtotal,
-    discount: saleDiscountTotal(sale),
+    discount: sale.subtotal - sale.total,
     total: sale.total,
-    payments,
-    changeGiven: change,
-    duplicate: true,
+    payments: sale.payments.map((payment) => ({ label: payment.name, amount: payment.amount })),
+    changeGiven: sale.change,
+    ...(options?.duplicate ? { duplicate: true } : {}),
   };
 }

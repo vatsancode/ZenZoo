@@ -76,7 +76,8 @@ export function parseTypedDiscount(
   if (!Number.isFinite(value) || value <= 0) return undefined;
   return type === "percent"
     ? { type: "percent", percent: Math.min(value, 100) }
-    : { type: "amount", paise: toPaise(value) };
+    : // Capped, not refused: a huge number simply takes the whole bill instead of throwing.
+      { type: "amount", paise: Math.min(toPaise(value), Number.MAX_SAFE_INTEGER) };
 }
 
 function assertPaise(value: number, what: string) {

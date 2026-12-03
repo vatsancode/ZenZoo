@@ -1,120 +1,40 @@
 import { useMemo } from "react";
-import {
-  CATEGORIES,
-  categoryLabel,
-  type CatalogueItem,
-  type CatalogueItemInput,
-} from "./catalogueData";
-import { getCatalogueState, setCatalogueState, useCatalogueState } from "./catalogueStore";
+import { refreshCatalogueState, switchItemLocally } from "../../services/catalogue/catalogueRepo";
+import { syncCatalogue } from "../../services/sync/catalogueSync";
+import { categoryLabel } from "./catalogueData";
+import { setCatalogueState, useCatalogueState } from "./catalogueStore";
 
-let nextId = 100;
-
-/** The catalogue the till sells from, and what can be imported into it. A-Z, like the admin. */
+/** The catalogue the till sells from (pulled from Admin), A-Z. The only change made here is on/off. */
 export function useCatalogue() {
-  const { items, inventory } = useCatalogueState();
+  const { items, categories, lastSyncedAt } = useCatalogueState();
 
   const sorted = useMemo(() => [...items].sort((a, b) => a.name.localeCompare(b.name)), [items]);
 
-  function addItem(input: CatalogueItemInput) {
-    nextId += 1;
-    setCatalogueState((current) => ({
-      ...current,
-      items: [
-        ...current.items,
-        {
-          id: `i${nextId}`,
-          name: input.name,
-          categoryId: input.categoryId,
-          kind: "made_to_order",
-          pricing: input.pricing,
-          ...(input.pricing === "fixed" ? { price: input.price } : {}),
-          variantCount: 1,
-          enabled: true,
-        },
-      ],
-    }));
-  }
-
-  function editItem(id: string, input: CatalogueItemInput) {
-    setCatalogueState((current) => ({
-      ...current,
-      items: current.items.map((item) => {
-        if (item.id !== id) return item;
-        const { price: _old, ...rest } = item;
-        return {
-          ...rest,
-          name: input.name,
-          categoryId: input.categoryId,
-          pricing: input.pricing,
-          ...(input.pricing === "fixed" ? { price: input.price } : {}),
-        };
-      }),
-    }));
-  }
-
-  /** Switches an item on or off. Off hides it from online orders and disables it at the till. */
+  /**
+   * Switches an item on or off. Off hides it from online orders and disables it at the till. The
+   * switch shows at once (saved on the till), then goes to the server in the background; offline it
+   * waits in the queue and goes when the connection is back.
+   */
   function toggleItem(id: string, enabled: boolean) {
     setCatalogueState((current) => ({
       ...current,
       items: current.items.map((item) => (item.id === id ? { ...item, enabled } : item)),
     }));
-  }
-
-  /** A made-to-order item is deleted; an imported product just goes back to inventory. */
-  function removeItem(id: string) {
-    const item = getCatalogueState().items.find((candidate) => candidate.id === id);
-    if (!item) return;
-    setCatalogueState((current) => ({
-      items: current.items.filter((candidate) => candidate.id !== id),
-      inventory:
-        item.kind === "product"
-          ? [
-              ...current.inventory,
-              {
-                id: `inv-${item.id}`,
-                name: item.name,
-                categoryId: item.categoryId,
-                price: item.price ?? null,
-                variantCount: item.variantCount,
-              },
-            ]
-          : current.inventory,
-    }));
-  }
-
-  function importItems(ids: string[]) {
-    const picked = getCatalogueState().inventory.filter((item) => ids.includes(item.id));
-    setCatalogueState((current) => ({
-      inventory: current.inventory.filter((item) => !ids.includes(item.id)),
-      items: [
-        ...current.items,
-        ...picked.map(
-          (item): CatalogueItem => ({
-            id: `i-${item.id}`,
-            name: item.name,
-            categoryId: item.categoryId,
-            kind: "product",
-            pricing: "fixed",
-            ...(item.price === null ? {} : { price: item.price }),
-            variantCount: item.variantCount,
-            enabled: true,
-          }),
-        ),
-      ],
-    }));
-    return picked.length;
+    void switchItemLocally(id, enabled)
+      .then(() => syncCatalogue())
+      .catch((error) => {
+        // The tablet's own database refused the write: show what is really saved, not the guess.
+        console.error("[catalogue] could not save the on/off switch:", error);
+        void refreshCatalogueState().catch(() => undefined);
+      });
   }
 
   return {
     items: sorted,
-    inventory,
-    categories: CATEGORIES,
-    categoryLabel: (id: string) => categoryLabel(id, CATEGORIES),
-    addItem,
-    editItem,
+    categories,
+    lastSyncedAt,
+    categoryLabel: (id: string) => categoryLabel(id, categories),
     toggleItem,
-    removeItem,
-    importItems,
   };
 }
 

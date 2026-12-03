@@ -1,6 +1,6 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import Toggle from "../../components/Toggle";
 import { formatRupees } from "../billing/money";
 import { KIND_LABEL, type CatalogueItem } from "./catalogueData";
@@ -11,8 +11,6 @@ interface CatalogueTableProps {
   /** The Type column only tells rows apart on the "All" tab. */
   showType: boolean;
   categoryLabelOf: (categoryId: string) => string;
-  onEdit: (item: CatalogueItem) => void;
-  onDelete: (item: CatalogueItem) => void;
   /** Switch an item on or off. */
   onToggle: (item: CatalogueItem, enabled: boolean) => void;
 }
@@ -52,51 +50,27 @@ export default function CatalogueTable({
   wide,
   showType,
   categoryLabelOf,
-  onEdit,
-  onDelete,
   onToggle,
 }: CatalogueTableProps) {
   const { colors, spacing, radius } = useTheme();
-
-  const actions = (item: CatalogueItem) => (
-    <View style={{ flexDirection: "row", gap: spacing[1], justifyContent: "flex-end" }}>
-      {item.kind === "made_to_order" ? (
-        <IconAction label={`Edit ${item.name}`} glyph={"✎"} onPress={() => onEdit(item)} />
-      ) : null}
-      <IconAction
-        label={
-          item.kind === "product"
-            ? `Remove ${item.name} from the catalogue`
-            : `Delete ${item.name}`
-        }
-        glyph={"✕"}
-        onPress={() => onDelete(item)}
-      />
-    </View>
-  );
 
   if (!wide) {
     return (
       <View style={{ gap: spacing[3] }}>
         {rows.map((item) => (
-          <Pressable
+          <View
             key={item.id}
-            onPress={() => (item.kind === "made_to_order" ? onEdit(item) : undefined)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
+            style={{
               gap: spacing[2],
               padding: spacing[4],
               borderRadius: radius.md,
               backgroundColor: colors.surfaceSunken,
-              opacity: pressed ? 0.7 : item.enabled ? 1 : 0.6,
-            })}
+              opacity: item.enabled ? 1 : 0.6,
+            }}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
-              <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700", flex: 1 }]}>
-                {item.name}
-              </Text>
-              {actions(item)}
-            </View>
+            <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700" }]}>
+              {item.name}
+            </Text>
             <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
               {categoryLabelOf(item.categoryId)} {"·"} {KIND_LABEL[item.kind]}
             </Text>
@@ -115,14 +89,14 @@ export default function CatalogueTable({
                 accessibilityLabel={`${item.name} available`}
               />
             </View>
-          </Pressable>
+          </View>
         ))}
       </View>
     );
   }
 
   // flex weights per column
-  const W = { name: 3, type: 2, category: 2.5, pricing: 2, available: 1.3, actions: 1.2 };
+  const W = { name: 3, type: 2, category: 2.5, pricing: 2, available: 1.3 };
   const header = (label: string, flex: number, align: "left" | "right" = "left") => (
     <Text
       style={[
@@ -158,14 +132,12 @@ export default function CatalogueTable({
         {header("CATEGORY", W.category)}
         {header("PRICING", W.pricing)}
         {header("AVAILABLE", W.available)}
-        {header("", W.actions, "right")}
       </View>
 
       {rows.map((item) => (
-        <Pressable
+        <View
           key={item.id}
-          onPress={() => (item.kind === "made_to_order" ? onEdit(item) : undefined)}
-          style={({ pressed }) => ({
+          style={{
             flexDirection: "row",
             alignItems: "center",
             gap: spacing[3],
@@ -173,9 +145,8 @@ export default function CatalogueTable({
             paddingHorizontal: spacing[4],
             borderTopWidth: 1,
             borderTopColor: colors.inkFaint,
-            backgroundColor: pressed ? colors.surfaceSunken : "transparent",
             opacity: item.enabled ? 1 : 0.6,
-          })}
+          }}
         >
           <View style={{ flex: W.name, flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
             <Text style={[textStyle("body"), { color: colors.ink, flexShrink: 1 }]} numberOfLines={1}>
@@ -208,38 +179,8 @@ export default function CatalogueTable({
               accessibilityLabel={`${item.name} available`}
             />
           </View>
-          <View style={{ flex: W.actions }}>{actions(item)}</View>
-        </Pressable>
+        </View>
       ))}
     </View>
-  );
-}
-
-function IconAction({
-  label,
-  glyph,
-  onPress,
-}: {
-  label: string;
-  glyph: string;
-  onPress: () => void;
-}) {
-  const { colors, radius } = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => ({
-        width: 44,
-        height: 44,
-        borderRadius: radius.md,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: pressed ? colors.surfaceSunken : "transparent",
-      })}
-    >
-      <Text style={[textStyle("body"), { color: colors.inkMuted }]}>{glyph}</Text>
-    </Pressable>
   );
 }

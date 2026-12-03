@@ -141,9 +141,9 @@ export default function RecordMovementSheet({
         batch.remaining === 0
           ? "This batch has no stock left."
           : `Only ${batch.remaining} ${unit} left in this batch.`;
-    } else if (action === "count" && quantityNumber === batch.remaining) {
-      quantityError = "That matches what we already have, so there is nothing to fix.";
     }
+    // A count that matches is still sent: it settles units a till sold before their stock was
+    // recorded. The server says so when there is nothing to fix.
   }
 
   const valid = !batchError && !actionError && !noteError && !quantityError && !purchasePriceError;

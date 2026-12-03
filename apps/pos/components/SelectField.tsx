@@ -13,6 +13,10 @@ import {
 export interface SelectOption {
   value: string;
   label: string;
+  /** A second, quieter line under the label. */
+  detail?: string;
+  /** Always listed whatever is searched, so the keyboard's Done skips it while searching. */
+  pinned?: boolean;
 }
 
 interface SelectFieldProps {
@@ -27,6 +31,15 @@ interface SelectFieldProps {
   /** A search box at the top of the list that filters the options. On by default, like the admin's Select. */
   searchable?: boolean;
   searchPlaceholder?: string;
+  /**
+   * Pass this when the caller does the searching (a long list kept elsewhere): it is told what was
+   * typed, and `options` are shown as they are.
+   */
+  onSearch?: (query: string) => void;
+  /** What the closed field says when the chosen value may not be among the current options. */
+  chosenLabel?: string;
+  /** A line under the list, e.g. that there is more to find by typing. */
+  note?: string | null;
 }
 
 /** Where the field sits on screen, so the list can open exactly under it. */
@@ -58,6 +71,9 @@ export default function SelectField({
   height = 56,
   searchable = true,
   searchPlaceholder = "Search",
+  onSearch,
+  chosenLabel,
+  note,
 }: SelectFieldProps) {
   const { colors, spacing, radius, elevation } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -66,8 +82,18 @@ export default function SelectField({
   const [query, setQuery] = useState("");
   const chosen = options.find((option) => option.value === value);
 
+  const label = chosenLabel ?? chosen?.label;
+
   const needle = query.trim().toLowerCase();
-  const shown = needle ? options.filter((option) => option.label.toLowerCase().includes(needle)) : options;
+  const shown =
+    needle && !onSearch
+      ? options.filter((option) => option.label.toLowerCase().includes(needle))
+      : options;
+
+  function search(next: string) {
+    setQuery(next);
+    onSearch?.(next);
+  }
 
   function close() {
     setAnchor(null);
@@ -79,7 +105,7 @@ export default function SelectField({
   }
 
   function open() {
-    setQuery("");
+    search("");
     triggerRef.current?.measureInWindow((x, y, width, fieldHeight) => {
       setAnchor({ x, y, width, height: fieldHeight });
     });
@@ -119,10 +145,10 @@ export default function SelectField({
           numberOfLines={1}
           style={[
             textStyle("body"),
-            { fontSize: FIELD_FONT_SIZE, color: chosen ? colors.ink : colors.inkFaint, flex: 1 },
+            { fontSize: FIELD_FONT_SIZE, color: label ? colors.ink : colors.inkFaint, flex: 1 },
           ]}
         >
-          {chosen?.label ?? placeholder}
+          {label ?? placeholder}
         </Text>
         <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>{"▾"}</Text>
       </Pressable>
@@ -159,9 +185,9 @@ export default function SelectField({
                     autoCorrect={false}
                     placeholder={searchPlaceholder}
                     value={query}
-                    onChangeText={setQuery}
+                    onChangeText={search}
                     onSubmitEditing={() => {
-                      const first = shown[0];
+                      const first = needle ? shown.find((option) => !option.pinned) : shown[0];
                       if (first) pick(first.value);
                     }}
                     returnKeyType="done"
@@ -171,7 +197,7 @@ export default function SelectField({
               ) : null}
               <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <View style={{ padding: spacing[1] }}>
-                  {shown.length === 0 ? (
+                  {shown.length === 0 && !note ? (
                     <Text
                       style={[
                         textStyle("body"),
@@ -200,20 +226,29 @@ export default function SelectField({
                           backgroundColor: active || pressed ? colors.surfaceSunken : "transparent",
                         })}
                       >
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            textStyle("body"),
-                            {
-                              fontSize: FIELD_FONT_SIZE,
-                              color: colors.ink,
-                              fontWeight: active ? "700" : "400",
-                              flex: 1,
-                            },
-                          ]}
-                        >
-                          {option.label}
-                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              textStyle("body"),
+                              {
+                                fontSize: FIELD_FONT_SIZE,
+                                color: colors.ink,
+                                fontWeight: active ? "700" : "400",
+                              },
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                          {option.detail ? (
+                            <Text
+                              numberOfLines={1}
+                              style={[textStyle("callout"), { color: colors.inkMuted }]}
+                            >
+                              {option.detail}
+                            </Text>
+                          ) : null}
+                        </View>
                         {active ? (
                           <Text style={[textStyle("body"), { color: colors.accent, fontWeight: "700" }]}>
                             {"✓"}
@@ -222,6 +257,13 @@ export default function SelectField({
                       </Pressable>
                     );
                   })}
+                  {note ? (
+                    <Text
+                      style={[textStyle("callout"), { color: colors.inkMuted, padding: spacing[3] }]}
+                    >
+                      {note}
+                    </Text>
+                  ) : null}
                 </View>
               </ScrollView>
             </Pressable>

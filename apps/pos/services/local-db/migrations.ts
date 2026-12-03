@@ -106,6 +106,87 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    name: "catalogue_status_changes",
+    sql: `
+      -- On/off switches made on this till that the server has not heard yet. One row per item or
+      -- variant (a newer switch replaces an older one), oldest first when uploaded. A row is deleted
+      -- only after the server confirms it; a refused one stays, marked, until the next pull
+      -- puts the server's answer back on the till.
+      CREATE TABLE pending_status_changes (
+        target TEXT NOT NULL CHECK (target IN ('item', 'variant')),
+        target_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        changed_at TEXT NOT NULL,
+        PRIMARY KEY (target, target_id)
+      );
+    `,
+  },
+  {
+    version: 3,
+    name: "catalogue_items_for_sale",
+    sql: `
+      -- An item the store took off its catalogue stays on the till (with its variants) but is hidden
+      -- from the menu, so putting it back needs nothing re-sent: the pull never re-sends variants
+      -- that have not changed.
+      ALTER TABLE catalogue_items ADD COLUMN for_sale INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
+  {
+    version: 4,
+    name: "local_sales",
+    sql: `
+      -- Every sale made on this till, kept after it uploads: the till's own history, for reprints
+      -- and for showing what is still waiting. outbox is only the upload queue. payload is the
+      -- whole sale. Nothing here is removed when the till is paired again or switched off.
+      CREATE TABLE local_sales (
+        id TEXT PRIMARY KEY NOT NULL,
+        receipt_number TEXT NOT NULL UNIQUE,
+        sold_at TEXT NOT NULL,
+        total_paise INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'waiting'
+          CHECK (status IN ('waiting', 'uploaded', 'needs_review')),
+        payload TEXT NOT NULL
+      );
+      CREATE INDEX idx_local_sales_sold_at ON local_sales (sold_at);
+    `,
+  },
+  {
+    version: 5,
+    name: "sale_upload",
+    sql: `
+      -- The store a queued sale was made for, so a till moved to another store never sends it as
+      -- that store's. Sales queued before this step get it from their payload when the uploader
+      -- first runs.
+      ALTER TABLE outbox ADD COLUMN store_id TEXT;
+      CREATE INDEX idx_outbox_store ON outbox (store_id, status);
+
+      -- What the server said: the number it saved the sale under and its flags, or why the sale
+      -- needs attention (problem_kind: rejected, held, too_large or unreadable).
+      ALTER TABLE local_sales ADD COLUMN server_number TEXT;
+      ALTER TABLE local_sales ADD COLUMN server_flags TEXT;
+      ALTER TABLE local_sales ADD COLUMN problem TEXT;
+      ALTER TABLE local_sales ADD COLUMN problem_kind TEXT;
+    `,
+  },
+  {
+    version: 6,
+    name: "sales_history",
+    sql: `
+      -- What the Sales screen searches, filters and adds up, taken from each sale's saved copy
+      -- (services/local-db/salesHistory.ts). Sales saved before this step get them when the app
+      -- next starts. units is empty when a saved copy can't be read.
+      ALTER TABLE local_sales ADD COLUMN customer_name TEXT;
+      ALTER TABLE local_sales ADD COLUMN search_text TEXT;
+      ALTER TABLE local_sales ADD COLUMN method_names TEXT;
+      ALTER TABLE local_sales ADD COLUMN cash_paise INTEGER;
+      ALTER TABLE local_sales ADD COLUMN discount_paise INTEGER;
+      ALTER TABLE local_sales ADD COLUMN units REAL;
+      ALTER TABLE local_sales ADD COLUMN store_id TEXT;
+      CREATE INDEX idx_local_sales_status ON local_sales (status, sold_at);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

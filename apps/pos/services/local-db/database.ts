@@ -63,3 +63,33 @@ export function getDb(): Promise<Db> {
   }
   return opening;
 }
+
+// --- writing ----------------------------------------------------------------------------------
+
+/** The transaction handed to `writeTransaction`'s task. */
+export type WriteTxn = Parameters<Parameters<Db["withExclusiveTransactionAsync"]>[0]>[0];
+
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+// SQLite takes one writer at a time, and each transaction here opens its own connection, so a
+// second write that starts while one is running fails with "database is locked" instead of
+// waiting. Every write therefore queues behind the one before it. A failed write does not stop the
+// queue. Never start a write from inside a write's task: it would wait for itself.
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const result = lastWrite.then(task);
+  lastWrite = result.catch(() => undefined);
+  return result;
+}
+
+/** Several changes that are saved together or not at all. */
+export function writeTransaction(task: (txn: WriteTxn) => Promise<void>): Promise<void> {
+  return inTurn(async () => (await getDb()).withExclusiveTransactionAsync(task));
+}
+
+/** One change on its own. */
+export function writeOne(
+  sql: string,
+  ...params: SQLite.SQLiteBindValue[]
+): Promise<SQLite.SQLiteRunResult> {
+  return inTurn(async () => (await getDb()).runAsync(sql, ...params));
+}

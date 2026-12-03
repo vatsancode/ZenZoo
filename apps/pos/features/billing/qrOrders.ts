@@ -3,6 +3,8 @@
 
 export interface QrOrderLine {
   itemId: string;
+  /** May be left out only for an item with a single variant. */
+  variantId?: string;
   quantity: number;
   note: string;
 }

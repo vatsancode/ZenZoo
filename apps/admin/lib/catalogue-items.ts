@@ -26,6 +26,8 @@ export interface CatalogueItem {
   price?: number;
   /** How many active variants it has - more than one shows as "from ₹X". */
   variantCount: number;
+  /** Switched on for sale. Off items stay listed (greyed) and can be switched back on. */
+  enabled: boolean;
 }
 
 /** The made-to-order form. Products aren't edited here - their name and price live in Stocks. */
@@ -55,6 +57,7 @@ interface CatalogueItemDto {
   pricing: PricingMode;
   lowestPrice: string | null;
   variantCount: number;
+  enabled: boolean;
 }
 
 async function parseError(response: Response): Promise<string> {
@@ -87,6 +90,7 @@ export async function listCatalogueItems(): Promise<CatalogueItem[]> {
     price:
       row.pricing === "custom" || row.lowestPrice === null ? undefined : Number(row.lowestPrice),
     variantCount: row.variantCount,
+    enabled: row.enabled,
   }));
 }
 
@@ -226,4 +230,26 @@ export async function importInventoryItems(ids: string[]): Promise<number | stri
     return await parseError(response);
   }
   return ((await response.json()) as { added: number }).added;
+}
+
+/**
+ * Switches a catalogue item on or off for sale (requires "catalogue:edit"). Off keeps it listed in
+ * the catalogue but hides it from every till; the product in inventory is not touched. Returns an
+ * error message, or null.
+ */
+export async function setCatalogueItemEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<string | null> {
+  const response = await apiFetch(`${API_URL}/catalogue/items/${id}/enabled`, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    return await parseError(response);
+  }
+  return null;
 }

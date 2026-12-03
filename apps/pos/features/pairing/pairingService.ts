@@ -1,4 +1,9 @@
 import { ApiError, NetworkError, apiPostPublic } from "../../services/api/client";
+import { signOut } from "../../services/api/tillSession";
+import { prepareCatalogueForStore } from "../../services/catalogue/catalogueRepo";
+import { prepareCustomersForStore } from "../../services/customers/customerRepo";
+import { forgetReceiptPrefix } from "../../services/local-db/receiptCounter";
+import { preparePaymentMethodsForStore } from "../../services/payments/paymentMethodRepo";
 import {
   forgetPairingKey,
   getPairingKey,
@@ -35,6 +40,15 @@ export async function pairTill(code: string): Promise<PairResult> {
       storeId: result.store.id,
       storeName: result.store.name,
     };
+    // A tablet moved to another store must not keep the old store's menu, customers, payment
+    // methods or sync bookmarks.
+    await prepareCatalogueForStore(till.storeId);
+    await prepareCustomersForStore(till.storeId);
+    await preparePaymentMethodsForStore(till.storeId);
+    // A new pairing numbers its receipts under a new prefix and needs a new sign-in. Saved sales
+    // are never touched.
+    await forgetReceiptPrefix();
+    signOut();
     await saveSession({
       till,
       accessToken: result.accessToken,

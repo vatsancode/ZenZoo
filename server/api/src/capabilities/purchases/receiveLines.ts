@@ -2,6 +2,7 @@ import { UserFacingError } from "../../shared/errors";
 import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
 import { generateBarcode } from "./barcode";
+import { fillShortfalls, type NewStock } from "../sales/stock";
 import {
   addQuantities,
   assertVariantQuantities,
@@ -50,6 +51,7 @@ export async function receiveLines(
   }
 
   const deliveryDate = new Date(input.deliveryDate);
+  const arrived: NewStock[] = [];
 
   for (const line of lines) {
     const item = await tx.purchase_items.findFirst({
@@ -104,7 +106,16 @@ export async function receiveLines(
         created_by: actor.userId,
       },
     });
+    arrived.push({
+      storeId: purchase.store_id,
+      variantId: item.variant_id,
+      batchId: batch.id,
+      quantity: line.quantity,
+    });
   }
+
+  // All at once, after the loop: the item locks are then taken in one sorted order.
+  await fillShortfalls(tx, actor, arrived);
 
   if (purchase.status === "ordered") {
     await tx.purchases.update({

@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
+import type { LineIssue } from "./lineCheck";
 import { formatRupees } from "./money";
 import { type Bill, type DiscountKind } from "./usePosBills";
+
+/** Whole numbers only, up to 9 digits - rupees or percent is chosen with the toggle. */
+const DISCOUNT_TEXT = /^\d{0,9}$/;
 
 interface CartPanelProps {
   bill: Bill;
@@ -175,6 +179,11 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
                 <DeleteButton name={line.name} onPress={() => bill.removeLine(line.id)} />
               </View>
 
+              <LineHint
+                issue={bill.lineIssues.get(line.id)}
+                onAccept={() => bill.acceptPrice(line.id)}
+              />
+
               <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
                 <StepButton
                   label={"−"}
@@ -194,6 +203,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
                 <StepButton
                   label="+"
                   description="Increase quantity"
+                  disabled={bill.lineIssues.get(line.id)?.kind === "unavailable"}
                   onPress={() => bill.changeQuantity(line.id, 1)}
                 />
                 <View style={{ flex: 1 }} />
@@ -241,11 +251,44 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
         </View>
 
         <BigButton
-          label={empty ? "Charge" : `Charge ${formatRupees(bill.toPay)}`}
-          disabled={empty}
+          label={
+            bill.needsReview
+              ? "Check marked items"
+              : empty
+                ? "Charge"
+                : `Charge ${formatRupees(bill.toPay)}`
+          }
+          disabled={empty || bill.needsReview}
           onPress={onCharge}
         />
       </View>
+    </View>
+  );
+}
+
+/** A short note under a bill line that no longer matches the catalogue. */
+function LineHint({ issue, onAccept }: { issue: LineIssue | undefined; onAccept: () => void }) {
+  const { colors, spacing } = useTheme();
+  if (!issue) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
+      <Text style={[textStyle("callout"), { color: colors.danger, fontWeight: "600", flex: 1 }]}>
+        {issue.kind === "price"
+          ? `Price changed to ${formatRupees(issue.price)}`
+          : "No longer available. Remove it."}
+      </Text>
+      {issue.kind === "price" ? (
+        <Pressable
+          onPress={onAccept}
+          accessibilityRole="button"
+          hitSlop={10}
+          style={{ paddingVertical: spacing[2] }}
+        >
+          <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
+            Update price
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -318,10 +361,13 @@ function DiscountRow({ bill }: { bill: Bill }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
       <Input
-        keyboardType="decimal-pad"
+        keyboardType="number-pad"
         placeholder="Bill discount"
         value={bill.discountText}
-        onChangeText={bill.setDiscountText}
+        onChangeText={(text) => {
+          // Anything else is ignored whole, so a pasted "12.5" can't turn into 125.
+          if (DISCOUNT_TEXT.test(text)) bill.setDiscountText(text);
+        }}
         style={{ flex: 1, height: 52 }}
       />
       {kinds.map(({ kind, label }) => {

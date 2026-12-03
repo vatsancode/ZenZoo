@@ -7,7 +7,7 @@ import { SALE_SELECT, toSaleDto, type SaleDto } from "./dto";
 import { customerBalance, creditMethods, lockCustomer } from "../customers/ledger";
 import { money, priceSale, type SalePricingInput } from "./pricing";
 import { resolveMethodAccount, usableByStore } from "../payments/scope";
-import { addQuantities, subtractQuantity, toQuantity } from "../../shared/quantity";
+import { lockItems, takeStock } from "./stock";
 
 export interface SalePaymentInput {
   paymentMethodId: string;
@@ -70,81 +70,6 @@ function paiseOf(value: number | string | undefined, what: string): Paise {
   } catch (error) {
     if (error instanceof PricingError) throw new UserFacingError(`${what} isn't a valid amount.`);
     throw error;
-  }
-}
-
-/**
- * Makes sales of the same items take turns. The app's database role can't lock inventory_batches
- * rows itself (it may not update them - only the stock-movement trigger does), so this takes a
- * per-item advisory lock held until the transaction ends. Two tills selling the last piece at
- * once then queue up: the second one reads the stock after the first has committed, finds
- * nothing left, and is told so - instead of hitting a raw "stock can't go negative" error.
- * Locks are taken in sorted order so two multi-item carts can never wait on each other.
- */
-async function lockItems(tx: TenantTx, variantIds: string[]) {
-  for (const id of [...new Set(variantIds)].sort()) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
-  }
-}
-
-/** Takes stock for a sold line from its oldest batches first (lockItems must already be held). */
-async function takeStock(
-  tx: TenantTx,
-  actor: CapabilityActor,
-  storeId: string,
-  line: { saleItemId: string; variantId: string; label: string; quantity: number },
-  soldAt: Date,
-) {
-  const rows = await tx.$queryRaw<{ id: string; available_quantity: { toString(): string } }[]>`
-    SELECT id, available_quantity
-      FROM inventory_batches
-     WHERE tenant_id = ${actor.tenantId}::uuid
-       AND store_id = ${storeId}::uuid
-       AND variant_id = ${line.variantId}::uuid
-       AND available_quantity > 0
-     ORDER BY received_at ASC, id ASC`;
-  // numeric comes back from raw SQL as a Decimal, not a number.
-  const batches = rows.map((row) => ({
-    id: row.id,
-    available_quantity: toQuantity(row.available_quantity),
-  }));
-
-  const have = addQuantities(...batches.map((batch) => batch.available_quantity));
-  if (have < line.quantity) {
-    throw new ConflictError(
-      have === 0 ? `${line.label} is out of stock.` : `Only ${have} of ${line.label} left.`,
-    );
-  }
-
-  let remaining = line.quantity;
-  for (const batch of batches) {
-    if (remaining === 0) break;
-    const take = Math.min(batch.available_quantity, remaining);
-    await tx.sale_item_batches.create({
-      data: {
-        tenant_id: actor.tenantId,
-        store_id: storeId,
-        variant_id: line.variantId,
-        sale_item_id: line.saleItemId,
-        batch_id: batch.id,
-        quantity: take,
-      },
-    });
-    await tx.stock_movements.create({
-      data: {
-        tenant_id: actor.tenantId,
-        store_id: storeId,
-        variant_id: line.variantId,
-        batch_id: batch.id,
-        movement_type: "SOLD",
-        quantity: take,
-        reference_type: "SALE_ITEM",
-        reference_id: line.saleItemId,
-        occurred_at: soldAt,
-        created_by: actor.userId,
-      },
-    });
-    remaining = subtractQuantity(remaining, take);
   }
 }
 
@@ -322,13 +247,19 @@ export async function recordSale(
         line.variantName === line.productName
           ? line.productName
           : `${line.productName} - ${line.variantName}`;
-      await takeStock(
+      const { had, short } = await takeStock(
         tx,
         actor,
         input.storeId,
-        { saleItemId: item.id, variantId: line.variantId, label, quantity: line.quantity },
+        { saleItemId: item.id, variantId: line.variantId, quantity: line.quantity },
         soldAt,
+        { allowShort: false },
       );
+      if (short > 0) {
+        throw new ConflictError(
+          had === 0 ? `${label} is out of stock.` : `Only ${had} of ${label} left.`,
+        );
+      }
     }
   }
 

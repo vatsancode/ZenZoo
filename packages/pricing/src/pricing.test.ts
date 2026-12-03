@@ -44,6 +44,17 @@ describe("parseTypedDiscount", () => {
       assert.equal(parseTypedDiscount(typed, "amount"), undefined, typed);
     }
   });
+
+  it("takes the whole bill for an enormous amount instead of throwing", () => {
+    for (const typed of ["10000000000000000", "99999999999999999999", "1e30", "1e307"]) {
+      const cart = priceCart({
+        lines: [line(450, 2)],
+        billDiscount: parseTypedDiscount(typed, "amount"),
+      });
+      assert.equal(cart.billDiscount, 90000, typed);
+      assert.equal(cart.total, 0, typed);
+    }
+  });
 });
 
 describe("priceCart", () => {

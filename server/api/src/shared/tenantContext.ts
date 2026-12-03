@@ -15,12 +15,14 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 export async function runInTenantContext<T>(
   actor: { tenantId: string; userId: string },
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  /** Only for a transaction that needs longer than Prisma's usual 5 seconds. */
+  options?: { timeout?: number; maxWait?: number },
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${actor.tenantId}, true)`;
     await tx.$executeRaw`SELECT set_config('app.current_user_id', ${actor.userId}, true)`;
     return fn(tx);
-  });
+  }, options);
 }
 
 export type TenantTx = Prisma.TransactionClient;

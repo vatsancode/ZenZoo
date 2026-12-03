@@ -1,18 +1,12 @@
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Modal, textStyle, useToast } from "@zenzoo/ui-native";
+import { Input, textStyle, useToast } from "@zenzoo/ui-native";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import SelectField from "../../components/SelectField";
 import SideMenu from "../../components/SideMenu";
-import {
-  KIND_LABEL,
-  type CatalogueItem,
-  type CatalogueKind,
-} from "./catalogueData";
+import { KIND_LABEL, type CatalogueKind } from "./catalogueData";
 import CatalogueTable from "./CatalogueTable";
-import ImportModal from "./ImportModal";
-import ItemSheet from "./ItemSheet";
 import { useCatalogue } from "./useCatalogue";
 
 const WIDE_BREAKPOINT = 900;
@@ -21,7 +15,10 @@ const PAGE_SIZES = [10, 25, 50];
 
 type KindTab = "all" | CatalogueKind;
 
-/** What the till may sell. Same structure as the admin's Catalogue page. */
+/**
+ * What the till may sell. Same structure as the admin's Catalogue page, but read-only apart from
+ * the on/off switch: items are added, edited, removed and priced in Admin and arrive by sync.
+ */
 export default function CatalogueScreen() {
   const { colors, spacing, radius } = useTheme();
   const { width } = useWindowDimensions();
@@ -35,9 +32,6 @@ export default function CatalogueScreen() {
   const [category, setCategory] = useState(ALL);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [editing, setEditing] = useState<CatalogueItem | "new" | null>(null);
-  const [deleting, setDeleting] = useState<CatalogueItem | null>(null);
-  const [importing, setImporting] = useState(false);
 
   const counts = useMemo(() => {
     const result: Record<CatalogueKind, number> = { made_to_order: 0, product: 0 };
@@ -76,44 +70,10 @@ export default function CatalogueScreen() {
     { id: "product", label: `${KIND_LABEL.product} (${counts.product})` },
   ];
 
-  function handleSave(
-    input: Parameters<typeof catalogue.addItem>[0],
-    existingId: string | null,
-  ) {
-    if (existingId === null) {
-      catalogue.addItem(input);
-      toast.show(`${input.name} added to the catalogue.`, { tone: "success" });
-      // The list is A-Z, so the new item may be on any page: clear the filters.
-      setQuery("");
-      setCategory(ALL);
-      setKind("all");
-      setPage(1);
-    } else {
-      catalogue.editItem(existingId, input);
-      toast.show(`${input.name} updated.`, { tone: "success" });
-    }
-    setEditing(null);
-  }
-
-  function confirmDelete() {
-    if (!deleting) return;
-    catalogue.removeItem(deleting.id);
-    toast.show(
-      deleting.kind === "product"
-        ? `${deleting.name} removed from the catalogue.`
-        : `${deleting.name} deleted.`,
-    );
-    setDeleting(null);
-  }
-
   const emptyMessage =
     catalogue.items.length === 0
-      ? "Nothing here yet. Add a made-to-order item, or import products from inventory."
-      : kind === "made_to_order" && counts.made_to_order === 0
-        ? "No made-to-order items yet. Add anything you make fresh to order."
-        : kind === "product" && counts.product === 0
-          ? "No inventory products here yet. Use Import from inventory to add them."
-          : "No items match.";
+      ? "Nothing here yet. Items are added in Admin and appear here after the next sync."
+      : "No items match.";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}>
@@ -221,12 +181,7 @@ export default function CatalogueScreen() {
             </View>
           </View>
 
-          <View style={{ flexDirection: "row", gap: spacing[3] }}>
-            <Button label="Import from inventory" variant="secondary" onPress={() => setImporting(true)} />
-            <Button label="Add item" onPress={() => setEditing("new")} />
-          </View>
         </View>
-
 
         {filtered.length === 0 ? (
           <Text style={[textStyle("callout"), { color: colors.inkMuted, padding: spacing[6] }]}>
@@ -239,8 +194,6 @@ export default function CatalogueScreen() {
               wide={wide}
               showType={kind === "all"}
               categoryLabelOf={catalogue.categoryLabel}
-              onEdit={setEditing}
-              onDelete={setDeleting}
               onToggle={(item, enabled) => {
                 catalogue.toggleItem(item.id, enabled);
                 toast.show(
@@ -318,48 +271,6 @@ export default function CatalogueScreen() {
           </>
         )}
       </ScrollView>
-
-      <ItemSheet
-        editing={editing}
-        categories={catalogue.categories}
-        onClose={() => setEditing(null)}
-        onSave={handleSave}
-      />
-
-      <ImportModal
-        open={importing}
-        inventory={catalogue.inventory}
-        onClose={() => setImporting(false)}
-        onImport={(ids) => {
-          const count = catalogue.importItems(ids);
-          setImporting(false);
-          toast.show(`${count} ${count === 1 ? "item" : "items"} imported from inventory.`, { tone: "success" });
-          setPage(1);
-        }}
-      />
-
-      <Modal open={deleting !== null} onClose={() => setDeleting(null)}>
-        <View style={{ width: 420, maxWidth: "100%", gap: spacing[3] }}>
-          <Text style={[textStyle("title3"), { color: colors.ink }]}>
-            {deleting?.kind === "product" ? "Remove" : "Delete"} {deleting?.name}?
-          </Text>
-          <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
-            {deleting?.kind === "product"
-              ? "It will no longer appear on the till. It stays in inventory, and you can import it again any time."
-              : "It will no longer appear on the till. Past sales that included it are not changed."}
-          </Text>
-          <View
-            style={{ flexDirection: "row", justifyContent: "flex-end", gap: spacing[3], marginTop: spacing[3] }}
-          >
-            <Button label="Keep it" variant="secondary" onPress={() => setDeleting(null)} />
-            <Button
-              label={deleting?.kind === "product" ? "Remove" : "Delete"}
-              variant="danger"
-              onPress={confirmDelete}
-            />
-          </View>
-        </View>
-      </Modal>
 
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} current="catalogue" />
     </View>

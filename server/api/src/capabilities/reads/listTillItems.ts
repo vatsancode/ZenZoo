@@ -52,6 +52,8 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
           tenant_id: actor.tenantId,
           store_id: input.storeId,
           is_sellable: true,
+          // Switched off in the catalogue: stays listed there but can't be rung up.
+          catalogue_enabled: true,
           status: "active",
         },
         orderBy: { name: "asc" },

@@ -10,6 +10,7 @@ import {
   Notice,
   Pagination,
   Select,
+  Switch,
   Sheet,
   Table,
   Tabs,
@@ -24,6 +25,7 @@ import {
   editCatalogueItem,
   listCatalogueItems,
   removeFromCatalogue,
+  setCatalogueItemEnabled,
   type CatalogueItem,
   type CatalogueKind,
   type PricingMode,
@@ -44,6 +46,7 @@ import {
 } from "../features/slots/serviceSetup";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
+import EditProductPriceModal from "./EditProductPriceModal";
 import ImportFromInventoryModal from "./ImportFromInventoryModal";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
@@ -70,6 +73,8 @@ export default function CatalogueTable() {
   const { can } = useAccess();
   const canEdit = can("catalogue", "edit");
   const canDelete = can("catalogue", "delete");
+  // An inventory product's price is a Stocks setting, so changing it here needs stocks access.
+  const canEditPrice = can("stocks", "edit");
   // Adding a category is a Settings write, not a Catalogue one.
   const canCreateCategory = can("settings", "edit");
   const { colors, spacing } = useTheme();
@@ -78,6 +83,8 @@ export default function CatalogueTable() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState(ALL);
   const [kind, setKind] = useState<KindTab>("all");
+  // On sale / off sale: an item switched off stays listed (greyed) so it can be switched back on.
+  const [sale, setSale] = useState<"all" | "on" | "off">("all");
   const { busy: saving, run: runSave } = useSingleFlight();
   const { busy: removing, run: runRemove } = useSingleFlight();
   // Opening the form waits for fresh categories; one open at a time, and the row being opened shows it.
@@ -90,6 +97,7 @@ export default function CatalogueTable() {
   const [deleting, setDeleting] = useState<CatalogueItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [priceEditing, setPriceEditing] = useState<CatalogueItem | null>(null);
 
   // The form's fields.
   const [name, setName] = useState("");
@@ -167,16 +175,33 @@ export default function CatalogueTable() {
     return (items ?? []).filter((item) => {
       if (category !== ALL && item.categoryId !== category) return false;
       if (kind !== "all" && item.kind !== kind) return false;
+      if (sale !== "all" && item.enabled !== (sale === "on")) return false;
       if (!q) return true;
       // Match the label the table shows ("Sarees › Silk"), so the parent category finds it too.
       const label = labelByCategoryId.get(item.categoryId) ?? item.category;
       return item.name.toLowerCase().includes(q) || label.toLowerCase().includes(q);
     });
-  }, [items, labelByCategoryId, searchText, category, kind]);
+  }, [items, labelByCategoryId, searchText, category, kind, sale]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  /** Shows the new state at once, then saves it; if the server refuses, the switch goes back. */
+  async function toggleEnabled(item: CatalogueItem, enabled: boolean) {
+    const mark = (value: boolean) =>
+      setItems((current) =>
+        current === null
+          ? current
+          : current.map((row) => (row.id === item.id ? { ...row, enabled: value } : row)),
+      );
+    mark(enabled);
+    const failure = await setCatalogueItemEnabled(item.id, enabled);
+    if (failure) {
+      mark(!enabled);
+      setNotice(failure);
+    }
+  }
 
   function openForm(target: CatalogueItem | "new") {
     // An imported product is edited on the Stocks side - its price and name live there.
@@ -300,7 +325,14 @@ export default function CatalogueTable() {
   }
 
   const columns: TableColumn<CatalogueItem>[] = [
-    { key: "name", header: "Name", width: "30%", render: (item) => item.name },
+    {
+      key: "name",
+      header: "Name",
+      width: "30%",
+      render: (item) => (
+        <span style={item.enabled ? undefined : { color: colors.inkMuted }}>{item.name}</span>
+      ),
+    },
     {
       key: "kind",
       header: "Type",
@@ -328,10 +360,26 @@ export default function CatalogueTable() {
         ),
     },
     {
+      key: "sale",
+      header: "On sale",
+      width: "110px",
+      render: (item) => (
+        // The row opens the edit form when clicked; the switch must not.
+        <span onClick={(event) => event.stopPropagation()}>
+          <Switch
+            checked={item.enabled}
+            disabled={!canEdit}
+            aria-label={`${item.name} on sale`}
+            onChange={(next) => void toggleEnabled(item, next)}
+          />
+        </span>
+      ),
+    },
+    {
       key: "actions",
       header: "",
       align: "right",
-      width: "96px",
+      width: "136px",
       render: (item) => (
         <span style={{ display: "inline-flex", gap: spacing[1] }}>
           {item.kind === "made_to_order" ? (
@@ -344,6 +392,16 @@ export default function CatalogueTable() {
               onClick={(event) => {
                 event.stopPropagation();
                 void openForm(item);
+              }}
+            />
+          ) : null}
+          {item.kind === "product" && canEditPrice ? (
+            <IconButton
+              icon="edit"
+              label={`Edit price of ${item.name}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                setPriceEditing(item);
               }}
             />
           ) : null}
@@ -413,6 +471,21 @@ export default function CatalogueTable() {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div style={{ width: 160 }}>
+            <Select
+              options={[
+                { value: "all", label: "On and off" },
+                { value: "on", label: "On sale" },
+                { value: "off", label: "Switched off" },
+              ]}
+              value={sale}
+              aria-label="Filter by on or off sale"
+              onChange={(next) => {
+                setSale(next as "all" | "on" | "off");
                 setPage(1);
               }}
             />
@@ -596,6 +669,15 @@ export default function CatalogueTable() {
           } else {
             setNotice("Import settings saved.");
           }
+          void reload();
+        }}
+      />
+
+      <EditProductPriceModal
+        product={priceEditing}
+        onClose={() => setPriceEditing(null)}
+        onSaved={(message) => {
+          setNotice(message);
           void reload();
         }}
       />
