@@ -11,13 +11,14 @@ import {
   effectiveColumns,
   MAX_AREA,
   MIN_AREA,
-  printer,
+  printJob,
   TEXT_SIZE_LABEL,
   type TextSize,
 } from "../../services/printer";
 import { updatePrinterSettings, usePrinterSettings } from "../printer/printerStore";
-import { DEFAULT_TEMPLATE, formatWhen, type ReceiptData } from "../receipt/receipt";
-import { renderReceiptText } from "../receipt/receiptText";
+import { formatWhen, type ReceiptData } from "../receipt/receipt";
+import { renderReceiptLines } from "../receipt/receiptText";
+import { useReceiptTemplate } from "../receipt/useReceiptTemplate";
 import PrinterPicker from "./PrinterPicker";
 
 const TEXT_SIZES: TextSize[] = ["small", "normal", "large"];
@@ -44,6 +45,7 @@ const SAMPLE: ReceiptData = {
 export default function PrinterSection() {
   const { colors, spacing, radius } = useTheme();
   const settings = usePrinterSettings();
+  const template = useReceiptTemplate();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -58,14 +60,17 @@ export default function PrinterSection() {
     const edge = `|${"=".repeat(Math.max(columns - 2, 0))}|`;
     const lines = [
       edge,
-      ...renderReceiptText(
+      ...renderReceiptLines(
         { ...SAMPLE, when: formatWhen(new Date()) },
-        { ...DEFAULT_TEMPLATE, footerLines: ["Printer is working."] },
+        { ...template, footerLines: ["Printer is working."] },
         columns,
       ),
+      `Characters per line: ${columns}`,
+      "0123456789".repeat(Math.ceil(columns / 10)).slice(0, columns),
       edge,
     ];
-    const result = await printer.print(settings, lines);
+    // The test also opens the cash drawer when that is switched on, to check it in one go.
+    const result = await printJob(settings, { lines, openDrawer: settings.openDrawer });
     setTesting(false);
     setTest(result.ok ? "ok" : "failed");
     toast.show(result.ok ? "Test receipt sent to the printer." : result.error, {
@@ -218,6 +223,22 @@ export default function PrinterSection() {
           value={settings.autoPrint}
           onChange={(autoPrint) => updatePrinterSettings({ autoPrint })}
           accessibilityLabel="Print receipts automatically"
+        />
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[4] }}>
+        <View style={{ flex: 1, gap: spacing[1] }}>
+          <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>
+            Open the cash drawer
+          </Text>
+          <Text style={[textStyle("footnote"), { color: colors.inkMuted }]}>
+            For a drawer plugged into the printer. Opens when a cash sale&apos;s receipt prints.
+          </Text>
+        </View>
+        <Toggle
+          value={settings.openDrawer}
+          onChange={(openDrawer) => updatePrinterSettings({ openDrawer })}
+          accessibilityLabel="Open the cash drawer"
         />
       </View>
 

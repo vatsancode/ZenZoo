@@ -13,12 +13,16 @@ interface MenuPanelProps {
   width: number;
   quantityInCart: (itemId: string, variantId?: string) => number;
   onAdd: (item: MenuItem, variant?: MenuVariant) => void;
+  /** An exact barcode in the search box (a scanner typing into it): true when it added an item. */
+  onCode: (code: string) => boolean;
+  /** Opens the camera scanner. */
+  onCamera: () => void;
 }
 
 const MIN_TILE = 210;
 const DIVIDER_OPACITY = 0.3;
 
-export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelProps) {
+export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCamera }: MenuPanelProps) {
   const { colors, spacing, radius } = useTheme();
   const menu = useMenu();
   const [categoryId, setCategoryId] = useState(ALL_ID);
@@ -70,6 +74,10 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
             onChangeText={setQuery}
             autoCorrect={false}
             returnKeyType="search"
+            // A scanner typing into the box ends with Enter: an exact barcode adds its item.
+            onSubmitEditing={() => {
+              if (onCode(query)) setQuery("");
+            }}
             style={{ flex: 1, height: 56, fontSize: 18, borderRadius: radius.md }}
           />
           {searching ? (
@@ -88,6 +96,22 @@ export default function MenuPanel({ width, quantityInCart, onAdd }: MenuPanelPro
               <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>Clear</Text>
             </Pressable>
           ) : null}
+          <Pressable
+            onPress={onCamera}
+            accessibilityRole="button"
+            accessibilityLabel="Scan a barcode with the camera"
+            style={({ pressed }) => ({
+              height: 56,
+              paddingHorizontal: spacing[5],
+              borderRadius: radius.md,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: colors.surfaceSunken,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>Scan</Text>
+          </Pressable>
         </View>
       </View>
 

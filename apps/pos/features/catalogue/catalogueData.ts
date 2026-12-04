@@ -15,6 +15,8 @@ export interface CatalogueVariant {
   name: string;
   price: Paise;
   enabled: boolean;
+  /** The product's barcode, matched by a scan. */
+  sku?: string;
 }
 
 export interface CatalogueItem {

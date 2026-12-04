@@ -18,6 +18,8 @@ export interface PulledVariant {
   id: string;
   itemId: string;
   name: string;
+  /** Missing from servers older than the barcode scan. */
+  sku?: string | null;
   pricePaise: number;
   enabled: boolean;
   updatedAt: string;
@@ -94,14 +96,15 @@ export async function applyPage(page: CataloguePage): Promise<void> {
     }
     for (const variant of page.variants) {
       await txn.runAsync(
-        `INSERT INTO catalogue_variants (id, item_id, name, price_paise, enabled, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET item_id = excluded.item_id, name = excluded.name,
+        `INSERT INTO catalogue_variants (id, item_id, name, sku, price_paise, enabled, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET item_id = excluded.item_id, name = excluded.name, sku = excluded.sku,
            price_paise = excluded.price_paise, updated_at = excluded.updated_at,
            enabled = CASE WHEN ? THEN catalogue_variants.enabled ELSE excluded.enabled END`,
         variant.id,
         variant.itemId,
         variant.name,
+        variant.sku?.trim() || null,
         variant.pricePaise,
         variant.enabled ? 1 : 0,
         variant.updatedAt,
@@ -188,13 +191,20 @@ async function readItems(db: Db): Promise<CatalogueItem[]> {
     id: string;
     item_id: string;
     name: string;
+    sku: string | null;
     price_paise: number;
     enabled: number;
-  }>("SELECT id, item_id, name, price_paise, enabled FROM catalogue_variants ORDER BY price_paise, name");
+  }>("SELECT id, item_id, name, sku, price_paise, enabled FROM catalogue_variants ORDER BY price_paise, name");
   const byItem = new Map<string, CatalogueVariant[]>();
   for (const v of variantRows) {
     const list = byItem.get(v.item_id) ?? [];
-    list.push({ id: v.id, name: v.name, price: v.price_paise as Paise, enabled: v.enabled === 1 });
+    list.push({
+      id: v.id,
+      name: v.name,
+      price: v.price_paise as Paise,
+      enabled: v.enabled === 1,
+      ...(v.sku ? { sku: v.sku } : {}),
+    });
     byItem.set(v.item_id, list);
   }
   return rows.map((row) => ({

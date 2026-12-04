@@ -1,3 +1,4 @@
+import { CASH } from "../payment/paymentOptions";
 import { WALK_IN_NAME } from "../payment/customers";
 import type { SaleRecord } from "../sales/saleRecord";
 import { formatWhen, type ReceiptData } from "./receipt";
@@ -25,6 +26,7 @@ export function receiptFromRecord(
     total: sale.total,
     payments: sale.payments.map((payment) => ({ label: payment.name, amount: payment.amount })),
     changeGiven: sale.change,
+    paidInCash: sale.payments.some((payment) => payment.code === CASH),
     ...(options?.duplicate ? { duplicate: true } : {}),
   };
 }

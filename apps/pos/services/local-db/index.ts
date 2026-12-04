@@ -56,3 +56,4 @@ export {
   type HistoryTotals,
   type UploadFilter,
 } from "./salesHistory";
+export { readDeviceSetting, saveDeviceSetting } from "./deviceSettings";

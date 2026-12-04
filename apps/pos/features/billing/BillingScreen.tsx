@@ -3,12 +3,15 @@ import { textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import SideMenu from "../../components/SideMenu";
+import CameraScanner from "./CameraScanner";
 import CartPanel from "./CartPanel";
 import MenuPanel from "./MenuPanel";
 import OrderChips from "./OrderChips";
 import { formatRupees } from "./money";
 import PaymentDialog from "../payment/PaymentDialog";
+import ScanCatcher from "./ScanCatcher";
 import { usePosBills } from "./usePosBills";
+import { useScan } from "./useScan";
 
 // Menu and cart side by side on tablets and desktop; menu with a cart bar on phones.
 const WIDE_BREAKPOINT = 900;
@@ -22,6 +25,8 @@ export default function BillingScreen() {
   const [cartOpen, setCartOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const scan = useScan(bill.add);
 
   function quantityInCart(itemId: string, variantId?: string) {
     return bill.lines
@@ -67,8 +72,16 @@ export default function BillingScreen() {
         width={wide ? width - CART_WIDTH : width}
         quantityInCart={quantityInCart}
         onAdd={bill.add}
+        onCode={(code) => scan(code, { quiet: true })}
+        onCamera={() => setCameraOpen(true)}
       />
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} current="billing" />
+      <ScanCatcher active={!paying && !menuOpen && !cameraOpen} onScan={(code) => scan(code)} />
+      <CameraScanner
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCode={(code) => scan(code, { fromCamera: true })}
+      />
     </View>
   );
 

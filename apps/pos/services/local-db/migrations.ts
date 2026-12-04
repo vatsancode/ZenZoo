@@ -187,6 +187,17 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_local_sales_status ON local_sales (status, sold_at);
     `,
   },
+  {
+    version: 7,
+    name: "variant_sku",
+    sql: `
+      -- A variant's SKU (the product's barcode), so a barcode scan finds it with no connection.
+      -- The variants cursor is cleared so the next pull sends every variant again, with its SKU.
+      ALTER TABLE catalogue_variants ADD COLUMN sku TEXT;
+      CREATE INDEX idx_catalogue_variants_sku ON catalogue_variants (sku);
+      DELETE FROM meta WHERE key = 'catalogue_cursor_variants';
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

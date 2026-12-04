@@ -1,22 +1,25 @@
 import { useState } from "react";
 import { useToast } from "@zenzoo/ui-native";
-import { effectiveColumns, printer } from "../../services/printer";
+import { effectiveColumns, printJob } from "../../services/printer";
 import { getPrinterSettings, usePrinterSettings } from "../printer/printerStore";
-import { DEFAULT_TEMPLATE, type ReceiptData } from "./receipt";
-import { renderReceiptText } from "./receiptText";
+import type { ReceiptData } from "./receipt";
+import { renderReceiptLines, renderReceiptText } from "./receiptText";
+import { useReceiptTemplate } from "./useReceiptTemplate";
 
 /**
  * Prints a receipt on this till's printer and tells the cashier how it went. With no printer
- * set up it points to Settings instead of failing quietly.
+ * set up it points to Settings instead of failing quietly. A failed print is never re-sent by
+ * itself: the cashier taps Print again, so the same receipt can't come out twice by accident.
  */
 export function usePrint() {
   const settings = usePrinterSettings();
+  const template = useReceiptTemplate();
   const toast = useToast();
   const [printing, setPrinting] = useState(false);
 
   /** The receipt as lines at this printer's width - what the preview shows and the printer prints. */
   const linesFor = (data: ReceiptData) =>
-    renderReceiptText(data, DEFAULT_TEMPLATE, effectiveColumns(settings.columns, settings.textSize));
+    renderReceiptText(data, template, effectiveColumns(settings.columns, settings.textSize));
 
   async function print(data: ReceiptData): Promise<boolean> {
     if (printing) return false;
@@ -29,7 +32,10 @@ export function usePrint() {
       return false;
     }
     setPrinting(true);
-    const result = await printer.print(target, renderReceiptText(data, DEFAULT_TEMPLATE, effectiveColumns(target.columns, target.textSize)));
+    const result = await printJob(target, {
+      lines: renderReceiptLines(data, template, effectiveColumns(target.columns, target.textSize)),
+      openDrawer: target.openDrawer && data.paidInCash === true && !data.duplicate,
+    });
     setPrinting(false);
     if (result.ok) {
       toast.show(`Receipt ${data.number} sent to the printer.`, { tone: "success" });

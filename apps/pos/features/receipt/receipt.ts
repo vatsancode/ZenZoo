@@ -3,8 +3,9 @@ import type { Paise } from "@zenzoo/pricing";
 // What a receipt says (ReceiptData) and how this store likes it laid out (ReceiptTemplate), kept
 // apart: the data comes from the sale, the template will come from the admin's Receipt settings
 // and be cached on the till. UI stage: the template below is a fixed default shaped like what the
-// admin will later send. Plain English and plain digits only - no rupee sign or other symbols - so
-// every printer prints it the same.
+// admin will later send. Until the admin's receipt header exists (MVP checklist item 3), the
+// receipt shows the store's name from pairing and no address. Plain English and plain digits only -
+// "Rs", never the rupee sign - so every printer prints it the same.
 
 export interface ReceiptTemplate {
   storeName: string;
@@ -17,13 +18,19 @@ export interface ReceiptTemplate {
 }
 
 export const DEFAULT_TEMPLATE: ReceiptTemplate = {
-  storeName: "ZenZoo Cafe",
-  addressLines: ["12 Main Street", "Bengaluru 560001"],
-  phone: "Ph: 080 1234 5678",
+  storeName: "ZenZoo",
+  addressLines: [],
+  phone: "",
   footerLines: ["Thank you! Visit again."],
   showCustomer: true,
   showItemRate: true,
 };
+
+/** The template for this till's store: its name on top, in place of a logo. */
+export function templateFor(storeName: string | null | undefined): ReceiptTemplate {
+  const name = storeName?.trim();
+  return name ? { ...DEFAULT_TEMPLATE, storeName: name } : DEFAULT_TEMPLATE;
+}
 
 export interface ReceiptLine {
   name: string;
@@ -50,6 +57,8 @@ export interface ReceiptData {
   changeGiven: Paise;
   /** A copy of a receipt already given out: printed with a DUPLICATE line on top. */
   duplicate?: boolean;
+  /** Some of it was paid in cash, so the cash drawer may open (never for a duplicate). */
+  paidInCash?: boolean;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

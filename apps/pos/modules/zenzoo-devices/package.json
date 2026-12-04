@@ -1,0 +1,7 @@
+{
+  "name": "zenzoo-devices",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The till's link to receipt printers: network, Bluetooth and USB.",
+  "main": "index.ts"
+}

@@ -19,6 +19,8 @@ build/
 *.mobileprovision
 ios/
 android/
+# The till's own native module keeps its Android code in the repo (the app's android/ is generated).
+!apps/pos/modules/*/android/
 
 # env
 .env

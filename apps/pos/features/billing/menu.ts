@@ -10,6 +10,8 @@ export interface MenuVariant {
   id: string;
   name: string;
   price: Paise;
+  /** The product's barcode, matched by a scan. */
+  sku?: string;
   /** Switched off: shown in the picker, greyed, and can't be added. */
   disabled: boolean;
 }
@@ -42,6 +44,7 @@ function toMenuItem(item: CatalogueItem): MenuItem | null {
     name: v.name,
     price: v.price,
     disabled: !v.enabled,
+    ...(v.sku ? { sku: v.sku } : {}),
   }));
   // A bill line must name the variant sold, so an item with none can't be rung up.
   if (variants.length === 0) return null;
@@ -85,4 +88,45 @@ export function useMenu() {
 export function findMenuItem(id: string): MenuItem | undefined {
   const item = getCatalogueState().items.find((candidate) => candidate.id === id);
   return item ? (toMenuItem(item) ?? undefined) : undefined;
+}
+
+export type ScanMatch =
+  | { kind: "found"; item: MenuItem; variant: MenuVariant }
+  | { kind: "off"; name: string }
+  | { kind: "not_found" };
+
+/** Scanners add spaces or control characters at the ends; codes match whatever their letter case. */
+export function cleanCode(code: string): string {
+  let out = "";
+  for (const char of code) {
+    const n = char.charCodeAt(0);
+    if (n >= 0x20 && n !== 0x7f) out += char;
+  }
+  return out.trim().toUpperCase();
+}
+
+/**
+ * The variant whose SKU is this barcode. Several variants may share one SKU by mistake: an enabled
+ * one wins. An item or variant switched off is reported, so the cashier knows why nothing was added.
+ */
+export function matchCode(code: string, items: CatalogueItem[]): ScanMatch {
+  const wanted = cleanCode(code);
+  if (wanted === "") return { kind: "not_found" };
+  let off: string | null = null;
+  for (const catalogueItem of items) {
+    if (!(catalogueItem.variants ?? []).some((v) => v.sku && cleanCode(v.sku) === wanted)) continue;
+    const item = toMenuItem(catalogueItem);
+    if (!item) continue;
+    for (const variant of item.variants) {
+      if (!variant.sku || cleanCode(variant.sku) !== wanted) continue;
+      if (!item.disabled && !variant.disabled) return { kind: "found", item, variant };
+      off ??= item.variants.length > 1 ? `${item.name} (${variant.name})` : item.name;
+    }
+  }
+  return off ? { kind: "off", name: off } : { kind: "not_found" };
+}
+
+/** matchCode against the catalogue on this till. */
+export function findByCode(code: string): ScanMatch {
+  return matchCode(code, getCatalogueState().items);
 }

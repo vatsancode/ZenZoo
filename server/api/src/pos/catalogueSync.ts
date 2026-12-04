@@ -26,6 +26,7 @@ interface VariantRow {
   id: string;
   sellable_id: string;
   name: string;
+  sku: string | null;
   price_paise: bigint;
   status: string;
   cursor: string;
@@ -75,7 +76,7 @@ async function pullCatalogue(req: Request, res: Response): Promise<void> {
         replaySeconds,
       );
       const variants = await tx.$queryRawUnsafe<VariantRow[]>(
-        `SELECT id, sellable_id, name, (base_price * 100)::bigint AS price_paise, status, ${TS} AS cursor
+        `SELECT id, sellable_id, name, sku, (base_price * 100)::bigint AS price_paise, status, ${TS} AS cursor
            FROM variants
           WHERE tenant_id = $1::uuid AND store_id = $2::uuid
             AND (updated_at, id) > ($3::timestamptz - $5::int * interval '1 second', $4::uuid)
@@ -115,6 +116,8 @@ async function pullCatalogue(req: Request, res: Response): Promise<void> {
       id: row.id,
       itemId: row.sellable_id,
       name: row.name,
+      // What a barcode scan on the till matches (the product's barcode is kept as its SKU).
+      sku: row.sku?.trim() || null,
       pricePaise: Number(row.price_paise),
       enabled: row.status === "active",
       updatedAt: row.cursor,

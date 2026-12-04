@@ -13,15 +13,23 @@ import {
 } from "@expo-google-fonts/manrope";
 import { ThemeProvider } from "@zenzoo/ui-native";
 import { Stack, useRouter } from "expo-router";
+import { useKeepAwake } from "expo-keep-awake";
 import { useEffect } from "react";
 import { onPairingEnded } from "../services/api/client";
 import { startSalesUpload } from "../services/sync/salesUpload";
 import { prepareHistory } from "../services/local-db/salesHistory";
 import { refreshCatalogueState } from "../services/catalogue/catalogueRepo";
 import { PosToastProvider } from "../components/Toast";
+import { loadPrinterSettings } from "../features/printer/printerStore";
 
 export default function RootLayout() {
   const router = useRouter();
+  // A till's screen never goes dark while the app is open.
+  useKeepAwake();
+  // The printer chosen on this tablet, ready before the first sale.
+  useEffect(() => {
+    loadPrinterSettings();
+  }, []);
   // The catalogue saved on the tablet loads as soon as the app opens, so the menu is there even
   // with no connection. Signing in later brings it up to date from the server.
   useEffect(() => {

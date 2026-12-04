@@ -15,8 +15,8 @@ import { updatePrinterSettings, usePrinterSettings } from "../printer/printerSto
 const CONNECTIONS: Connection[] = ["wifi", "bluetooth", "usb"];
 
 const CONNECTION_HELP: Record<Connection, string> = {
-  wifi: "On the shop's Wi-Fi, or plugged into the router.",
-  bluetooth: "Pairs with this tablet, no cable. Pair it in the tablet's Bluetooth settings first.",
+  wifi: "On the shop's Wi-Fi, or plugged into the router. Tip: give the printer a fixed IP in the router.",
+  bluetooth: "No cable. Pair the printer in the tablet's Bluetooth settings first (PIN is often 0000 or 1234).",
   usb: "Plugged into this tablet with a cable.",
 };
 
@@ -36,6 +36,7 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
   const [devices, setDevices] = useState<PrinterDevice[] | null>(null);
   const [scanning, setScanning] = useState(false);
   const [searchCount, setSearchCount] = useState(0);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [picked, setPicked] = useState<PrinterDevice | null>(null);
   const [manual, setManual] = useState(false);
   const [host, setHost] = useState("");
@@ -58,6 +59,7 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
     let cancelled = false;
     setScanning(true);
     setDevices(null);
+    setScanError(null);
     printer
       .scan(connection)
       .then((found) => {
@@ -66,8 +68,9 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
         setScanning(false);
       })
       .catch((error) => {
-        console.error("[printer] search failed:", error);
+        console.warn("[printer] search failed:", error);
         if (cancelled) return;
+        setScanError(error instanceof Error ? error.message : "Couldn't look for printers.");
         setDevices([]);
         setScanning(false);
       });
@@ -188,7 +191,7 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
                 <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>
                   We couldn&apos;t find a printer
                 </Text>
-                {small("Check that the printer is switched on, has paper, and is close by.")}
+                {small(scanError ?? "Check that the printer is switched on, has paper, and is close by.")}
                 {isWifi ? small("It also needs to be on the same Wi-Fi as this tablet, not the guest Wi-Fi.") : null}
               </View>
             ) : (
