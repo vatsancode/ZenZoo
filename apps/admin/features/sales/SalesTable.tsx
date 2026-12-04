@@ -10,6 +10,7 @@ import {
   textStyle,
   type TableColumn,
 } from "@zenzoo/ui-web";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { accountLabel, paymentMethodLabel } from "../../lib/payment-options";
@@ -28,10 +29,11 @@ import { formatDate, formatPrice } from "../../lib/stock-display";
 import FilterPills, { type FilterGroup } from "../../components/FilterPills";
 import SalesFilterSheet, { NO_FILTERS, type SalesFilters } from "./SalesFilterSheet";
 import StatTile, { StatRow } from "../../components/StatTile";
+import { getAttentionCount } from "../../lib/saleAttention";
 
 /** Every sale that has been made: totals up top, then a searchable, filterable list. */
 export default function SalesTable() {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const router = useRouter();
   const [sales, setSales] = useState<Sale[] | null>(null);
   const [query, setQuery] = useState("");
@@ -40,6 +42,14 @@ export default function SalesTable() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Till sales flagged or held by the server, and stock still owed to them.
+  const [attention, setAttention] = useState(0);
+
+  useEffect(() => {
+    getAttentionCount()
+      .then((count) => setAttention(count.flagged + count.held + count.owed))
+      .catch(() => setAttention(0));
+  }, []);
 
   useEffect(() => {
     listSales({ includeVoided: true })
@@ -142,7 +152,32 @@ export default function SalesTable() {
   );
 
   const columns: TableColumn<Sale>[] = [
-    { key: "number", header: "Invoice", width: "11%", render: (sale) => muted(sale.number) },
+    {
+      key: "number",
+      header: "Invoice",
+      width: "13%",
+      render: (sale) => (
+        <div style={{ display: "flex", flexDirection: "column", gap: spacing[1] }}>
+          <span style={{ display: "flex", alignItems: "center", gap: spacing[2] }}>
+            {muted(sale.number)}
+            {sale.openFlags ? (
+              <span
+                title="Needs attention"
+                aria-label="Needs attention"
+                style={{ color: colors.warning, fontWeight: 700 }}
+              >
+                !
+              </span>
+            ) : null}
+          </span>
+          {sale.fromTill ? (
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+              Till{sale.tillName ? ` · ${sale.tillName}` : ""}
+            </span>
+          ) : null}
+        </div>
+      ),
+    },
     { key: "date", header: "Date", render: (sale) => formatDate(sale.date) },
     {
       key: "customer",
@@ -259,14 +294,32 @@ export default function SalesTable() {
               }}
             />
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setFiltersOpen(true)}
-            style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
-          >
-            Filters{activeCount > 0 ? ` · ${activeCount}` : ""}
-          </Button>
+          <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+            {attention > 0 ? (
+              <Link
+                href="/sales/attention"
+                style={{
+                  ...textStyle("callout"),
+                  fontWeight: 700,
+                  color: colors.warning,
+                  padding: `${spacing[2]}px ${spacing[3]}px`,
+                  border: `1px solid ${colors.border}`,
+                  borderRadius: radius.full,
+                  textDecoration: "none",
+                }}
+              >
+                Needs attention · {attention}
+              </Link>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setFiltersOpen(true)}
+              style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+            >
+              Filters{activeCount > 0 ? ` · ${activeCount}` : ""}
+            </Button>
+          </div>
         </div>
 
         <FilterPills

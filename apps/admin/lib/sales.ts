@@ -21,6 +21,10 @@ interface SaleDto {
   total: string;
   status: "draft" | "completed" | "voided";
   voidReason: string | null;
+  source?: "admin" | "pos";
+  tillName?: string | null;
+  printedNumber?: string | null;
+  openFlags?: { id: string; kind: string; details: unknown; createdAt: string }[];
   lines: {
     id: string;
     variantId: string;
@@ -200,6 +204,11 @@ export function toSale(dto: SaleDto): Sale {
     returns,
     voided: dto.status === "voided" ? true : undefined,
     voidReason: dto.voidReason ?? undefined,
+    fromTill: dto.source === "pos" ? true : undefined,
+    tillName: dto.tillName ?? undefined,
+    printedNumber:
+      dto.printedNumber && dto.printedNumber !== dto.number ? dto.printedNumber : undefined,
+    openFlags: dto.openFlags?.length ? dto.openFlags : undefined,
   };
 }
 

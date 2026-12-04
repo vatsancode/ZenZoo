@@ -7,7 +7,7 @@ import { lockCustomer } from "../customers/ledger";
 import type { SaleDto } from "./dto";
 import { friendlyDatabaseError, lockSale } from "./recordReturn";
 import { findSale } from "./recordSale";
-import { lockItems } from "./stock";
+import { closeSettledShortFlags, lockItems } from "./stock";
 
 export interface RecordVoidInput {
   storeId: string;
@@ -75,6 +75,7 @@ export async function recordVoid(
       },
       data: { closed_at: new Date(), closed_reason: "voided" },
     });
+    await closeSettledShortFlags(tx, actor.tenantId, [input.saleId]);
   }
 
   // Every unit back into the batch it came from.

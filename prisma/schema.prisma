@@ -1097,6 +1097,9 @@ model sale_flags {
   details     Json      @default("{}")
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   resolved_at DateTime? @db.Timestamptz(6)
+  /// Who marked it as checked; empty when it closed by itself (stock settled).
+  resolved_by     String? @db.Uuid
+  resolution_note String?
   sales       sales     @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_flags_sale_fk")
 
   @@unique([tenant_id, sale_id, kind], map: "sale_flags_sale_kind_unique")
@@ -1112,6 +1115,10 @@ model held_sales {
   payload       Json
   received_at   DateTime    @default(now()) @db.Timestamptz(6)
   resolved_at   DateTime?   @db.Timestamptz(6)
+  resolved_by     String?   @db.Uuid
+  /// "saved" (a retry made it a sale) or "settled" (dealt with by hand, with a note).
+  resolution      String?   @db.VarChar(10)
+  resolution_note String?
   stores        stores      @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_store_fk")
   pos_devices   pos_devices @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_device_fk")
 

@@ -5,6 +5,7 @@ import { Button, Notice, Tabs, textStyle } from "@zenzoo/ui-web";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useAccess } from "../../lib/access";
+import { getVariantOwed } from "../../lib/saleAttention";
 import {
   NEW_BATCH_ID,
   type Batch,
@@ -98,6 +99,8 @@ export default function CurrentStockView({
   // after Record Movement writes a real change, see handleRecord.
   const [localQuantity, setLocalQuantity] = useState<number | null>(null);
   const [localBatches, setLocalBatches] = useState<Batch[]>([]);
+  // Units sold on a till before they were recorded here.
+  const [owed, setOwed] = useState(0);
 
   useEffect(() => {
     listRealProducts().then(setProducts);
@@ -119,6 +122,9 @@ export default function CurrentStockView({
   useEffect(() => {
     if (!variant) return;
     setLocalQuantity(stockMap[variant.id] ?? 0);
+    getVariantOwed(variant.id)
+      .then(setOwed)
+      .catch(() => setOwed(0));
     listInventoryBatches(variant.id).then((batches) => {
       setLocalBatches(
         batches.map((batch) => ({
@@ -263,6 +269,12 @@ export default function CurrentStockView({
       ) : item ? (
         <>
           {notice ? <Notice style={{ marginBottom: spacing[4] }}>{notice}</Notice> : null}
+          {owed > 0 ? (
+            <Notice style={{ marginBottom: spacing[4] }}>
+              Owed to till sales: {owed} {item.unit}. These were sold on a till before the stock was
+              recorded. It settles by itself when stock is received, added or counted.
+            </Notice>
+          ) : null}
           <div style={{ marginTop: spacing[8] }}>
             <Tabs aria-label="Stock sections" tabs={TABS} value={tab} onChange={setTab} />
           </div>

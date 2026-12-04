@@ -130,6 +130,14 @@ import { voidSale } from "./capabilities/actions/voidSale";
 import { listSales } from "./capabilities/reads/listSales";
 import { getSale } from "./capabilities/reads/getSale";
 import {
+  checkSaleFlag,
+  countSaleAttention,
+  getVariantOwed,
+  listSaleAttention,
+  retryHeldSale,
+  settleHeldSale,
+} from "./capabilities/sales/attention";
+import {
   listCustomerPaymentOptions,
   listSaleRefundOptions,
   listTillPaymentOptions,
@@ -378,7 +386,9 @@ export function createApp(): Express {
   app.get("/stores", requireTenantUser, async (req, res) => {
     try {
       // The switcher and till see only stores that are on; Settings asks for all of them.
-      const stores = await listMyStores(getActor(req), { includeInactive: req.query.include === "all" });
+      const stores = await listMyStores(getActor(req), {
+        includeInactive: req.query.include === "all",
+      });
       res.json({ stores });
     } catch (error) {
       console.error("[stores] loading the shop list failed:", error);
@@ -746,6 +756,58 @@ export function createApp(): Express {
   app.post("/sales/:id/void", requireTenantUser, async (req, res) => {
     const saleId = req.params.id as string;
     const result = await voidSale.execute(getActor(req), { ...req.body, saleId });
+    sendCapabilityResult(res, result);
+  });
+
+  // Till sales that need attention (docs/pos-step-e-logic.md). Before "/sales/:id", or
+  // "attention" would be read as a sale id.
+  const storeOf = (req: Request, res: Response): string | null => {
+    const storeId = req.query.storeId as string | undefined;
+    if (!storeId) {
+      res.status(400).json({ error: "Choose a shop first." });
+      return null;
+    }
+    return storeId;
+  };
+  app.get("/sales/attention", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    sendCapabilityResult(res, await listSaleAttention.execute(getActor(req), { storeId }));
+  });
+  app.get("/sales/attention/count", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    sendCapabilityResult(res, await countSaleAttention.execute(getActor(req), { storeId }));
+  });
+  app.post("/sales/flags/:id/check", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    const body = (req.body ?? {}) as { note?: string };
+    const result = await checkSaleFlag.execute(getActor(req), {
+      storeId,
+      flagId: req.params.id as string,
+      note: body.note,
+    });
+    sendCapabilityResult(res, result);
+  });
+  app.post("/held-sales/:id/retry", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    const result = await retryHeldSale.execute(getActor(req), {
+      storeId,
+      id: req.params.id as string,
+    });
+    sendCapabilityResult(res, result);
+  });
+  app.post("/held-sales/:id/settle", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    const body = (req.body ?? {}) as { note?: string };
+    const result = await settleHeldSale.execute(getActor(req), {
+      storeId,
+      id: req.params.id as string,
+      note: body.note ?? "",
+    });
     sendCapabilityResult(res, result);
   });
 
@@ -1172,6 +1234,13 @@ export function createApp(): Express {
   app.get("/variants/:id/batches", requireTenantUser, async (req, res) => {
     const variantId = req.params.id as string;
     const result = await listInventoryBatches.execute(getActor(req), { variantId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/variants/:id/owed", requireTenantUser, async (req, res) => {
+    const result = await getVariantOwed.execute(getActor(req), {
+      variantId: req.params.id as string,
+    });
     sendCapabilityResult(res, result);
   });
 

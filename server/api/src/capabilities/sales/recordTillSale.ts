@@ -77,6 +77,7 @@ async function seenBefore(
   id: string,
   receiptNumber: unknown,
   total: unknown,
+  options: RecordOptions = {},
 ): Promise<TillSaleResult | null> {
   const sale = await tx.sales.findFirst({
     where: { id, tenant_id: till.tenantId },
@@ -101,6 +102,7 @@ async function seenBefore(
       flags: sale.sale_flags.map((flag) => flag.kind),
     };
   }
+  if (options.retryingHeld) return null;
   const held = await tx.held_sales.findFirst({
     where: { id, tenant_id: till.tenantId },
     select: { reason: true },
@@ -128,8 +130,11 @@ async function hold(
   sale: TillSale,
   reason: string,
 ): Promise<TillSaleResult> {
-  await tx.held_sales.create({
-    data: {
+  // Held again on a retry: the reason is brought up to date, the sale kept as the till sent it.
+  await tx.held_sales.upsert({
+    where: { tenant_id_id: { tenant_id: till.tenantId, id: sale.id } },
+    update: { reason },
+    create: {
       tenant_id: till.tenantId,
       id: sale.id,
       store_id: till.storeId,
@@ -441,7 +446,16 @@ async function save(
  * One sale from an upload, in its own transaction. Never throws: a problem we didn't expect comes
  * back as "retry", so it can't take the rest of the batch with it.
  */
-export async function recordTillSale(till: UploadingTill, raw: unknown): Promise<TillSaleResult> {
+export interface RecordOptions {
+  /** Admin's "Try again" on a held sale: the held copy is the one being retried, not an answer. */
+  retryingHeld?: boolean;
+}
+
+export async function recordTillSale(
+  till: UploadingTill,
+  raw: unknown,
+  options: RecordOptions = {},
+): Promise<TillSaleResult> {
   const fields = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const id = typeof fields.id === "string" && UUID.test(fields.id) ? fields.id.toLowerCase() : null;
   if (!id) return rejected(null, "This sale has no valid id.");
@@ -455,7 +469,7 @@ export async function recordTillSale(till: UploadingTill, raw: unknown): Promise
   const asTill = { tenantId: till.tenantId, userId: till.deviceId };
   const lookAgain = () =>
     runInTenantContext(asTill, (tx) =>
-      seenBefore(tx, till, id, fields.receiptNumber, fields.total),
+      seenBefore(tx, till, id, fields.receiptNumber, fields.total, options),
     );
 
   try {
@@ -476,7 +490,7 @@ export async function recordTillSale(till: UploadingTill, raw: unknown): Promise
       async (tx) => {
         // Two copies of the same sale arriving at once take turns: the second finds the first.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`till-sale:${id}`}, 0))`;
-        const meanwhile = await seenBefore(tx, till, id, sale.receiptNumber, sale.total);
+        const meanwhile = await seenBefore(tx, till, id, sale.receiptNumber, sale.total, options);
         return meanwhile ?? save(tx, till, sale, checked.cart, new Date());
       },
       { timeout: SAVE_TIMEOUT_MS, maxWait: SAVE_TIMEOUT_MS },

@@ -28,6 +28,7 @@ import {
 } from "../../lib/sales";
 import type { TillPaymentOptions } from "../../lib/till";
 import SaleReturnSheet from "./SaleReturnSheet";
+import FlagCard from "./FlagCard";
 import PageHeader from "../../components/PageHeader";
 import StatTile, { StatRow } from "../../components/StatTile";
 import { useSingleFlight } from "../../lib/useSingleFlight";
@@ -208,6 +209,37 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
       />
 
       {notice ? <Notice>{notice}</Notice> : null}
+      {sale.fromTill ? (
+        <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
+          Made on {sale.tillName ? `the till "${sale.tillName}"` : "a till"}
+          {sale.printedNumber
+            ? `. The customer's receipt says ${sale.printedNumber}; it was saved as ${sale.number} because another sale had that number.`
+            : "."}
+        </div>
+      ) : null}
+      {sale.openFlags ? (
+        <Card style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
+          <h2 style={{ ...textStyle("headline"), color: colors.ink, margin: 0 }}>
+            Needs attention
+          </h2>
+          <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+            The server noticed this when the till sent the sale. The sale itself is complete and
+            counted; checking a note doesn&apos;t change it.
+          </div>
+          {sale.openFlags.map((flag) => (
+            <FlagCard
+              key={flag.id}
+              flag={flag}
+              canCheck={can("sales", "edit")}
+              onChecked={(flagId) => {
+                const left = sale.openFlags?.filter((item) => item.id !== flagId) ?? [];
+                setSale({ ...sale, openFlags: left.length ? left : undefined });
+                setNotice("Marked as checked.");
+              }}
+            />
+          ))}
+        </Card>
+      ) : null}
       {sale.voided ? (
         <Notice>
           This sale was cancelled{sale.voidReason ? `: ${sale.voidReason}` : ""}. The items went

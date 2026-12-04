@@ -69,6 +69,12 @@ export interface SaleDto {
   /** When the sale happened. */
   soldAt: string;
   source: "admin" | "pos";
+  /** The till that made it, for a till sale. */
+  tillName: string | null;
+  /** What is on the customer's paper; differs from `number` only when two were printed alike. */
+  printedNumber: string | null;
+  /** What the server noticed about a till sale that nobody has checked yet. */
+  openFlags: { id: string; kind: string; details: unknown; createdAt: string }[];
   status: "draft" | "completed" | "voided";
   subtotal: string;
   /** Everything taken off - line discounts plus the bill discount. */
@@ -106,6 +112,9 @@ interface SaleRow {
   sale_number: string | null;
   sold_at: Date;
   source: string;
+  printed_receipt_number: string | null;
+  pos_devices: { name: string } | null;
+  sale_flags: { id: string; kind: string; details: unknown; created_at: Date }[];
   status: string;
   subtotal_amount: Money;
   discount_amount: Money;
@@ -180,6 +189,14 @@ export function toSaleDto(row: SaleRow): SaleDto {
     customerName: row.customers?.name ?? null,
     soldAt: row.sold_at.toISOString(),
     source: row.source === "pos" ? "pos" : "admin",
+    tillName: row.pos_devices?.name ?? null,
+    printedNumber: row.printed_receipt_number,
+    openFlags: row.sale_flags.map((flag) => ({
+      id: flag.id,
+      kind: flag.kind,
+      details: flag.details,
+      createdAt: flag.created_at.toISOString(),
+    })),
     status: row.status === "voided" ? "voided" : row.status === "draft" ? "draft" : "completed",
     subtotal: rupees(row.subtotal_amount),
     discount: rupees(row.discount_amount),
@@ -271,6 +288,13 @@ export const SALE_SELECT = {
   sale_number: true,
   sold_at: true,
   source: true,
+  printed_receipt_number: true,
+  pos_devices: { select: { name: true } },
+  sale_flags: {
+    where: { resolved_at: null },
+    orderBy: { kind: "asc" },
+    select: { id: true, kind: true, details: true, created_at: true },
+  },
   status: true,
   subtotal_amount: true,
   discount_amount: true,

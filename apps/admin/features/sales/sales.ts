@@ -144,6 +144,13 @@ export interface Sale {
   /** Cancelled: the sale stays on record (and keeps its number) but counts for nothing. */
   voided?: boolean;
   voidReason?: string;
+  /** Made on a till (the native POS) rather than in admin. */
+  fromTill?: boolean;
+  tillName?: string;
+  /** What is on the customer's paper, when it differs from `number`. */
+  printedNumber?: string;
+  /** What the server noticed about a till sale that nobody has checked yet. */
+  openFlags?: { id: string; kind: string; details: unknown; createdAt: string }[];
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;

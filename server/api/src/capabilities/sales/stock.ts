@@ -101,6 +101,31 @@ export async function takeStock(
   return { had, short: remaining };
 }
 
+/**
+ * A till sale's "short stock" flag closes by itself once nothing on the sale is owed any more (filled
+ * by new stock, closed by a count, or the sale cancelled). It is marked with no person.
+ */
+export async function closeSettledShortFlags(
+  tx: TenantTx,
+  tenantId: string,
+  saleIds: string[],
+): Promise<void> {
+  const ids = [...new Set(saleIds)];
+  if (ids.length === 0) return;
+  await tx.$executeRaw`
+    UPDATE sale_flags f
+       SET resolved_at = now(),
+           resolution_note = 'Closed by itself: the stock owed was settled.'
+     WHERE f.tenant_id = ${tenantId}::uuid
+       AND f.kind = 'stock_short'
+       AND f.resolved_at IS NULL
+       AND f.sale_id = ANY(${ids}::uuid[])
+       AND NOT EXISTS (
+           SELECT 1 FROM sale_item_shortfalls s
+             JOIN sale_items i ON i.tenant_id = s.tenant_id AND i.id = s.sale_item_id
+            WHERE i.sale_id = f.sale_id AND s.closed_at IS NULL)`;
+}
+
 /** Stock that wasn't in the system until now: a delivery, opening stock or units added by hand. */
 export interface NewStock {
   storeId: string;
@@ -121,6 +146,7 @@ export async function fillShortfalls(tx: TenantTx, actor: CapabilityActor, added
     tx,
     added.map((stock) => stock.variantId),
   );
+  const settled: string[] = [];
   for (const stock of added) {
     const owed = await tx.sale_item_shortfalls.findMany({
       where: {
@@ -130,7 +156,13 @@ export async function fillShortfalls(tx: TenantTx, actor: CapabilityActor, added
         closed_at: null,
       },
       orderBy: [{ sale_items: { sales: { sold_at: "asc" } } }, { id: "asc" }],
-      select: { id: true, sale_item_id: true, quantity: true, filled_quantity: true },
+      select: {
+        id: true,
+        sale_item_id: true,
+        quantity: true,
+        filled_quantity: true,
+        sale_items: { select: { sale_id: true } },
+      },
     });
 
     let left = stock.quantity;
@@ -160,8 +192,10 @@ export async function fillShortfalls(tx: TenantTx, actor: CapabilityActor, added
         },
       });
       left = subtractQuantity(left, take);
+      if (done) settled.push(shortfall.sale_items.sale_id);
     }
   }
+  await closeSettledShortFlags(tx, actor.tenantId, settled);
 }
 
 /**
@@ -176,6 +210,10 @@ export async function closeShortfallsByCount(
   variantId: string,
 ): Promise<number> {
   await lockItems(tx, [variantId]);
+  const open = await tx.sale_item_shortfalls.findMany({
+    where: { tenant_id: actor.tenantId, store_id: storeId, variant_id: variantId, closed_at: null },
+    select: { sale_items: { select: { sale_id: true } } },
+  });
   const closed = await tx.sale_item_shortfalls.updateMany({
     where: {
       tenant_id: actor.tenantId,
@@ -185,5 +223,10 @@ export async function closeShortfallsByCount(
     },
     data: { closed_at: new Date(), closed_reason: "counted" },
   });
+  await closeSettledShortFlags(
+    tx,
+    actor.tenantId,
+    open.map((row) => row.sale_items.sale_id),
+  );
   return closed.count;
 }
