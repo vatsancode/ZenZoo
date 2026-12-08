@@ -1,20 +1,19 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
+import {
+  GST_ADDRESS_MAX,
+  GST_NAME_MAX,
+  checkGst,
+  gstState,
+  type GstDetails,
+  type GstErrors,
+} from "@zenzoo/pricing";
 import { Button, Input, Sheet, Switch, Textarea, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type FormEvent } from "react";
 import FormField from "../../components/FormField";
-import { NAME_MAX } from "../../lib/text";
-import {
-  ADDRESS_MAX,
-  checkGst,
-  getGst,
-  gstState,
-  saveGst,
-  type GstDetails,
-  type GstErrors,
-} from "./gst";
-import type { ManagedStore } from "./stores";
+import { useSingleFlight } from "../../lib/useSingleFlight";
+import { StoreInputError, saveStoreGst, type ManagedStore } from "./stores";
 
 interface GstSheetProps {
   /** The store being edited; null while closed. */
@@ -30,17 +29,21 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
   const { colors, spacing } = useTheme();
   const [details, setDetails] = useState<GstDetails>(EMPTY);
   const [errors, setErrors] = useState<GstErrors>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const { busy, run } = useSingleFlight();
 
   // Each opening starts from what is saved, so a cancelled edit leaves nothing behind.
   useEffect(() => {
     if (!store) return;
-    setDetails(getGst(store.id) ?? { ...EMPTY, businessName: store.name });
+    setDetails({ ...store.gst, businessName: store.gst.businessName || store.name });
     setErrors({});
+    setFailure(null);
   }, [store]);
 
   function change(patch: Partial<GstDetails>) {
     setDetails((current) => ({ ...current, ...patch }));
     setErrors({});
+    setFailure(null);
   }
 
   function submit(event: FormEvent) {
@@ -51,14 +54,23 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
       setErrors(problems);
       return;
     }
-    saveGst(store.id, details);
-    onSaved(store, details.enabled);
-    onClose();
+    return run(async () => {
+      try {
+        await saveStoreGst(store, details);
+      } catch (error) {
+        setFailure(
+          error instanceof StoreInputError ? error.message : "Couldn't save. Please try again.",
+        );
+        return;
+      }
+      onSaved(store, details.enabled);
+      onClose();
+    });
   }
 
   // Shown while GST is on, and also while it is off if details were saved before, so they can
   // still be corrected.
-  const showFields = details.enabled || Boolean(store && getGst(store.id)?.gstin);
+  const showFields = details.enabled || Boolean(store?.gst.gstin);
 
   return (
     <Sheet
@@ -68,10 +80,22 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
       width={480}
       footer={
         <div style={{ display: "flex", gap: spacing[3] }}>
-          <Button type="button" variant="secondary" onClick={onClose} style={{ flex: 1 }}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={busy}
+            style={{ flex: 1 }}
+          >
             Cancel
           </Button>
-          <Button type="submit" form="gst-form" variant="primary" style={{ flex: 2 }}>
+          <Button
+            type="submit"
+            form="gst-form"
+            variant="primary"
+            loading={busy}
+            style={{ flex: 2 }}
+          >
             Save
           </Button>
         </div>
@@ -138,7 +162,7 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
               <Input
                 id="gst-business-name"
                 autoComplete="off"
-                maxLength={NAME_MAX}
+                maxLength={GST_NAME_MAX}
                 value={details.businessName}
                 aria-invalid={errors.businessName ? true : undefined}
                 onChange={(event) => change({ businessName: event.target.value })}
@@ -148,13 +172,19 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
             <FormField id="gst-address" label="ADDRESS" span={12} error={errors.address}>
               <Textarea
                 id="gst-address"
-                maxLength={ADDRESS_MAX}
+                maxLength={GST_ADDRESS_MAX}
                 value={details.address}
                 aria-invalid={errors.address ? true : undefined}
                 onChange={(event) => change({ address: event.target.value })}
               />
             </FormField>
           </>
+        ) : null}
+
+        {failure ? (
+          <div style={{ ...textStyle("callout"), color: colors.danger }} role="alert">
+            {failure}
+          </div>
         ) : null}
       </form>
     </Sheet>

@@ -20,7 +20,7 @@ import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import CreateStoreSheet from "./CreateStoreSheet";
 import GstSheet from "./GstSheet";
-import { SHOW_GST, getGst } from "./gst";
+import { SHOW_GST } from "./gst";
 import {
   StoreInputError,
   listStores,
@@ -126,7 +126,7 @@ export default function StoresSettings() {
           </span>
           {stores?.[0]?.id === store.id ? <Badge tone="success">Main</Badge> : null}
           {store.status === "disabled" ? <Badge>Disabled</Badge> : null}
-          {SHOW_GST && getGst(store.id)?.enabled ? <Badge>GST</Badge> : null}
+          {SHOW_GST && store.gst.enabled ? <Badge>GST</Badge> : null}
         </span>
       ),
     },
@@ -311,9 +311,10 @@ export default function StoresSettings() {
       <GstSheet
         store={gstStore}
         onClose={() => setGstStore(null)}
-        onSaved={(store, enabled) =>
-          setMessage(`GST ${enabled ? "on" : "off"} for ${store.name}.`)
-        }
+        onSaved={(store, enabled) => {
+          setMessage(`GST ${enabled ? "on" : "off"} for ${store.name}.`);
+          void reload();
+        }}
       />
 
       <CreateStoreSheet

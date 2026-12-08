@@ -82,6 +82,7 @@ import { createAccount } from "./capabilities/actions/createAccount";
 import { createStore } from "./capabilities/actions/createStore";
 import { renameStore } from "./capabilities/actions/renameStore";
 import { setStoreStatus } from "./capabilities/actions/setStoreStatus";
+import { setStoreGst } from "./capabilities/actions/setStoreGst";
 import { createPosDevice } from "./capabilities/actions/createPosDevice";
 import { revokePosDevice } from "./capabilities/actions/revokePosDevice";
 import { rePairPosDevice } from "./capabilities/actions/rePairPosDevice";
@@ -418,6 +419,12 @@ export function createApp(): Express {
   app.put("/stores/:id", requireTenantUser, async (req, res) => {
     const storeId = req.params.id as string;
     const result = await renameStore.execute(getActor(req), { ...req.body, storeId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/stores/:id/gst", requireTenantUser, async (req, res) => {
+    const storeId = req.params.id as string;
+    const result = await setStoreGst.execute(getActor(req), { ...req.body, storeId });
     sendCapabilityResult(res, result);
   });
 

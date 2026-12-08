@@ -1,3 +1,4 @@
+import type { GstDetails } from "@zenzoo/pricing";
 import { apiFetch } from "../../lib/apiFetch";
 import { redirectToSignInIfUnauthorized } from "../../lib/auth";
 import { clearStoresCache } from "../../lib/storeContext";
@@ -20,6 +21,7 @@ export interface ManagedStore {
   /** The store type as the person reads it. */
   typeName: string;
   status: "active" | "disabled";
+  gst: GstDetails;
 }
 
 export interface NewStore {
@@ -36,6 +38,8 @@ interface StoreResponse {
   typeName: string;
   /** "active", or "suspended" for a store that has been turned off. */
   status: string;
+  /** Missing from the reply to creating a store: a new one has no GST. */
+  gst?: GstDetails;
 }
 
 function toManaged(store: StoreResponse): ManagedStore {
@@ -46,6 +50,7 @@ function toManaged(store: StoreResponse): ManagedStore {
     type: store.type,
     typeName: store.typeName,
     status: store.status === "active" ? "active" : "disabled",
+    gst: store.gst ?? { enabled: false, gstin: "", businessName: "", address: "" },
   };
 }
 
@@ -141,4 +146,18 @@ export async function setStoreStatus(
     throw new StoreInputError(await parseError(response));
   }
   clearStoresCache();
+}
+
+/** Saves a store's GST details. Throws a StoreInputError with a plain sentence when it can't. */
+export async function saveStoreGst(store: ManagedStore, gst: GstDetails): Promise<void> {
+  const response = await apiFetch(`${API_URL}/stores/${store.id}/gst`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(gst),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new StoreInputError(await parseError(response));
+  }
 }
