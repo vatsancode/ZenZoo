@@ -19,6 +19,8 @@ import { useAccess } from "../../lib/access";
 import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import CreateStoreSheet from "./CreateStoreSheet";
+import GstSheet from "./GstSheet";
+import { SHOW_GST, getGst } from "./gst";
 import {
   StoreInputError,
   listStores,
@@ -35,6 +37,7 @@ export default function StoresSettings() {
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const [gstStore, setGstStore] = useState<ManagedStore | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // The popup that is open: renaming a store, or confirming it be turned off (or back on).
   const [dialog, setDialog] = useState<{ kind: "rename" | "status"; store: ManagedStore } | null>(
@@ -123,6 +126,7 @@ export default function StoresSettings() {
           </span>
           {stores?.[0]?.id === store.id ? <Badge tone="success">Main</Badge> : null}
           {store.status === "disabled" ? <Badge>Disabled</Badge> : null}
+          {SHOW_GST && getGst(store.id)?.enabled ? <Badge>GST</Badge> : null}
         </span>
       ),
     },
@@ -138,6 +142,7 @@ export default function StoresSettings() {
           label={`Actions for ${store.name}`}
           items={[
             { label: "Rename store", onSelect: () => openRename(store) },
+            ...(SHOW_GST ? [{ label: "GST details", onSelect: () => setGstStore(store) }] : []),
             store.status === "active"
               ? {
                   label: "Disable store",
@@ -302,6 +307,14 @@ export default function StoresSettings() {
           </div>
         </form>
       </Modal>
+
+      <GstSheet
+        store={gstStore}
+        onClose={() => setGstStore(null)}
+        onSaved={(store, enabled) =>
+          setMessage(`GST ${enabled ? "on" : "off"} for ${store.name}.`)
+        }
+      />
 
       <CreateStoreSheet
         open={creating}
