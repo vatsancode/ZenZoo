@@ -29,6 +29,8 @@ interface AddStockSheetProps {
   existingNames: string[];
   /** When set, the sheet edits this product instead of adding a new one. */
   product?: RealProduct | null;
+  /** Starting name and price for a new product, e.g. a held till sale's missing item. */
+  prefill?: { name: string; price: string } | null;
   /** The active units to choose from - fetched by the caller, live. */
   unitOptions: { value: string; label: string }[];
   /** This store's full category tree, flat - fetched by the caller, live. */
@@ -67,6 +69,7 @@ export default function AddStockSheet({
   open,
   existingNames,
   product = null,
+  prefill = null,
   unitOptions,
   categories,
   canCreateUnit = false,
@@ -142,6 +145,9 @@ export default function AddStockSheet({
         matchedCategory?.parentId === null ? matchedCategory.id : matchedCategory?.parentId;
       setCategoryId(topLevelId ?? "");
       setSubcategoryId(matchedCategory?.parentId !== null ? (matchedCategory?.id ?? "") : "");
+    } else if (prefill) {
+      setName(prefill.name);
+      setPrice(prefill.price);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product]);
@@ -196,13 +202,21 @@ export default function AddStockSheet({
   const priceError = editingVariants ? null : priceProblem(price);
   // Purchase price only matters once a quantity is actually given.
   const purchasePriceError =
-    isEditing || quantity.trim() === "" || Number(quantity) === 0 ? null : priceProblem(purchasePrice);
+    isEditing || quantity.trim() === "" || Number(quantity) === 0
+      ? null
+      : priceProblem(purchasePrice);
   const categoryError = categoryId === "" ? "Choose a category." : null;
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
 
   const valid =
-    !nameError && !variantNameError && !quantityError && !priceError && !purchasePriceError && !categoryError && !newUnitError;
+    !nameError &&
+    !variantNameError &&
+    !quantityError &&
+    !priceError &&
+    !purchasePriceError &&
+    !categoryError &&
+    !newUnitError;
 
   function submit() {
     return runSave(async () => {
@@ -278,10 +292,22 @@ export default function AddStockSheet({
       width={560}
       footer={
         <div style={{ display: "flex", gap: spacing[3] }}>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={submitting} style={{ flex: 1 }}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={submitting}
+            style={{ flex: 1 }}
+          >
             Cancel
           </Button>
-          <Button type="submit" form="add-stock-form" variant="primary" disabled={submitting} style={{ flex: 2 }}>
+          <Button
+            type="submit"
+            form="add-stock-form"
+            variant="primary"
+            disabled={submitting}
+            style={{ flex: 2 }}
+          >
             {submitting ? "Saving..." : isEditing ? "Save changes" : "Add product"}
           </Button>
         </div>
@@ -476,11 +502,7 @@ export default function AddStockSheet({
             </>
           )}
 
-          <FormField
-            id="add-stock-unit"
-            label="UNIT"
-            span={editingVariants ? 12 : 6}
-          >
+          <FormField id="add-stock-unit" label="UNIT" span={editingVariants ? 12 : 6}>
             <Select
               id="add-stock-unit"
               options={unitOptions}
@@ -524,7 +546,10 @@ export default function AddStockSheet({
                   gap: spacing[3],
                 }}
               >
-                <label htmlFor="add-stock-new-unit-decimals" style={{ ...textStyle("body"), color: colors.ink }}>
+                <label
+                  htmlFor="add-stock-new-unit-decimals"
+                  style={{ ...textStyle("body"), color: colors.ink }}
+                >
                   Allows decimals
                 </label>
                 <Switch

@@ -1,37 +1,65 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, Input, LoadError, Modal, Notice, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Card,
+  Chips,
+  LoadError,
+  Notice,
+  Skeleton,
+  Table,
+  Tabs,
+  textStyle,
+} from "@zenzoo/ui-web";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import PageHeader from "../../components/PageHeader";
 import { useAccess } from "../../lib/access";
 import {
+  getHeldSaleChoices,
   getSaleAttention,
-  retryHeldSale,
-  settleHeldSale,
-  type HeldSale,
+  type FlaggedSale,
+  type HeldSaleChoices,
+  type OwedStock,
   type SaleAttention as Attention,
 } from "../../lib/saleAttention";
 import { formatPrice } from "../../lib/stock-display";
 import FlagCard from "./FlagCard";
+import { FLAG_TITLE } from "./flagWords";
+import HeldCard from "./HeldCard";
+
+type Section = "held" | "flagged" | "owed";
 
 const when = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
     : "Unknown time";
 
+/** What each tab holds and what the person is expected to do there. */
+const SECTION_HELP: Record<Section, string> = {
+  held: "The till made these sales, but the server couldn't save them, so no stock or money has moved yet. Each one needs someone to fix it.",
+  flagged:
+    "Saved and counted as usual. The server noticed something odd when the till sent them. Have a look and mark each one as checked.",
+  owed: "Sold on a till before the stock was recorded. Each line closes by itself when the stock is received, added or counted.",
+};
+
 /**
- * Till sales that need someone to look: sales the server flagged, sales it held because they
- * couldn't be saved, and stock still owed to till sales (docs/pos-step-e-logic.md).
+ * Till sales that need someone to look: sales the server couldn't save (held), sales it saved but
+ * noticed something about (flagged), and stock still owed to till sales (docs/pos-step-e-logic.md,
+ * docs/needs-attention-actions.md).
  */
 export default function SaleAttention() {
   const { colors, spacing } = useTheme();
   const { can } = useAccess();
   const canAct = can("sales", "edit");
+  const canCreateItem = can("stocks", "edit");
+  const canCreateLookups = can("settings", "edit");
   const [data, setData] = useState<Attention | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [section, setSection] = useState<Section | null>(null);
+  const [kind, setKind] = useState("all");
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -43,274 +71,301 @@ export default function SaleAttention() {
   }, []);
   useEffect(load, [load]);
 
-  const heading = (text: string, count: number) => (
-    <h2 style={{ ...textStyle("title3"), color: colors.ink, margin: 0 }}>
-      {text} <span style={{ color: colors.inkMuted }}>· {count}</span>
-    </h2>
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // The store's items and methods, fetched only when a held sale has something missing.
+  const [choices, setChoices] = useState<HeldSaleChoices | null>(null);
+  const needsChoices =
+    canAct &&
+    (data?.held ?? []).some(
+      (h) => h.lines.some((l) => l.missing) || h.payments.some((p) => p.missing),
+    );
+  const loadChoices = useCallback(
+    () =>
+      getHeldSaleChoices()
+        .then(setChoices)
+        .catch((reason: unknown) =>
+          setNotice(
+            reason instanceof Error ? reason.message : "Couldn't load the items to choose from.",
+          ),
+        ),
+    [],
   );
-  const empty = (text: string) => (
-    <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>{text}</div>
-  );
+  useEffect(() => {
+    if (needsChoices && !choices) void loadChoices();
+  }, [needsChoices, choices, loadChoices]);
+
+  const counts: Record<Section, number> = {
+    held: data?.held.length ?? 0,
+    flagged: data?.flagged.length ?? 0,
+    owed: data?.owed.length ?? 0,
+  };
+  // Opens on the most urgent list that has something in it.
+  const shown: Section =
+    section ??
+    (counts.held > 0 ? "held" : counts.flagged > 0 ? "flagged" : counts.owed > 0 ? "owed" : "held");
+
+  const done = (message: string) => {
+    setNotice(message);
+    load();
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: spacing[8] }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
       <PageHeader
         title="Needs attention"
-        subtitle="Till sales the server noted, held or is still owed stock for."
+        subtitle="Till sales the server couldn't save, noticed something about, or still owes stock for."
         backHref="/sales"
         backLabel="Back to sales"
       />
       {notice ? <Notice>{notice}</Notice> : null}
       {loadError ? <LoadError message={loadError} onRetry={load} /> : null}
+
       {!data && !loadError ? (
-        <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>Loading...</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
+          <Skeleton text="title3" width="40%" />
+          <Skeleton variant="block" />
+          <Skeleton variant="block" />
+        </div>
       ) : null}
 
       {data ? (
-        <>
-          <section style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
-            {heading("Flagged sales", data.flagged.length)}
-            {data.flagged.length === 0
-              ? empty("Nothing flagged. Till sales the server noticed something about appear here.")
-              : data.flagged.map((sale) => (
-                  <Card
-                    key={sale.saleId}
-                    style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: spacing[3],
-                      }}
-                    >
-                      <div>
-                        <Link
-                          href={`/sales/${encodeURIComponent(sale.saleId)}`}
-                          style={{ ...textStyle("headline"), color: colors.accent }}
-                        >
-                          Sale {sale.number ?? sale.printedNumber ?? ""}
-                        </Link>
-                        <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-                          {when(sale.soldAt)}
-                          {sale.tillName ? ` · ${sale.tillName}` : ""} ·{" "}
-                          {formatPrice(Number(sale.total))}
-                        </div>
-                      </div>
-                      {sale.status === "voided" ? <Badge tone="danger">Cancelled</Badge> : null}
-                    </div>
-                    {sale.flags.map((flag) => (
-                      <FlagCard
-                        key={flag.id}
-                        flag={flag}
-                        canCheck={canAct}
-                        onChecked={() => {
-                          setNotice("Marked as checked.");
-                          load();
-                        }}
-                      />
-                    ))}
-                  </Card>
-                ))}
-          </section>
+        <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
+          <Tabs
+            aria-label="What needs attention"
+            value={shown}
+            onChange={(id) => setSection(id as Section)}
+            tabs={[
+              { id: "held", label: `Held · ${counts.held}` },
+              { id: "flagged", label: `Flagged · ${counts.flagged}` },
+              { id: "owed", label: `Stock owed · ${counts.owed}` },
+            ]}
+          />
+          <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
+            {SECTION_HELP[shown]}
+          </div>
 
-          <section style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
-            {heading("Held sales", data.held.length)}
-            {data.held.length === 0
-              ? empty("No held sales. A till sale the server couldn't save appears here.")
-              : data.held.map((held) => (
+          {shown === "held" ? (
+            data.held.length === 0 ? (
+              <AllClear
+                title="No held sales"
+                text="When a till sale can't be saved, for example because an item was deleted, it shows up here."
+              />
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
+                {data.held.map((held) => (
                   <HeldCard
                     key={held.id}
                     held={held}
                     canAct={canAct}
-                    onDone={(message) => {
-                      setNotice(message);
-                      load();
-                    }}
+                    canCreateItem={canCreateItem}
+                    canCreateLookups={canCreateLookups}
+                    choices={choices}
+                    reloadChoices={loadChoices}
+                    onDone={done}
                   />
                 ))}
-          </section>
+              </div>
+            )
+          ) : null}
 
-          <section style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
-            {heading("Stock still owed", data.owed.length)}
-            {data.owed.length === 0 ? (
-              empty("No stock is owed to till sales.")
-            ) : (
-              <Card style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
-                <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-                  Sold on a till before the stock was recorded. Each closes by itself when the stock
-                  is received, added or counted.
-                </div>
-                {data.owed.map((row) => (
-                  <div
-                    key={row.shortfallId}
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      gap: spacing[3],
-                      ...textStyle("body"),
-                      color: colors.ink,
-                    }}
-                  >
-                    <span>
-                      {row.itemName} ·{" "}
-                      <Link
-                        href={`/sales/${encodeURIComponent(row.saleId)}`}
-                        style={{ color: colors.accent }}
-                      >
-                        Sale {row.saleNumber ?? ""}
-                      </Link>
-                    </span>
-                    <span>
-                      {row.owed} {row.unit} owed since {when(row.since)}
-                    </span>
-                  </div>
-                ))}
-              </Card>
-            )}
-          </section>
-        </>
+          {shown === "flagged" ? (
+            <FlaggedList
+              sales={data.flagged}
+              kind={kind}
+              onKind={setKind}
+              canAct={canAct}
+              onChecked={() => done("Marked as checked.")}
+            />
+          ) : null}
+
+          {shown === "owed" ? <OwedList rows={data.owed} /> : null}
+        </div>
       ) : null}
     </div>
   );
 }
 
-function HeldCard({
-  held,
+function AllClear({ title, text }: { title: string; text: string }) {
+  const { colors, spacing } = useTheme();
+  return (
+    <Card
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: spacing[2],
+        paddingBlock: spacing[12],
+        textAlign: "center",
+      }}
+    >
+      <Badge tone="success">All clear</Badge>
+      <div style={{ ...textStyle("headline"), color: colors.ink }}>{title}</div>
+      <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>{text}</div>
+    </Card>
+  );
+}
+
+function SaleLink({ id, children }: { id: string; children: ReactNode }) {
+  const { colors } = useTheme();
+  return (
+    <Link
+      href={`/sales/${encodeURIComponent(id)}`}
+      style={{ color: colors.accent, textDecoration: "none" }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function FlaggedList({
+  sales,
+  kind,
+  onKind,
   canAct,
-  onDone,
+  onChecked,
 }: {
-  held: HeldSale;
+  sales: FlaggedSale[];
+  kind: string;
+  onKind: (kind: string) => void;
   canAct: boolean;
-  onDone: (message: string) => void;
+  onChecked: () => void;
 }) {
   const { colors, spacing } = useTheme();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [settling, setSettling] = useState(false);
-  const [note, setNote] = useState("");
-  const [settleError, setSettleError] = useState<string | null>(null);
 
-  async function retry() {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    const result = await retryHeldSale(held.id);
-    setBusy(false);
-    if (!result.ok) {
-      setMessage(result.error);
-      return;
-    }
-    const { outcome, saleNumber, reason } = result.data;
-    if (outcome === "saved") onDone(`Saved as sale ${saleNumber ?? ""}.`);
-    else if (outcome === "already_resolved") onDone("Someone has already dealt with this sale.");
-    else if (outcome === "retry") setMessage(reason ?? "The server is busy. Try again shortly.");
-    else setMessage(`Still can't be saved: ${reason ?? "no reason given"}`);
+  if (sales.length === 0) {
+    return (
+      <AllClear
+        title="Nothing flagged"
+        text="When the server notices something odd about a till sale, such as a changed price, it shows up here."
+      />
+    );
   }
 
-  async function settle() {
-    if (busy) return;
-    setBusy(true);
-    setSettleError(null);
-    const result = await settleHeldSale(held.id, note);
-    setBusy(false);
-    if (!result.ok) {
-      setSettleError(result.error);
-      return;
-    }
-    setSettling(false);
-    onDone("Marked as settled.");
+  // One chip per kind of flag present, with how many sales have it.
+  const perKind = new Map<string, number>();
+  for (const sale of sales) {
+    for (const flag of sale.flags) perKind.set(flag.kind, (perKind.get(flag.kind) ?? 0) + 1);
   }
+  const active = kind === "all" || perKind.has(kind) ? kind : "all";
+  const visible =
+    active === "all" ? sales : sales.filter((sale) => sale.flags.some((f) => f.kind === active));
 
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
-      <div>
-        <div style={{ ...textStyle("headline"), color: colors.ink }}>
-          Receipt {held.receiptNumber ?? "unknown"}
-          {held.total ? ` · ${formatPrice(Number(held.total))}` : ""}
-        </div>
-        <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-          Sold {when(held.soldAt)} on {held.tillName} · held {when(held.receivedAt)}
-        </div>
-      </div>
-      <div style={{ ...textStyle("callout"), color: colors.warning }}>{held.reason}</div>
-      <div style={{ ...textStyle("callout"), color: colors.ink }}>
-        {held.lines.map((line, index) => (
-          <div key={index}>
-            {line.quantity} × {line.name} at {formatPrice(Number(line.unitPrice))}
-          </div>
-        ))}
-        <div style={{ color: colors.inkMuted }}>
-          Paid by{" "}
-          {held.payments.length
-            ? held.payments.map((p) => `${p.name} ${formatPrice(Number(p.amount))}`).join(" + ")
-            : "nothing"}
-        </div>
-      </div>
-      <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-        No stock or money has moved for this sale.
-      </div>
-      {message ? (
-        <div style={{ ...textStyle("callout"), color: colors.danger }}>{message}</div>
-      ) : null}
-      {canAct ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: spacing[3] }}>
-          <Button type="button" variant="primary" disabled={busy} onClick={() => void retry()}>
-            {busy ? "Working..." : "Try again"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              setNote("");
-              setSettleError(null);
-              setSettling(true);
-            }}
-            style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
-          >
-            Mark as settled
-          </Button>
-        </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
+      {perKind.size > 1 ? (
+        <Chips
+          aria-label="Show flags of one kind"
+          value={active}
+          onChange={onKind}
+          options={[
+            { value: "all", label: `All · ${sales.length}` },
+            ...[...perKind.entries()].map(([value, count]) => ({
+              value,
+              label: `${FLAG_TITLE[value] ?? "Other"} · ${count}`,
+            })),
+          ]}
+        />
       ) : null}
 
-      <Modal open={settling} onClose={() => setSettling(false)}>
-        <div style={{ display: "flex", flexDirection: "column", gap: spacing[4], minWidth: 320 }}>
-          <h3 style={{ ...textStyle("title3"), color: colors.ink, margin: 0 }}>
-            Mark receipt {held.receiptNumber ?? ""} as settled?
-          </h3>
-          <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-            Use this when the sale was dealt with another way, for example entered by hand. No stock
-            or money moves.
-          </div>
-          <Input
-            aria-label="How it was dealt with"
-            placeholder="How it was dealt with"
-            maxLength={500}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-          {settleError ? (
-            <div style={{ ...textStyle("footnote"), color: colors.danger }}>{settleError}</div>
-          ) : null}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: spacing[3] }}>
-            <Button type="button" variant="secondary" onClick={() => setSettling(false)}>
-              Keep it
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              disabled={busy || note.trim() === ""}
-              onClick={() => void settle()}
+      {visible.map((sale) => {
+        const flags = active === "all" ? sale.flags : sale.flags.filter((f) => f.kind === active);
+        return (
+          <Card
+            key={sale.saleId}
+            style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                justifyContent: "space-between",
+                gap: spacing[3],
+              }}
             >
-              Mark as settled
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    </Card>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "baseline",
+                  gap: spacing[3],
+                }}
+              >
+                <span style={{ ...textStyle("headline") }}>
+                  <SaleLink id={sale.saleId}>
+                    Sale {sale.number ?? sale.printedNumber ?? ""}
+                  </SaleLink>
+                </span>
+                <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                  {when(sale.soldAt)}
+                  {sale.tillName ? ` · ${sale.tillName}` : ""}
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+                {sale.status === "voided" ? <Badge tone="danger">Cancelled</Badge> : null}
+                <span style={{ ...textStyle("data"), color: colors.ink }}>
+                  {formatPrice(Number(sale.total))}
+                </span>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: spacing[2] }}>
+              {flags.map((flag) => (
+                <FlagCard key={flag.id} flag={flag} canCheck={canAct} onChecked={onChecked} />
+              ))}
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function OwedList({ rows }: { rows: OwedStock[] }) {
+  const { colors } = useTheme();
+  if (rows.length === 0) {
+    return (
+      <AllClear
+        title="No stock owed"
+        text="When a till sells more than the recorded stock, the difference is listed here until it's received or counted."
+      />
+    );
+  }
+  return (
+    <Table
+      rows={rows}
+      getRowKey={(row) => row.shortfallId}
+      columns={[
+        { key: "item", header: "Item", render: (row) => row.itemName },
+        {
+          key: "sale",
+          header: "Sale",
+          render: (row) => <SaleLink id={row.saleId}>{row.saleNumber ?? "Sale"}</SaleLink>,
+        },
+        {
+          key: "owed",
+          header: "Owed",
+          align: "right",
+          render: (row) => (
+            <span style={{ ...textStyle("data") }}>
+              {row.owed} {row.unit}
+            </span>
+          ),
+        },
+        {
+          key: "since",
+          header: "Since",
+          render: (row) => (
+            <span style={{ ...textStyle("callout"), color: colors.inkMuted }}>
+              {when(row.since)}
+            </span>
+          ),
+        },
+      ]}
+    />
   );
 }

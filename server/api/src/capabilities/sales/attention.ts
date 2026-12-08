@@ -3,9 +3,11 @@ import { z } from "zod";
 import { UserFacingError } from "../../shared/errors";
 import { toQuantity } from "../../shared/quantity";
 import { assertStoreAccess } from "../../shared/storeAccess";
-import { runInTenantContext } from "../../shared/tenantContext";
+import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { defineCapability, NotFoundError } from "../capability";
+import { applySwaps, type HeldSwaps } from "./heldSwaps";
 import { recordTillSale } from "./recordTillSale";
+import { paymentOptionsInTx } from "../reads/listTillPaymentOptions";
 
 /**
  * Till sales that need someone to look (docs/pos-step-e-logic.md): sales the server flagged, sales
@@ -43,8 +45,16 @@ export interface HeldSaleDto {
   total: string | null;
   reason: string;
   receivedAt: string;
-  lines: { name: string; quantity: number; unitPrice: string }[];
-  payments: { name: string; amount: string }[];
+  /** missing: the store has no such item, so one must be chosen (or created) to stand in. */
+  lines: {
+    variantId: string;
+    name: string;
+    quantity: number;
+    unitPrice: string;
+    missing: boolean;
+  }[];
+  /** missing: not a method of this store, or it has no account the store can use. */
+  payments: { methodId: string; name: string; amount: string; missing: boolean }[];
 }
 
 export interface OwedStockDto {
@@ -72,6 +82,8 @@ export interface AttentionCountDto {
 }
 
 const storeInput = z.object({ storeId: z.string() });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: string) => UUID.test(value);
 const paise = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? toRupees(value).toFixed(2) : null;
 const text = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
@@ -91,11 +103,13 @@ function readHeld(payload: unknown) {
     soldAt: text(sale.soldAt) || null,
     total: paise(sale.total),
     lines: list(sale.lines).map((line) => ({
+      variantId: text(line.variantId),
       name: text(line.name, "Item"),
       quantity: typeof line.quantity === "number" ? line.quantity : 0,
       unitPrice: paise(line.unitPrice) ?? "0.00",
     })),
     payments: list(sale.payments).map((payment) => ({
+      methodId: text(payment.methodId),
       name: text(payment.name, "Payment"),
       amount: paise(payment.amount) ?? "0.00",
     })),
@@ -167,6 +181,39 @@ export const listSaleAttention = defineCapability<{ storeId: string }, SaleAtten
         },
       });
 
+      // Which of the held sales' items and methods this store doesn't have: those need a stand-in.
+      const heldCopies = held.map((row) => readHeld(row.payload));
+      const variantIds = [...new Set(heldCopies.flatMap((c) => c.lines.map((l) => l.variantId)))];
+      const methodIds = [...new Set(heldCopies.flatMap((c) => c.payments.map((p) => p.methodId)))];
+      const knownVariants = new Set(
+        (
+          await tx.variants.findMany({
+            where: { ...where, id: { in: variantIds.filter(isUuid) } },
+            select: { id: true },
+          })
+        ).map((variant) => variant.id),
+      );
+      const usable = (row: { scope: string; store_id: string | null }) =>
+        row.scope === "global" || row.store_id === input.storeId;
+      const knownMethods = new Set(
+        (
+          await tx.payment_methods.findMany({
+            where: { tenant_id: actor.tenantId, id: { in: methodIds.filter(isUuid) } },
+            select: {
+              id: true,
+              scope: true,
+              store_id: true,
+              payment_accounts: { select: { scope: true, store_id: true } },
+            },
+          })
+        )
+          .filter(
+            (method) =>
+              usable(method) && method.payment_accounts && usable(method.payment_accounts),
+          )
+          .map((method) => method.id),
+      );
+
       return {
         flagged: sales.map((sale) => ({
           saleId: sale.id,
@@ -184,13 +231,24 @@ export const listSaleAttention = defineCapability<{ storeId: string }, SaleAtten
             createdAt: flag.created_at.toISOString(),
           })),
         })),
-        held: held.map((row) => ({
-          id: row.id,
-          tillName: row.pos_devices.name,
-          reason: row.reason,
-          receivedAt: row.received_at.toISOString(),
-          ...readHeld(row.payload),
-        })),
+        held: held.map((row, index) => {
+          const copy = heldCopies[index]!;
+          return {
+            id: row.id,
+            tillName: row.pos_devices.name,
+            reason: row.reason,
+            receivedAt: row.received_at.toISOString(),
+            ...copy,
+            lines: copy.lines.map((line) => ({
+              ...line,
+              missing: !knownVariants.has(line.variantId),
+            })),
+            payments: copy.payments.map((payment) => ({
+              ...payment,
+              missing: !knownMethods.has(payment.methodId),
+            })),
+          };
+        }),
         owed: owed.map((row) => {
           const variant = row.sale_items.variants;
           const product = variant.sellables.name;
@@ -290,31 +348,143 @@ async function findHeld(actor: { tenantId: string; userId: string }, storeId: st
   return held;
 }
 
-export const retryHeldSale = defineCapability<{ storeId: string; id: string }, RetryHeldResult>({
+const swapList = z
+  .array(z.object({ from: z.string().max(100), to: z.string().regex(UUID) }))
+  .max(200)
+  .optional();
+const swapsInput = z.object({ items: swapList, methods: swapList });
+
+export const retryHeldSale = defineCapability<
+  { storeId: string; id: string } & HeldSwaps,
+  RetryHeldResult
+>({
   name: "retryHeldSale",
   kind: "action",
   requiredPermission: "sales:edit",
   async handler(actor, input) {
     await assertStoreAccess(actor, input.storeId, { allowInactive: true });
+    const parsedSwaps = swapsInput.safeParse({ items: input.items, methods: input.methods });
+    if (!parsedSwaps.success) throw new UserFacingError("Those choices aren't valid.");
+    const swaps = parsedSwaps.data;
     const held = await findHeld(actor, input.storeId, input.id);
     if (held.resolved_at) return { outcome: "already_resolved" };
+
+    // Any stand-ins chosen go into the copy that is tried; the held copy stays as the till sent it.
+    const swapped = applySwaps(held.payload, swaps);
+    if ("problem" in swapped) throw new UserFacingError(swapped.problem);
 
     // The same checks as an upload from the till that made it.
     const result = await recordTillSale(
       { deviceId: held.pos_device_id, tenantId: actor.tenantId, storeId: input.storeId },
-      held.payload,
+      swapped.payload,
       { retryingHeld: true },
     );
 
     if ("reason" in result) return { outcome: result.result, reason: result.reason };
 
-    await runInTenantContext(actor, (tx) =>
-      tx.held_sales.updateMany({
+    await runInTenantContext(actor, async (tx) => {
+      const details = await swapDetails(tx, actor.tenantId, held.payload, swaps);
+      await tx.held_sales.updateMany({
         where: { id: input.id, tenant_id: actor.tenantId, resolved_at: null },
-        data: { resolved_at: new Date(), resolved_by: actor.userId, resolution: "saved" },
-      }),
-    );
+        data: {
+          resolved_at: new Date(),
+          resolved_by: actor.userId,
+          resolution: "saved",
+          resolution_details: details ?? undefined,
+        },
+      });
+    });
     return { outcome: "saved", saleNumber: result.saleNumber, flags: result.flags };
+  },
+});
+
+/** What was swapped for what, by name, kept on the held sale once it is saved; null for none. */
+async function swapDetails(tx: TenantTx, tenantId: string, payload: unknown, swaps: HeldSwaps) {
+  const items = swaps.items ?? [];
+  const methods = swaps.methods ?? [];
+  if (items.length === 0 && methods.length === 0) return null;
+  const copy = readHeld(payload);
+  const [variants, methodRows] = await Promise.all([
+    tx.variants.findMany({
+      where: { tenant_id: tenantId, id: { in: items.map((swap) => swap.to) } },
+      select: { id: true, name: true, sellables: { select: { name: true } } },
+    }),
+    tx.payment_methods.findMany({
+      where: { tenant_id: tenantId, id: { in: methods.map((swap) => swap.to) } },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const itemName = (id: string) => {
+    const variant = variants.find((row) => row.id === id);
+    if (!variant) return "?";
+    return variant.name === variant.sellables.name
+      ? variant.name
+      : `${variant.sellables.name} - ${variant.name}`;
+  };
+  return {
+    items: items.map((swap) => ({
+      from: { id: swap.from, name: copy.lines.find((l) => l.variantId === swap.from)?.name ?? "?" },
+      to: { id: swap.to, name: itemName(swap.to) },
+    })),
+    methods: methods.map((swap) => ({
+      from: {
+        id: swap.from,
+        name: copy.payments.find((p) => p.methodId === swap.from)?.name ?? "?",
+      },
+      to: { id: swap.to, name: methodRows.find((row) => row.id === swap.to)?.name ?? "?" },
+    })),
+  };
+}
+
+export interface HeldSaleChoicesDto {
+  /** The store's active items, one row per active variant, to stand in for a missing one. */
+  items: { variantId: string; name: string; price: string; unit: string }[];
+  /** The store's active payment methods, each with the account its money lands in. */
+  methods: { id: string; name: string; accountName: string | null }[];
+}
+
+/** What a held sale's missing item or payment method can be swapped for. */
+export const listHeldSaleChoices = defineCapability<{ storeId: string }, HeldSaleChoicesDto>({
+  name: "listHeldSaleChoices",
+  kind: "read",
+  input: storeInput,
+  requiredPermission: "sales:edit",
+  async handler(actor, input) {
+    await assertStoreAccess(actor, input.storeId, { allowInactive: true });
+    return runInTenantContext(actor, async (tx) => {
+      const sellables = await tx.sellables.findMany({
+        where: { tenant_id: actor.tenantId, store_id: input.storeId, status: "active" },
+        orderBy: { name: "asc" },
+        select: {
+          name: true,
+          variants: {
+            where: { status: "active" },
+            orderBy: { created_at: "asc" },
+            select: { id: true, name: true, base_price: true, units: { select: { code: true } } },
+          },
+        },
+      });
+      const options = await paymentOptionsInTx(tx, actor, input.storeId);
+      const accountName = new Map(options.accounts.map((account) => [account.id, account.name]));
+      return {
+        items: sellables.flatMap((sellable) =>
+          sellable.variants.map((variant) => ({
+            variantId: variant.id,
+            name:
+              sellable.variants.length > 1 ? `${sellable.name} - ${variant.name}` : sellable.name,
+            price: variant.base_price.toFixed(2),
+            unit: variant.units.code,
+          })),
+        ),
+        methods: options.methods
+          .filter((method) => method.accountId && accountName.has(method.accountId))
+          .map((method) => ({
+            id: method.id,
+            name: method.name,
+            accountName: accountName.get(method.accountId!) ?? null,
+          })),
+      };
+    });
   },
 });
 

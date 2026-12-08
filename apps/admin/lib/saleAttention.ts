@@ -33,8 +33,28 @@ export interface HeldSale {
   total: string | null;
   reason: string;
   receivedAt: string;
-  lines: { name: string; quantity: number; unitPrice: string }[];
-  payments: { name: string; amount: string }[];
+  /** missing: the store has no such item; one must be chosen or created to stand in. */
+  lines: {
+    variantId: string;
+    name: string;
+    quantity: number;
+    unitPrice: string;
+    missing: boolean;
+  }[];
+  /** missing: not a method of this store, or it has no account the store can use. */
+  payments: { methodId: string; name: string; amount: string; missing: boolean }[];
+}
+
+/** What a held sale's missing item or payment method can be swapped for. */
+export interface HeldSaleChoices {
+  items: { variantId: string; name: string; price: string; unit: string }[];
+  methods: { id: string; name: string; accountName: string | null }[];
+}
+
+/** A stand-in: the till's id (from) and the store's own item or method to use instead (to). */
+export interface Swap {
+  from: string;
+  to: string;
 }
 
 export interface OwedStock {
@@ -131,9 +151,17 @@ export interface RetryResult {
   reason?: string;
 }
 
-/** Runs a held sale through the server's checks again - requires "sales:edit". */
-export function retryHeldSale(id: string) {
-  return act<RetryResult>(`/held-sales/${encodeURIComponent(id)}/retry`);
+/**
+ * Runs a held sale through the server's checks again, with any stand-ins chosen for its missing
+ * items and payment methods - requires "sales:edit". The till's own copy is never changed.
+ */
+export function retryHeldSale(id: string, swaps: { items?: Swap[]; methods?: Swap[] } = {}) {
+  return act<RetryResult>(`/held-sales/${encodeURIComponent(id)}/retry`, swaps);
+}
+
+/** The store's items and payment methods a held sale can use instead - requires "sales:edit". */
+export function getHeldSaleChoices(): Promise<HeldSaleChoices> {
+  return read<HeldSaleChoices>("/held-sales/choices");
 }
 
 /** Closes a held sale that was dealt with another way - requires "sales:edit". */

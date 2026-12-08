@@ -34,10 +34,14 @@ export function flagLines(kind: string, details: unknown): string[] {
           `${word(i.name, "An item")} was sold at ${rupees(i.tillPrice)}; the price is now ${rupees(i.serverPrice)}.`,
       );
     case "stock_short":
-      return each(
-        (i) =>
-          `${word(i.name, "An item")}: ${i.sold ?? "?"} sold, but ${i.short ?? "?"} wasn't in the recorded stock. It is owed until stock is received or counted.`,
-      );
+      return each((i) => {
+        const name = word(i.name, "An item");
+        if (typeof i.sold !== "number" || typeof i.short !== "number") {
+          return `${name}: sold more than the recorded stock.`;
+        }
+        if (i.short >= i.sold) return `${name}: ${i.sold} sold, none in the recorded stock.`;
+        return `${name}: ${i.sold} sold, only ${Math.round((i.sold - i.short) * 1000) / 1000} in the recorded stock, ${i.short} owed.`;
+      });
     case "item_unavailable":
       return each((i) => `${word(i.name, "An item")} was sold after it was switched off.`);
     case "method_off":

@@ -57,6 +57,8 @@ The page shows everything the till sent: till, time, receipt number, items, paym
 
 A held sale is never deleted.
 
+**Added 4 Dec 2026** ([needs-attention-actions.md](needs-attention-actions.md), B1–B3): before trying again, a missing item can be swapped for one of the store's items (or a new one created from the card), and a missing payment method for one of the store's active methods; the money goes to that method's account. Only the copy that is tried carries the swap; the till's copy is kept, and the swap is saved in `held_sales.resolution_details` with who and when.
+
 ---
 
 ## 4. Stock still owed
@@ -127,7 +129,7 @@ Everything is limited to the stores the person can access, and to their own busi
 
 ## Not in step E
 
-Editing a completed sale, matching a held sale's missing item to another item, telling the till a held sale was settled, returns and cancellations on the till (chunk 16), offline limits (chunk 14).
+Editing a completed sale, telling the till a held sale was settled, returns and cancellations on the till (chunk 16), offline limits (chunk 14).
 
 ---
 

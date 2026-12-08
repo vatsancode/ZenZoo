@@ -1119,6 +1119,8 @@ model held_sales {
   /// "saved" (a retry made it a sale) or "settled" (dealt with by hand, with a note).
   resolution      String?   @db.VarChar(10)
   resolution_note String?
+  /// On a retry with stand-ins: { items: [{ from, to }], methods: [{ from, to }] }, each { id, name }.
+  resolution_details Json?
   stores        stores      @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_store_fk")
   pos_devices   pos_devices @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_device_fk")
 

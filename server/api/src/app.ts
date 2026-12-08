@@ -133,6 +133,7 @@ import {
   checkSaleFlag,
   countSaleAttention,
   getVariantOwed,
+  listHeldSaleChoices,
   listSaleAttention,
   retryHeldSale,
   settleHeldSale,
@@ -790,12 +791,20 @@ export function createApp(): Express {
     });
     sendCapabilityResult(res, result);
   });
+  app.get("/held-sales/choices", requireTenantUser, async (req, res) => {
+    const storeId = storeOf(req, res);
+    if (!storeId) return;
+    sendCapabilityResult(res, await listHeldSaleChoices.execute(getActor(req), { storeId }));
+  });
   app.post("/held-sales/:id/retry", requireTenantUser, async (req, res) => {
     const storeId = storeOf(req, res);
     if (!storeId) return;
+    const body = (req.body ?? {}) as { items?: unknown; methods?: unknown };
     const result = await retryHeldSale.execute(getActor(req), {
       storeId,
       id: req.params.id as string,
+      items: body.items as never,
+      methods: body.methods as never,
     });
     sendCapabilityResult(res, result);
   });
