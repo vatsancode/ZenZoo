@@ -19,6 +19,9 @@ export interface PreviewSaleLineDto {
   lineDiscount: string;
   billShare: string;
   net: string;
+  /** GST on the line, and what is paid for it (net, plus GST that is added on top). */
+  tax: string;
+  payable: string;
   /** Units on hand, so the till can warn before checkout; null for made-to-order items, which aren't counted. */
   onHand: number | null;
 }
@@ -28,6 +31,8 @@ export interface PreviewSaleDto {
   subtotal: string;
   lineDiscounts: string;
   billDiscount: string;
+  /** All GST in the bill, added on top or already in the prices. */
+  tax: string;
   total: string;
 }
 
@@ -65,12 +70,15 @@ export async function previewSaleInTx(
         lineDiscount: money(priced.lineDiscount),
         billShare: money(priced.billShare),
         net: money(priced.net),
+        tax: money(priced.tax),
+        payable: money(priced.payable),
         onHand: line.kind === "product" ? (onHand.get(line.variantId) ?? 0) : null,
       };
     }),
     subtotal: money(cart.subtotal),
     lineDiscounts: money(cart.lineDiscounts),
     billDiscount: money(cart.billDiscount),
+    tax: money(cart.tax),
     total: money(cart.total),
   };
 }

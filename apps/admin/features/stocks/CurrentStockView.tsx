@@ -212,6 +212,8 @@ export default function CurrentStockView({
       name: input.name,
       sku: input.sku.trim() === "" ? undefined : input.sku,
       basePrice: input.price,
+      gstRate: input.gstRate,
+      gstIncluded: input.gstIncluded,
       openingQuantity: input.quantity || undefined,
       openingUnitCost: input.quantity ? input.purchasePrice : undefined,
     });

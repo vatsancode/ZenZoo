@@ -105,6 +105,7 @@ export default function StocksTable() {
       const productResult = await updateProduct(editing.id, {
         name: input.name,
         categoryId: input.categoryId,
+        hsnCode: input.hsnCode,
       });
       if (typeof productResult === "string") return { sku: input.sku, error: productResult };
 
@@ -119,6 +120,8 @@ export default function StocksTable() {
           name: input.name,
           sku: input.sku || undefined,
           basePrice: input.price,
+          gstRate: input.gstRate,
+          gstIncluded: input.gstIncluded,
         });
         if (typeof variantResult === "string") return { sku: input.sku, error: variantResult };
       }
@@ -134,6 +137,9 @@ export default function StocksTable() {
       variantName: input.hasVariants ? input.variantName : undefined,
       sku: input.sku || undefined,
       basePrice: input.price,
+      gstRate: input.gstRate,
+      gstIncluded: input.gstIncluded,
+      hsnCode: input.hsnCode,
       unitId: input.unitId,
       categoryId: input.categoryId,
       openingQuantity: input.openingQuantity || undefined,

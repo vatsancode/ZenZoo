@@ -14,6 +14,8 @@ export interface Variant {
   purchasePrice: number;
   quantity: number;
   unit: Unit;
+  gstRate?: number;
+  gstIncluded?: boolean;
 }
 
 export interface Product {

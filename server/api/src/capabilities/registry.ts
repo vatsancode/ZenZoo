@@ -2,6 +2,7 @@ import type { Capability } from "./capability";
 import { getCatalogueSettings } from "./reads/getCatalogueSettings";
 import { getCustomer } from "./reads/getCustomer";
 import { getDashboard } from "./reads/getDashboard";
+import { getGstReport } from "./reads/getGstReport";
 import { getSale } from "./reads/getSale";
 import { getSupplier } from "./reads/getSupplier";
 import { listAccountLedger } from "./reads/listAccountLedger";
@@ -98,6 +99,7 @@ export const capabilityRegistry: readonly RegistryEntry[] = [
   entry("stock", listTransfers),
 
   entry("sales", getSale),
+  entry("sales", getGstReport),
   entry("sales", listSales),
   entry("sales", previewSale),
   entry("sales", listTillItems),

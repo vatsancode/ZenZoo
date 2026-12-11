@@ -234,6 +234,8 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
       name: input.name,
       sku: input.sku.trim() === "" ? undefined : input.sku,
       basePrice: input.price,
+      gstRate: input.gstRate,
+      gstIncluded: input.gstIncluded,
     });
     if (typeof result === "string") {
       return { sku: input.sku, error: result };

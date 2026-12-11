@@ -20,7 +20,6 @@ import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import CreateStoreSheet from "./CreateStoreSheet";
 import GstSheet from "./GstSheet";
-import { SHOW_GST } from "./gst";
 import {
   StoreInputError,
   listStores,
@@ -106,7 +105,9 @@ export default function StoresSettings() {
     const needle = query.trim().toLowerCase();
     if (!stores || !needle) return stores ?? [];
     return stores.filter((store) =>
-      [store.name, store.code, store.typeName].some((field) => field.toLowerCase().includes(needle)),
+      [store.name, store.code, store.typeName].some((field) =>
+        field.toLowerCase().includes(needle),
+      ),
     );
   }, [stores, query]);
 
@@ -126,7 +127,7 @@ export default function StoresSettings() {
           </span>
           {stores?.[0]?.id === store.id ? <Badge tone="success">Main</Badge> : null}
           {store.status === "disabled" ? <Badge>Disabled</Badge> : null}
-          {SHOW_GST && store.gst.enabled ? <Badge>GST</Badge> : null}
+          {store.gst.enabled ? <Badge>GST</Badge> : null}
         </span>
       ),
     },
@@ -142,7 +143,7 @@ export default function StoresSettings() {
           label={`Actions for ${store.name}`}
           items={[
             { label: "Rename store", onSelect: () => openRename(store) },
-            ...(SHOW_GST ? [{ label: "GST details", onSelect: () => setGstStore(store) }] : []),
+            { label: "GST details", onSelect: () => setGstStore(store) },
             store.status === "active"
               ? {
                   label: "Disable store",
@@ -295,7 +296,9 @@ export default function StoresSettings() {
             </Button>
             <Button
               type="submit"
-              variant={dialog?.kind === "status" && dialog.store.status === "active" ? "danger" : "primary"}
+              variant={
+                dialog?.kind === "status" && dialog.store.status === "active" ? "danger" : "primary"
+              }
               loading={saving}
             >
               {dialog?.kind === "rename"

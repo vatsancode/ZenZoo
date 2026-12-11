@@ -1,3 +1,4 @@
+import { gstRateProblem } from "./gst";
 import { hasQuantityPrecision, toThousandths } from "./quantity";
 /** Whole paise - 1/100 of a rupee. Every money amount in this package is an integer number of these. */
 export type Paise = number;
@@ -11,6 +12,15 @@ export interface PriceLineInput {
   quantity: number;
   /** Taken off this line on its own. */
   discount?: Discount;
+  /** Left out, the line carries no GST. */
+  gst?: LineGst;
+}
+
+export interface LineGst {
+  /** Percent, 0 to 100 with up to two decimals. */
+  rate: number;
+  /** The unit price already includes the GST. Otherwise it is added on top. */
+  included: boolean;
 }
 
 export interface PriceCartInput {
@@ -28,8 +38,14 @@ export interface PricedLine {
   billShare: Paise;
   /** lineDiscount + billShare - the figure the database stores as the line's discount_amount. */
   discount: Paise;
-  /** What the customer pays for the line: gross - discount (the database's line_total). */
+  /** gross - discount, still at the shelf price: without GST that is added on top. */
   net: Paise;
+  /** The line's GST - always even, so CGST and SGST are each exactly half. */
+  tax: Paise;
+  /** The amount the GST is charged on: payable - tax. */
+  taxable: Paise;
+  /** What the customer pays for the line: net, plus the GST when it is added on top. */
+  payable: Paise;
 }
 
 export interface PricedCart {
@@ -39,6 +55,11 @@ export interface PricedCart {
   lineDiscounts: Paise;
   /** The bill discount actually taken - never more than was left to take it from. */
   billDiscount: Paise;
+  /** GST in the whole bill, whether it was added on top or already in the prices. */
+  tax: Paise;
+  cgst: Paise;
+  sgst: Paise;
+  /** What the customer pays. */
   total: Paise;
 }
 
@@ -104,6 +125,21 @@ function discountOf(base: Paise, discount: Discount | undefined): Paise {
 }
 
 /**
+ * The GST on a line, worked out per line after its discounts. CGST (half the rate) is rounded
+ * half-up to the paisa and SGST is the same amount.
+ */
+function gstOf(amount: Paise, gst: LineGst | undefined): Paise {
+  if (!gst) return 0;
+  const problem = gstRateProblem(gst.rate);
+  if (problem) throw new PricingError(problem);
+  const rate = BigInt(Math.round(gst.rate * 100));
+  // half = amount x rate / (2 x 100%), or / (2 x (100% + rate)) when the price already holds it.
+  const x = BigInt(amount) * rate;
+  const y = BigInt(2) * (BigInt(10000) + (gst.included ? rate : BigInt(0)));
+  return Number((BigInt(2) * x + y) / (BigInt(2) * y)) * 2;
+}
+
+/**
  * Spreads `total` over `weights` in proportion, in whole paise that add up to exactly `total`
  * (largest-remainder: the leftover paise go to the biggest fractional parts, earliest line first).
  */
@@ -157,16 +193,33 @@ export function priceCart(input: PriceCartInput): PricedCart {
   const lines = firstPass.map((line, index): PricedLine => {
     const billShare = shares[index] ?? 0;
     const discount = line.lineDiscount + billShare;
+    const net = line.gross - discount;
+    const gst = input.lines[index]!.gst;
+    const tax = gstOf(net, gst);
+    const payable = gst && !gst.included ? net + tax : net;
     return {
       gross: line.gross,
       lineDiscount: line.lineDiscount,
       billShare,
       discount,
-      net: line.gross - discount,
+      net,
+      tax,
+      taxable: payable - tax,
+      payable,
     };
   });
+  const tax = lines.reduce((sum, line) => sum + line.tax, 0);
 
-  return { lines, subtotal, lineDiscounts, billDiscount, total: afterLines - billDiscount };
+  return {
+    lines,
+    subtotal,
+    lineDiscounts,
+    billDiscount,
+    tax,
+    cgst: tax / 2,
+    sgst: tax / 2,
+    total: lines.reduce((sum, line) => sum + line.payable, 0),
+  };
 }
 
 /**
@@ -206,4 +259,108 @@ export function returnValue(
     return (BigInt(2) * x + y) / (BigInt(2) * y);
   };
   return Number(upTo(before + now) - upTo(before));
+}
+
+/**
+ * The GST inside `returning` units of a line whose GST was `lineTax`, worked on one half and
+ * doubled, so CGST and SGST stay equal. Cumulative like `returnValue`: a line returned in several
+ * goes gives back exactly its GST, never a paisa more or less.
+ */
+export function returnTax(
+  lineTax: Paise,
+  lineQuantity: number,
+  alreadyReturned: number,
+  returning: number,
+): Paise {
+  assertPaise(lineTax, "A line's GST");
+  const half = Math.floor(lineTax / 2);
+  return 2 * returnValue(half, lineQuantity, alreadyReturned, returning);
+}
+
+/**
+ * GST that comes back when goods worth `value` (holding `goodsTax` GST) are refunded `refund`:
+ * the same share as the money. A full refund gives it all back; no refund gives none back.
+ */
+export function refundedTax(goodsTax: Paise, value: Paise, refund: Paise): Paise {
+  assertPaise(goodsTax, "The goods' GST");
+  if (value <= 0 || refund <= 0 || goodsTax === 0) return 0;
+  if (refund >= value) return goodsTax;
+  const x = BigInt(Math.floor(goodsTax / 2)) * BigInt(refund);
+  const y = BigInt(value);
+  return 2 * Number((BigInt(2) * x + y) / (BigInt(2) * y));
+}
+
+export interface TaxedLine {
+  id: string;
+  quantity: number;
+  /** Paise: what the customer paid for the whole line, GST included. */
+  total: Paise;
+  /** Paise: the line's GST as sold. */
+  tax: Paise;
+}
+
+export interface TaxedReturn {
+  items: { saleItemId: string; quantity: number }[];
+  /** Paise. */
+  value: Paise;
+  refund: Paise;
+}
+
+export interface ReturnLineTax {
+  saleItemId: string;
+  quantity: number;
+  /** Paise: what these units were worth, and the GST inside them. */
+  value: Paise;
+  goodsTax: Paise;
+  /** Paise: this line's share of the refund, and the GST given back with it. */
+  refund: Paise;
+  refundTax: Paise;
+}
+
+/**
+ * For each return (oldest first), line by line: what came back, the GST inside it, and the GST
+ * given back with the refund (the same share as the money). Totals are the sums of the lines.
+ */
+export function returnTaxes(
+  lines: TaxedLine[],
+  returns: TaxedReturn[],
+): { goodsTax: Paise; refundedTax: Paise; lines: ReturnLineTax[] }[] {
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const returnedBefore = new Map<string, number>();
+  const exact = (value: number) => Math.round(value * 1000) / 1000;
+  return returns.map((ret) => {
+    // One return can name a line in several pieces (one per stock batch).
+    const perLine = new Map<string, number>();
+    for (const item of ret.items) {
+      perLine.set(item.saleItemId, exact((perLine.get(item.saleItemId) ?? 0) + item.quantity));
+    }
+    const parts: ReturnLineTax[] = [];
+    for (const [id, quantity] of perLine) {
+      const line = byId.get(id);
+      if (!line) continue;
+      const before = returnedBefore.get(id) ?? 0;
+      parts.push({
+        saleItemId: id,
+        quantity,
+        value: returnValue(line.total, line.quantity, before, quantity),
+        goodsTax: returnTax(line.tax, line.quantity, before, quantity),
+        refund: 0,
+        refundTax: 0,
+      });
+      returnedBefore.set(id, exact(before + quantity));
+    }
+    const refunds = allocate(
+      Math.min(ret.refund, ret.value),
+      parts.map((part) => part.value),
+    );
+    parts.forEach((part, index) => {
+      part.refund = refunds[index] ?? 0;
+      part.refundTax = refundedTax(part.goodsTax, part.value, part.refund);
+    });
+    return {
+      goodsTax: parts.reduce((sum, part) => sum + part.goodsTax, 0),
+      refundedTax: parts.reduce((sum, part) => sum + part.refundTax, 0),
+      lines: parts,
+    };
+  });
 }

@@ -36,6 +36,7 @@ import {
   lookupUnits,
 } from "./capabilities/reads/lookups";
 import { getDashboard } from "./capabilities/reads/getDashboard";
+import { getGstReport } from "./capabilities/reads/getGstReport";
 import { listCustomerSales } from "./capabilities/reads/listCustomerSales";
 import { lookupPurchasableProducts } from "./capabilities/reads/lookupPurchasableProducts";
 import { createPurchaseVariant } from "./capabilities/actions/createPurchaseVariant";
@@ -921,6 +922,8 @@ export function createApp(): Express {
       name: req.body.name,
       sku: req.body.sku,
       basePrice: req.body.basePrice,
+      gstRate: req.body.gstRate,
+      gstIncluded: req.body.gstIncluded,
       sellableId,
     });
     sendCapabilityResult(res, result, 201);
@@ -933,6 +936,16 @@ export function createApp(): Express {
       return;
     }
     const result = await getDashboard.execute(getActor(req), { storeId, from, to, timeZone });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/gst-report", requireTenantUser, async (req, res) => {
+    const { storeId, month, timeZone } = req.query as Record<string, string | undefined>;
+    if (!storeId || !month) {
+      res.status(400).json({ error: "Choose a shop and a month." });
+      return;
+    }
+    const result = await getGstReport.execute(getActor(req), { storeId, month, timeZone });
     sendCapabilityResult(res, result);
   });
 

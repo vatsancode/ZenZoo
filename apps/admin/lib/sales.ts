@@ -19,6 +19,9 @@ interface SaleDto {
   discount: string;
   billDiscount: string;
   total: string;
+  tax?: string;
+  gstin?: string | null;
+  gstBusinessName?: string | null;
   status: "draft" | "completed" | "voided";
   voidReason: string | null;
   source?: "admin" | "pos";
@@ -44,6 +47,10 @@ interface SaleDto {
     cost?: string;
     lineTotal: string;
     returned: number;
+    /** Left out of what the Customers screens get. */
+    gstRate?: string;
+    gstIncluded?: boolean;
+    tax?: string;
   }[];
   returns: {
     id: string;
@@ -58,6 +65,8 @@ interface SaleDto {
     refundAccountId?: string | null;
     refundAccountName?: string | null;
     items: { saleItemId: string; quantity: number; value: string }[];
+    goodsTax?: string;
+    refundTax?: string;
   }[];
   payments: {
     paymentMethodCode: string;
@@ -142,6 +151,8 @@ export function toSale(dto: SaleDto): Sale {
           : [];
       }),
       value: Number(ret.value),
+      goodsTax: Number(ret.goodsTax ?? 0),
+      refundTax: Number(ret.refundTax ?? 0),
       refund: {
         mode: ret.refundMode,
         amount: Number(ret.refundAmount),
@@ -184,11 +195,17 @@ export function toSale(dto: SaleDto): Sale {
       discount: round(Number(line.discount) - Number(line.billShare)),
       unitCost: line.cost === undefined ? undefined : Number(line.cost) / line.quantity,
       service: line.service,
+      gstRate: Number(line.gstRate ?? 0),
+      gstIncluded: line.gstIncluded ?? false,
+      tax: Number(line.tax ?? 0),
     })),
     subtotal: Number(dto.subtotal),
     lineDiscounts: round(Number(dto.discount) - billDiscount),
     billDiscount,
     total: Number(dto.total),
+    tax: Number(dto.tax ?? 0),
+    gstin: dto.gstin ?? undefined,
+    gstBusinessName: dto.gstBusinessName ?? undefined,
     payments: dto.payments
       .filter(
         (payment) =>

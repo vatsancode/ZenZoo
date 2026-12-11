@@ -38,6 +38,7 @@ Status as of 4 Dec 2026. The order of work to finish the native POS (apps/pos) f
 **Decided:** shared APK now, Play Store later; Android only.
 
 ### 2. GST on bills
+**Status (11 Dec 2026):** done for admin billing (store switch, rate per variant, bill sums, sale records, sale page, returns, profit, monthly GST report), built and not committed. The till parts (rates on the till, till bill, receipt) are parked until a client asks; see [gst-chunks.md](gst-chunks.md).
 **Why now:** it changes the sale record, the receipt, the server and the day close, so do it before them. Do it before real trading, so old and new sales don't differ.
 - [ ] Store setting in admin: GST on or off, with the store's GSTIN.
 - [ ] A GST rate on each sellable item (and on made-to-order items), set in admin.

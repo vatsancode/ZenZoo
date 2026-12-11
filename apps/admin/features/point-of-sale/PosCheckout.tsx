@@ -331,6 +331,17 @@ export default function PosCheckout({
         ) : null}
       </div>
 
+      {bill && totals.tax > 0 ? (
+        <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+          {totals.addedTax > 0
+            ? `CGST ${formatPrice(totals.addedTax / 2)} + SGST ${formatPrice(totals.addedTax / 2)} added. `
+            : ""}
+          {totals.includedTax > 0
+            ? `Includes ${formatPrice(totals.includedTax)} GST already in prices.`
+            : ""}
+        </div>
+      ) : null}
+
       {bill ? (
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <span style={{ ...textStyle("bodyMedium"), color: colors.ink }}>Total</span>
@@ -396,6 +407,13 @@ export default function PosCheckout({
               </div>
             </div>
 
+            {totals.addedTax > 0 ? (
+              <>
+                {row("CGST", formatPrice(totals.addedTax / 2))}
+                {row("SGST", formatPrice(totals.addedTax / 2))}
+              </>
+            ) : null}
+
             <hr
               style={{
                 width: "100%",
@@ -432,6 +450,11 @@ export default function PosCheckout({
                 {formatPrice(totals.total)}
               </span>
             </div>
+            {totals.includedTax > 0 ? (
+              <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                Includes {formatPrice(totals.includedTax)} GST already in prices
+              </div>
+            ) : null}
             {creditUsed > 0 ? (
               <>
                 {row("Store credit", `- ${formatPrice(creditUsed)}`)}
@@ -645,7 +668,7 @@ export default function PosCheckout({
             );
           })}
 
-          {remaining > 0 && pay[pay.length - 1]!.method !== "" ? (
+          {pay[pay.length - 1]!.method !== "" ? (
             <button
               type="button"
               onClick={addLine}
@@ -659,66 +682,101 @@ export default function PosCheckout({
                 cursor: "pointer",
               }}
             >
-              + Add another payment · {formatPrice(remaining)} left
+              {remaining > 0
+                ? `+ Add another payment · ${formatPrice(remaining)} left`
+                : "+ Split payment"}
             </button>
           ) : null}
         </div>
       )}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
-        <Button
-          type="button"
-          variant="primary"
-          disabled={missing !== null || submitting || !canSell}
-          onClick={() => void complete()}
-        >
-          {submitting
-            ? "Saving the sale..."
-            : coveredByCredit
-              ? "Complete sale · paid by store credit"
-              : onAccount > 0 && takenNow === 0
-                ? `Complete sale · ${formatPrice(onAccount)} on account`
-                : `Complete sale · ${formatPrice(payNow)}`}
-        </Button>
-        <div
-          style={{
-            ...textStyle("footnote"),
-            color: colors.inkMuted,
-            textAlign: "center",
-            minHeight: 18,
-          }}
-        >
-          {!canSell ? (
-            "Your role can look at the till but not complete sales."
-          ) : submitError ? (
-            <span role="alert" style={{ color: colors.danger }}>
-              {submitError}
-            </span>
-          ) : missing && hasLines ? (
-            missing
-          ) : onAccount > 0 && takenNow > 0 ? (
-            `${formatPrice(takenNow)} now, ${formatPrice(onAccount)} on account`
-          ) : (
-            ""
-          )}
-        </div>
-      </div>
     </>
   );
 
+  // Kept apart from the fields above, so it stays on screen while they scroll.
+  const footer = (
+    <div style={{ display: "flex", flexDirection: "column", gap: spacing[3], flexShrink: 0 }}>
+      <Button
+        type="button"
+        variant="primary"
+        disabled={missing !== null || submitting || !canSell}
+        onClick={() => void complete()}
+      >
+        {submitting
+          ? "Saving the sale..."
+          : coveredByCredit
+            ? "Complete sale · paid by store credit"
+            : onAccount > 0 && takenNow === 0
+              ? `Complete sale · ${formatPrice(onAccount)} on account`
+              : `Complete sale · ${formatPrice(payNow)}`}
+      </Button>
+      <div
+        style={{
+          ...textStyle("footnote"),
+          color: colors.inkMuted,
+          textAlign: "center",
+          minHeight: 18,
+        }}
+      >
+        {!canSell ? (
+          "Your role can look at the till but not complete sales."
+        ) : submitError ? (
+          <span role="alert" style={{ color: colors.danger }}>
+            {submitError}
+          </span>
+        ) : missing && hasLines ? (
+          missing
+        ) : onAccount > 0 && takenNow > 0 ? (
+          `${formatPrice(takenNow)} now, ${formatPrice(onAccount)} on account`
+        ) : (
+          ""
+        )}
+      </div>
+    </div>
+  );
+
+  // The panel never grows past the screen: the fields scroll and the button stays at the bottom.
+  const scrollArea = {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    overflowY: "auto",
+  } as const;
+
   return bill ? (
-    <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>{content}</div>
+    // In the popup: the screen less the popup's padding and heading.
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: spacing[6],
+        maxHeight: `calc(100vh - ${spacing[8] * 4 + 64}px)`,
+      }}
+    >
+      <div style={{ ...scrollArea, gap: spacing[6], padding: spacing[1] }}>{content}</div>
+      {footer}
+    </div>
   ) : (
     <Card
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: spacing[8],
+        padding: 0,
         position: "sticky",
         top: spacing[6],
+        // The screen less the page's padding and heading, so the button shows before any scrolling.
+        maxHeight: `calc(100vh - ${spacing[10] * 2 + spacing[6] + 40}px)`,
       }}
     >
-      {content}
+      <div style={{ ...scrollArea, gap: spacing[8], padding: spacing[6] }}>{content}</div>
+      <div
+        style={{
+          flexShrink: 0,
+          padding: `${spacing[5]}px ${spacing[6]}px`,
+          borderTop: `1px solid ${colors.border}`,
+        }}
+      >
+        {footer}
+      </div>
     </Card>
   );
 }

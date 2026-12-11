@@ -5,11 +5,13 @@ import {
   priceCart,
   returnValue,
   subtractQuantity,
+  returnTax,
   toPaise,
   toRupees,
   type PriceLineInput,
 } from "@zenzoo/pricing";
 import type { TillItem } from "../../lib/till";
+import { formatPrice } from "../../lib/stock-display";
 import type { Unit } from "../stocks/stocks";
 
 export type DiscountType = "amount" | "percent";
@@ -28,6 +30,9 @@ export interface CartLine {
   stock: number;
   /** What one unit cost to buy. Undefined when no purchase price is recorded. */
   unitCost?: number;
+  /** 0 or unset while the store's GST is off. */
+  gstRate?: number;
+  gstIncluded?: boolean;
   discountValue: string;
   discountType: DiscountType;
   /** A catalogue item (a service or the like), not stock: no stock limit, and nothing leaves inventory. */
@@ -67,6 +72,10 @@ export interface SaleLine {
   returned?: number;
   /** A catalogue item (service) rather than stock. */
   service?: boolean;
+  /** GST as sold: rate, whether it was inside the price, and the tax on the whole line. */
+  gstRate?: number;
+  gstIncluded?: boolean;
+  tax?: number;
 }
 
 export const SALE_RETURN_REASONS = [
@@ -98,6 +107,9 @@ export interface SaleReturn {
   items: { sku: string; name: string; unit: Unit; quantity: number; unitRefund: number }[];
   /** What the returned goods were worth to the customer: what they actually paid for them. */
   value: number;
+  /** GST inside those goods, and the part of it given back with the refund. */
+  goodsTax?: number;
+  refundTax?: number;
   refund: {
     mode: SaleRefundMode;
     /** Paid back or credited; can be less than `value`. */
@@ -133,6 +145,11 @@ export interface Sale {
   lineDiscounts: number;
   billDiscount: number;
   total: number;
+  /** All GST on the bill; CGST and SGST are half each. */
+  tax?: number;
+  /** The store's GSTIN and registered name it was sold under; absent when sold without GST. */
+  gstin?: string;
+  gstBusinessName?: string;
   /** Money taken now, one entry per way it was paid. Empty when store credit or credit sales covered it all. */
   payments: SalePayment[];
   /** Left unpaid and put on the customer's account, to be collected later. */
@@ -164,6 +181,7 @@ const lineInput = (line: CartLine): PriceLineInput => ({
   unitPrice: toPaise(line.unitPrice),
   quantity: line.quantity,
   discount: parseTypedDiscount(line.discountValue, line.discountType),
+  gst: line.gstRate ? { rate: line.gstRate, included: line.gstIncluded ?? false } : undefined,
 });
 
 export function lineGross(line: CartLine): number {
@@ -175,8 +193,29 @@ export function lineDiscount(line: CartLine): number {
   return toRupees(priceCart({ lines: [lineInput(line)] }).lineDiscounts);
 }
 
+/** The line at its shelf price, after its own discount: GST added on top is on the bill. */
 export function lineNet(line: CartLine): number {
-  return toRupees(priceCart({ lines: [lineInput(line)] }).total);
+  return toRupees(priceCart({ lines: [lineInput(line)] }).lines[0]!.net);
+}
+
+/**
+ * "GST 5% · ₹250 added" for each line, or null for a line without GST. Pass the bill discount when
+ * it is already known: each line's share of it lowers that line's GST.
+ */
+export function lineGstLabels(
+  lines: CartLine[],
+  billTyped = "",
+  billType: DiscountType = "amount",
+): (string | null)[] {
+  const cart = priceCart({
+    lines: lines.map(lineInput),
+    billDiscount: parseTypedDiscount(billTyped, billType),
+  });
+  return lines.map((line, index) => {
+    if (!line.gstRate) return null;
+    const amount = formatPrice(toRupees(cart.lines[index]!.tax));
+    return `GST ${line.gstRate}% · ${amount} ${line.gstIncluded ? "included" : "added"}`;
+  });
 }
 
 /** The bill discount comes off what is left after each line's own discount. */
@@ -185,10 +224,15 @@ export function cartTotals(lines: CartLine[], billTyped: string, billType: Disco
     lines: lines.map(lineInput),
     billDiscount: parseTypedDiscount(billTyped, billType),
   });
+  const added = cart.lines.reduce((sum, line) => sum + line.payable - line.net, 0);
   return {
     subtotal: toRupees(cart.subtotal),
     lineDiscounts: toRupees(cart.lineDiscounts),
     billDiscount: toRupees(cart.billDiscount),
+    /** All the GST, then the part added on top of the prices and the part already in them. */
+    tax: toRupees(cart.tax),
+    addedTax: toRupees(added),
+    includedTax: toRupees(cart.tax - added),
     total: toRupees(cart.total),
   };
 }
@@ -218,8 +262,10 @@ function makeProfit(revenue: number, cost: number, known: boolean): Profit {
 
 /** Profit on one line, after that line's own discount. */
 export function lineProfit(line: CartLine): Profit {
+  // GST collected belongs to the government, not the shop.
+  const priced = priceCart({ lines: [lineInput(line)] }).lines[0]!;
   return makeProfit(
-    lineNet(line),
+    toRupees(priced.taxable),
     (line.unitCost ?? 0) * line.quantity,
     line.unitCost !== undefined,
   );
@@ -227,10 +273,10 @@ export function lineProfit(line: CartLine): Profit {
 
 /** Profit on the whole sale, after every discount including the one on the bill. */
 export function saleProfit(lines: CartLine[], billTyped: string, billType: DiscountType): Profit {
-  const { total } = cartTotals(lines, billTyped, billType);
+  const { total, tax } = cartTotals(lines, billTyped, billType);
   const cost = lines.reduce((sum, line) => sum + (line.unitCost ?? 0) * line.quantity, 0);
   return makeProfit(
-    total,
+    total - tax,
     cost,
     lines.every((line) => line.unitCost !== undefined),
   );
@@ -248,6 +294,8 @@ export interface SellableUnit {
   stock: number;
   unit: Unit;
   unitCost?: number;
+  gstRate: number;
+  gstIncluded: boolean;
   /** A catalogue item (a service or the like), not stock. */
   service?: boolean;
   /** Priced for each order, so `price` is 0 until it is typed at the till. */
@@ -276,6 +324,8 @@ export function tillUnits(items: TillItem[]): SellableUnit[] {
       unitCost: service ? 0 : item.nextUnitCost === null ? undefined : Number(item.nextUnitCost),
       service,
       customPrice: item.customPrice,
+      gstRate: Number(item.gstRate),
+      gstIncluded: item.gstIncluded,
     };
   });
 }
@@ -323,7 +373,7 @@ export function saleProfitOf(sale: Sale): Profit {
     0,
   );
   return makeProfit(
-    sale.total - saleRefundTotal(sale),
+    sale.total - saleRefundTotal(sale) - saleTaxKept(sale),
     cost,
     sale.lines.every((line) => line.unitCost !== undefined),
   );
@@ -362,6 +412,24 @@ export function canReturnSale(sale: Sale): boolean {
 export function returnValueOf(line: SaleLine, quantity: number): number {
   const total = line.lineTotal ?? saleLineNet(line);
   return toRupees(returnValue(toPaise(total), line.quantity, line.returned ?? 0, quantity));
+}
+
+/** GST collected on a sale and not given back: owed to the government, so never profit. */
+export function saleTaxKept(sale: Sale): number {
+  const back = (sale.returns ?? []).reduce((sum, ret) => sum + (ret.refundTax ?? 0), 0);
+  return round((sale.tax ?? 0) - back);
+}
+
+/** "GST 5% · ₹250 added" for a saved line with GST; null without. */
+export function savedLineGstLabel(line: SaleLine): string | null {
+  if (!line.tax || !line.gstRate) return null;
+  return `GST ${line.gstRate}% · ${formatPrice(line.tax)} ${line.gstIncluded ? "included" : "added"}`;
+}
+
+/** GST inside `quantity` more units of a line coming back (before any part refund). */
+export function returnTaxOf(line: SaleLine, quantity: number): number {
+  if (!line.tax) return 0;
+  return toRupees(returnTax(toPaise(line.tax), line.quantity, line.returned ?? 0, quantity));
 }
 
 /** Money and credit given back for this sale. */

@@ -43,9 +43,6 @@ export default function PosBillBar({
   return (
     <div
       style={{
-        position: "sticky",
-        bottom: spacing[4],
-        zIndex: 5,
         display: "flex",
         alignItems: "center",
         flexWrap: "wrap",
@@ -87,6 +84,9 @@ export default function PosBillBar({
           <UnitToggle type={billType} onChange={onBillTypeChange} />
         </div>
       </div>
+
+      {totals.addedTax > 0 ? figure("CGST + SGST", formatPrice(totals.addedTax)) : null}
+      {totals.includedTax > 0 ? figure("GST in prices", formatPrice(totals.includedTax)) : null}
 
       <div
         style={{

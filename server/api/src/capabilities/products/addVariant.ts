@@ -3,9 +3,10 @@ import type { CapabilityActor } from "@zenzoo/types";
 import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { recordOpeningStock } from "../stocks/openingStock";
+import { variantGstData, type VariantGstInput } from "./gst";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "./sku";
 
-export interface AddVariantInput {
+export interface AddVariantInput extends VariantGstInput {
   sellableId: string;
   name: string;
   sku?: string;
@@ -40,6 +41,7 @@ export async function addVariant<T>(
     }
   }
 
+  const gst = variantGstData(input);
   const generatesSku = !input.sku?.trim();
 
   for (let attempt = 1; ; attempt++) {
@@ -71,6 +73,7 @@ export async function addVariant<T>(
             sku: input.sku?.trim() || (await generateSku(tx, actor.tenantId, sellable.name, name)),
             base_price: input.basePrice,
             unit_id: sibling.unit_id,
+            ...gst,
           },
           select: { id: true },
         });

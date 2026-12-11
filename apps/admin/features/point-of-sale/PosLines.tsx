@@ -5,6 +5,7 @@ import { Card, IconButton, Input, textStyle } from "@zenzoo/ui-web";
 import { useState } from "react";
 import {
   lineDiscount,
+  lineGstLabels,
   lineNet,
   lineProfit,
   type CartLine,
@@ -169,6 +170,11 @@ export default function PosLines({ lines, onLineChange, onRemove, onClear }: Pos
                   <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
                     {line.service ? "Made to order" : (line.code ?? "")}
                   </div>
+                  {line.gstRate ? (
+                    <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                      {lineGstLabels([line])[0]}
+                    </div>
+                  ) : null}
                 </div>
 
                 <QuantityStepper

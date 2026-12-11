@@ -39,11 +39,16 @@ export const updateMadeToOrderItem = defineCapability<UpdateMadeToOrderItemInput
 
         await tx.sellables.update({
           where: { id: input.id },
-          data: { name: fields.name, category_id: fields.categoryId, pricing_mode: fields.pricing },
+          data: {
+            name: fields.name,
+            category_id: fields.categoryId,
+            pricing_mode: fields.pricing,
+            ...fields.hsn,
+          },
         });
         await tx.variants.updateMany({
           where: { sellable_id: input.id, tenant_id: actor.tenantId },
-          data: { name: fields.name, base_price: fields.price },
+          data: { name: fields.name, base_price: fields.price, ...fields.gst },
         });
 
         const row = await tx.sellables.findUniqueOrThrow({

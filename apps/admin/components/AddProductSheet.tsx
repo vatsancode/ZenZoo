@@ -8,6 +8,8 @@ import type { CategoryResponse } from "../lib/catalogue";
 import type { CreateProductInput } from "../lib/realProducts";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
+import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
+import { hsnProblem } from "@zenzoo/pricing";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
 interface AddProductSheetProps {
@@ -38,8 +40,10 @@ const ORDER = [
   "product-sku",
   "product-price",
   "product-unit",
+  "product-gst",
   "product-category",
   "product-subcategory",
+  "product-hsn",
 ];
 
 function focusField(id: string) {
@@ -68,6 +72,8 @@ export default function AddProductSheet({
   const [sku, setSku] = useState("");
   const [unitId, setUnitId] = useState("");
   const [price, setPrice] = useState("");
+  const [gst, setGst] = useState(NO_GST);
+  const [hsn, setHsn] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [skuError, setSkuError] = useState<{ sku: string; message: string } | null>(null);
@@ -82,6 +88,8 @@ export default function AddProductSheet({
       setSku("");
       setUnitId("");
       setPrice("");
+      setGst(NO_GST);
+      setHsn("");
       setCategoryId("");
       setSubcategoryId("");
       setSkuError(null);
@@ -112,7 +120,7 @@ export default function AddProductSheet({
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
 
-  const valid = !nameError && !priceError && unitId !== "" && categoryId !== "";
+  const valid = !nameError && !priceError && unitId !== "" && categoryId !== "" && !gstProblem(gst) && !hsnProblem(hsn);
 
   function submit() {
     return runSave(async () => {
@@ -122,6 +130,8 @@ export default function AddProductSheet({
         name: name.trim(),
         sku: sku.trim() === "" ? undefined : sku.trim(),
         basePrice: toPrice(price),
+        ...gstPayload(gst),
+        hsnCode: hsn.trim(),
         unitId,
         categoryId: subcategoryId || categoryId,
       });
@@ -233,6 +243,13 @@ export default function AddProductSheet({
               onKeyDown={enterFrom("product-unit")}
             />
           </FormField>
+          <GstFields
+            idPrefix="product"
+            value={gst}
+            onChange={setGst}
+            price={price}
+            onKeyDown={enterFrom("product-gst")}
+          />
           <CategoryPicker
             idPrefix="product"
             span={6}
@@ -247,6 +264,12 @@ export default function AddProductSheet({
               setSubcategoryId(next.subcategoryId);
             }}
             onFieldKeyDown={enterFrom}
+          />
+          <HsnField
+            idPrefix="product"
+            value={hsn}
+            onChange={setHsn}
+            onKeyDown={enterFrom("product-hsn")}
           />
         </div>
       </form>

@@ -47,6 +47,8 @@ import {
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
 import EditProductPriceModal from "./EditProductPriceModal";
+import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
+import { hsnProblem } from "@zenzoo/pricing";
 import ImportFromInventoryModal from "./ImportFromInventoryModal";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
@@ -106,6 +108,8 @@ export default function CatalogueTable() {
   const [formSubcategory, setFormSubcategory] = useState("");
   const [pricing, setPricing] = useState<PricingMode>("fixed");
   const [price, setPrice] = useState("");
+  const [gst, setGst] = useState(NO_GST);
+  const [hsn, setHsn] = useState("");
   // How long it takes and who does it, at what price and time - kept apart from the item itself.
   const [providers, setProviders] = useState<Employee[]>([]);
   const [setupForm, setSetupForm] = useState<SetupForm>(EMPTY_SETUP_FORM);
@@ -227,6 +231,8 @@ export default function CatalogueTable() {
     setFormSubcategory(current?.parentId ? current.id : "");
     setPricing(target === "new" ? "fixed" : target.pricing);
     setPrice(target === "new" || target.price === undefined ? "" : String(target.price));
+    setGst(target === "new" ? NO_GST : { rate: target.gstRate, included: target.gstIncluded });
+    setHsn(target === "new" ? "" : (target.hsnCode ?? ""));
     // Only the active employees can be offered; the employees list is a separate area, so a role
     // without access to it simply sees no providers to pick.
     const [staff, setup] = await Promise.all([
@@ -254,13 +260,15 @@ export default function CatalogueTable() {
   function submit() {
     return runSave(async () => {
       setTouched(true);
-      if (!valid || !editing) return;
+      if (!valid || gstProblem(gst) || hsnProblem(hsn) || !editing) return;
       setSaveError(null);
 
       const input = {
         name: name.trim(),
         categoryId: formSubcategory || formCategory,
         ...itemTerms(setupForm, pricing, value),
+        ...gstPayload(gst),
+        hsnCode: hsn.trim(),
       };
       const message =
         editing === "new"
@@ -651,6 +659,24 @@ export default function CatalogueTable() {
             priceError={touched ? problems.price : null}
             error={touched ? problems.setup : null}
           />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
+              columnGap: spacing[3],
+              rowGap: spacing[6],
+              alignItems: "start",
+            }}
+          >
+            <GstFields
+              idPrefix="catalogue"
+              span={12}
+              value={gst}
+              onChange={setGst}
+              price={pricing === "fixed" ? price : ""}
+            />
+            <HsnField idPrefix="catalogue" value={hsn} onChange={setHsn} />
+          </div>
           {saveError ? (
             <div role="alert" style={{ ...textStyle("footnote"), color: colors.danger }}>
               {saveError}

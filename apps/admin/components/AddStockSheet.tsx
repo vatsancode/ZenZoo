@@ -8,6 +8,8 @@ import type { CategoryResponse } from "../lib/catalogue";
 import type { RealProduct } from "../lib/realProducts";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
+import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
+import { hsnProblem } from "@zenzoo/pricing";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
 /** Everything this form collects, flat - the caller decides which real actions to call with it. */
@@ -17,6 +19,9 @@ export interface StockFormInput {
   variantName: string;
   sku: string;
   price: number;
+  gstRate: number;
+  gstIncluded: boolean;
+  hsnCode: string;
   openingUnitCost: number;
   openingQuantity: number;
   unitId: string;
@@ -89,6 +94,8 @@ export default function AddStockSheet({
   const [unitId, setUnitId] = useState("");
   const [price, setPrice] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [gst, setGst] = useState(NO_GST);
+  const [hsn, setHsn] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   // A typed-in unit code that isn't in the list yet is created on save.
@@ -123,6 +130,8 @@ export default function AddStockSheet({
       setUnitId("");
       setPrice("");
       setPurchasePrice("");
+      setGst(NO_GST);
+      setHsn("");
       setCategoryId("");
       setSubcategoryId("");
       setNewUnitName("");
@@ -135,10 +144,12 @@ export default function AddStockSheet({
       // overwrite what the user has typed since (e.g. after adding a category here).
       setName(product.name);
       setHasVariants(product.variantCount > 1);
+      setHsn(product.hsnCode ?? "");
       if (soleVariant) {
         setSku(soleVariant.sku ?? "");
         setUnitId(soleVariant.unitId);
         setPrice(soleVariant.basePrice);
+        setGst({ rate: soleVariant.gstRate, included: soleVariant.gstIncluded });
       }
       const matchedCategory = categories.find((category) => category.id === product.categoryId);
       const topLevelId =
@@ -216,6 +227,8 @@ export default function AddStockSheet({
     !priceError &&
     !purchasePriceError &&
     !categoryError &&
+    (editingVariants || !gstProblem(gst)) &&
+    !hsnProblem(hsn) &&
     !newUnitError;
 
   function submit() {
@@ -247,6 +260,8 @@ export default function AddStockSheet({
         variantName: variantName.trim(),
         sku: sku.trim(),
         price: toPrice(price),
+        ...gstPayload(editingVariants ? NO_GST : gst),
+        hsnCode: hsn.trim(),
         openingUnitCost: toPrice(purchasePrice),
         openingQuantity: quantity.trim() === "" ? 0 : Number(quantity),
         unitId: finalUnitId,
@@ -268,11 +283,14 @@ export default function AddStockSheet({
       : [
           "add-stock-sku",
           "add-stock-price",
-          ...(isEditing ? [] : ["add-stock-purchase-price", "add-stock-quantity"]),
+          ...(isEditing ? [] : ["add-stock-purchase-price"]),
         ]),
     "add-stock-unit",
+    ...(editingVariants ? [] : ["add-stock-gst"]),
+    ...(isEditing ? [] : ["add-stock-quantity"]),
     "add-stock-category",
     "add-stock-subcategory",
+    "add-stock-hsn",
   ];
   function enterFrom(id: string) {
     return (event: KeyboardEvent<HTMLElement>) => {
@@ -475,27 +493,6 @@ export default function AddStockSheet({
                       onChange={(event) => setPurchasePrice(event.target.value)}
                       onKeyDown={enterFrom("add-stock-purchase-price")}
                     />
-                    <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-                      Recorded as real opening stock, if you give it a quantity below.
-                    </span>
-                  </FormField>
-                  <FormField
-                    id="add-stock-quantity"
-                    label="AVAILABLE (OPTIONAL)"
-                    span={6}
-                    error={touched ? quantityError : null}
-                  >
-                    <Input
-                      id="add-stock-quantity"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      placeholder="0"
-                      value={quantity}
-                      disabled={submitting}
-                      aria-invalid={touched && quantityError ? true : undefined}
-                      onChange={(event) => setQuantity(event.target.value)}
-                      onKeyDown={enterFrom("add-stock-quantity")}
-                    />
                   </FormField>
                 </>
               )}
@@ -518,6 +515,17 @@ export default function AddStockSheet({
               </span>
             ) : null}
           </FormField>
+
+          {editingVariants ? null : (
+            <GstFields
+              idPrefix="add-stock"
+              value={gst}
+              onChange={setGst}
+              price={price}
+              disabled={submitting}
+              onKeyDown={enterFrom("add-stock-gst")}
+            />
+          )}
 
           {pendingUnit ? (
             <>
@@ -561,6 +569,27 @@ export default function AddStockSheet({
             </>
           ) : null}
 
+          {isEditing ? null : (
+            <FormField
+              id="add-stock-quantity"
+              label="AVAILABLE (OPTIONAL)"
+              span={12}
+              error={touched ? quantityError : null}
+            >
+              <Input
+                id="add-stock-quantity"
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
+                value={quantity}
+                disabled={submitting}
+                aria-invalid={touched && quantityError ? true : undefined}
+                onChange={(event) => setQuantity(event.target.value)}
+                onKeyDown={enterFrom("add-stock-quantity")}
+              />
+            </FormField>
+          )}
+
           {hasVariants && !isEditing ? (
             <div
               style={{
@@ -589,6 +618,13 @@ export default function AddStockSheet({
               setSubcategoryId(next.subcategoryId);
             }}
             onFieldKeyDown={enterFrom}
+          />
+          <HsnField
+            idPrefix="add-stock"
+            value={hsn}
+            onChange={setHsn}
+            disabled={submitting}
+            onKeyDown={enterFrom("add-stock-hsn")}
           />
           {createError ? (
             <div

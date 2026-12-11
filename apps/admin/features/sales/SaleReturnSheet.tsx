@@ -7,6 +7,7 @@ import type { ReturnInput } from "../../lib/sales";
 import type { TillPaymentOptions } from "../../lib/till";
 import {
   returnableOf,
+  returnTaxOf,
   returnValueOf,
   SALE_RETURN_REASONS,
   type Sale,
@@ -92,6 +93,9 @@ export default function SaleReturnSheet({
   // The same shared maths the server uses, so what is shown is what is paid.
   const value = money(
     picks.reduce((sum, entry) => sum + returnValueOf(entry.line, entry.quantity), 0),
+  );
+  const goodsTax = money(
+    picks.reduce((sum, entry) => sum + returnTaxOf(entry.line, entry.quantity), 0),
   );
 
   function problemWith(line: SaleLine): string | null {
@@ -338,7 +342,11 @@ export default function SaleReturnSheet({
                       {problem
                         ? problem
                         : chosen
-                          ? `Worth ${formatPrice(returnValueOf(line, quantity))}`
+                          ? `Worth ${formatPrice(returnValueOf(line, quantity))}${
+                              returnTaxOf(line, quantity) > 0
+                                ? ` · includes GST ${formatPrice(returnTaxOf(line, quantity))}`
+                                : ""
+                            }`
                           : line.returned
                             ? `${can} can come back · ${line.returned} already returned`
                             : `${can} of ${line.quantity} sold can come back`}
@@ -432,6 +440,7 @@ export default function SaleReturnSheet({
                   <span style={{ ...textStyle("data"), color: colors.ink }}>
                     {formatPrice(value)}
                   </span>
+                  {goodsTax > 0 ? ` · includes GST ${formatPrice(goodsTax)}` : ""}
                 </span>
               </div>
 

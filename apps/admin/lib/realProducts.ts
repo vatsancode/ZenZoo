@@ -10,6 +10,8 @@ export interface RealVariant {
   name: string;
   sku: string | null;
   basePrice: string;
+  gstRate: string;
+  gstIncluded: boolean;
   unitId: string;
   /** The unit's code, resolved server-side - for display, never typed freely. */
   unit: string;
@@ -21,6 +23,7 @@ export interface RealProduct {
   id: string;
   name: string;
   categoryId: string | null;
+  hsnCode: string | null;
   status: "active" | "archived";
   variants: RealVariant[];
   lowestPrice: string | null;
@@ -54,6 +57,8 @@ export interface CreateVariantInput {
   name: string;
   sku?: string;
   basePrice: number;
+  gstRate?: number;
+  gstIncluded?: boolean;
   /** Starting stock, recorded as a real opening-stock batch - omit for none. */
   openingQuantity?: number;
   /** Required alongside openingQuantity. */
@@ -93,6 +98,9 @@ export interface CreateProductInput {
   variantName?: string;
   sku?: string;
   basePrice: number;
+  gstRate?: number;
+  gstIncluded?: boolean;
+  hsnCode?: string;
   unitId: string;
   categoryId: string;
   /** Starting stock, recorded as a real opening-stock batch - omit for none. */
@@ -117,11 +125,14 @@ export async function createProduct(input: CreateProductInput): Promise<RealProd
       storeId,
       name: input.name,
       categoryId: input.categoryId,
+      hsnCode: input.hsnCode,
       variants: [
         {
           name: input.variantName?.trim() || input.name,
           sku: input.sku,
           basePrice: input.basePrice,
+          gstRate: input.gstRate,
+          gstIncluded: input.gstIncluded,
           unitId: input.unitId,
           openingQuantity: input.openingQuantity,
           openingUnitCost: input.openingUnitCost,
@@ -139,6 +150,7 @@ export async function createProduct(input: CreateProductInput): Promise<RealProd
 export interface UpdateProductInput {
   name: string;
   categoryId: string;
+  hsnCode?: string;
 }
 
 /** Renames/recategorizes a product - requires "stocks:edit". Returns the updated product, or an error message. */
@@ -163,6 +175,8 @@ export interface UpdateVariantInput {
   name: string;
   sku?: string;
   basePrice: number;
+  gstRate?: number;
+  gstIncluded?: boolean;
 }
 
 /** Edits one variant's name/SKU/price - requires "stocks:edit". Unit isn't editable here - see updateProductUnit. Returns the updated product, or an error message. */

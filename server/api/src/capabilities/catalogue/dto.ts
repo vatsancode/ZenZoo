@@ -7,6 +7,10 @@ export interface CatalogueItemDto {
   categoryName: string;
   /** custom = price agreed per order at the till; only made-to-order items can be custom. */
   pricing: "fixed" | "custom";
+  hsnCode: string | null;
+  /** The first active variant's GST - for editing a made-to-order item, which has only one. */
+  gstRate: string;
+  gstIncluded: boolean;
   /** Read-time projections over active variants - never stored, so they can't drift. */
   lowestPrice: string | null;
   variantCount: number;
@@ -26,8 +30,13 @@ interface CatalogueRow {
   category_id: string;
   pricing_mode: string;
   catalogue_enabled: boolean;
+  hsn_code: string | null;
   categories: { name: string };
-  variants: { base_price: { toString(): string } }[];
+  variants: {
+    base_price: { toString(): string };
+    gst_rate: { toString(): string };
+    gst_included: boolean;
+  }[];
 }
 
 export function toCatalogueItemDto(row: CatalogueRow): CatalogueItemDto {
@@ -39,6 +48,9 @@ export function toCatalogueItemDto(row: CatalogueRow): CatalogueItemDto {
     categoryId: row.category_id,
     categoryName: row.categories.name,
     pricing: row.pricing_mode === "custom" ? "custom" : "fixed",
+    hsnCode: row.hsn_code,
+    gstRate: row.variants[0]?.gst_rate.toString() ?? "0",
+    gstIncluded: row.variants[0]?.gst_included ?? false,
     lowestPrice: prices.length > 0 ? Math.min(...prices).toString() : null,
     variantCount: prices.length,
     enabled: row.catalogue_enabled,
@@ -53,6 +65,11 @@ export const CATALOGUE_SELECT = {
   category_id: true,
   pricing_mode: true,
   catalogue_enabled: true,
+  hsn_code: true,
   categories: { select: { name: true } },
-  variants: { where: { status: "active" }, select: { base_price: true } },
+  variants: {
+    where: { status: "active" },
+    select: { base_price: true, gst_rate: true, gst_included: true },
+    orderBy: { created_at: "asc" },
+  },
 } as const;

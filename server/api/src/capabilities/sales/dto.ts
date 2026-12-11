@@ -1,3 +1,4 @@
+import { returnTaxes, toPaise } from "@zenzoo/pricing";
 import { addQuantities, toQuantity, toThousandths } from "../../shared/quantity";
 
 export interface SaleLineDto {
@@ -27,6 +28,10 @@ export interface SaleLineDto {
   cost: string;
   /** How many units the customer has brought back, across completed returns. */
   returned: number;
+  /** GST on the line as sold: its rate, whether it was inside the price, and the tax. */
+  gstRate: string;
+  gstIncluded: boolean;
+  tax: string;
 }
 
 export interface SaleReturnDto {
@@ -45,6 +50,10 @@ export interface SaleReturnDto {
   refundAccountId: string | null;
   refundAccountName: string | null;
   items: { saleItemId: string; quantity: number; value: string }[];
+  /** GST inside the goods that came back. */
+  goodsTax: string;
+  /** GST given back with the refund: the goods' GST in the same share as the money. */
+  refundTax: string;
 }
 
 export interface SalePaymentDto {
@@ -84,6 +93,11 @@ export interface SaleDto {
   billDiscount: string;
   discountReason: string | null;
   total: string;
+  /** All GST on the bill (CGST and SGST are half each). */
+  tax: string;
+  /** The store's GST details it was sold under; null when sold without GST. */
+  gstin: string | null;
+  gstBusinessName: string | null;
   /** Why it was cancelled, for a voided sale. */
   voidReason: string | null;
   lines: SaleLineDto[];
@@ -124,6 +138,9 @@ interface SaleRow {
   discount_reason: string | null;
   void_reason: string | null;
   total_amount: Money;
+  tax_amount: Money;
+  gstin: string | null;
+  gst_business_name: string | null;
   sale_returns: {
     id: string;
     return_number: string | null;
@@ -148,6 +165,9 @@ interface SaleRow {
     line_discount_type: string | null;
     line_discount_value: Money | null;
     line_total: Money;
+    tax_amount: Money;
+    gst_rate: Money;
+    gst_included: boolean;
     variants: {
       name: string;
       sku: string | null;
@@ -181,6 +201,29 @@ export function toSaleDto(row: SaleRow): SaleDto {
       );
     }
   }
+  // Same-moment returns (only possible inside one transaction) fall back to their slip numbers.
+  const returns = [...row.sale_returns].sort(
+    (a, b) =>
+      a.created_at.getTime() - b.created_at.getTime() ||
+      (a.return_number ?? "").localeCompare(b.return_number ?? ""),
+  );
+  const taxes = returnTaxes(
+    row.sale_items.map((item) => ({
+      id: item.id,
+      quantity: toQuantity(item.quantity),
+      total: toPaise(item.line_total.toFixed(2)),
+      tax: toPaise(item.tax_amount.toFixed(2)),
+    })),
+    returns.map((ret) => ({
+      items: ret.sale_return_items.map((item) => ({
+        saleItemId: item.sale_item_id,
+        quantity: toQuantity(item.quantity),
+      })),
+      value: toPaise(ret.value_amount.toFixed(2)),
+      refund: toPaise(ret.refund_amount.toFixed(2)),
+    })),
+  );
+  const paise = (value: number) => (value / 100).toFixed(2);
   return {
     id: row.id,
     number: row.sale_number,
@@ -206,6 +249,9 @@ export function toSaleDto(row: SaleRow): SaleDto {
     discountReason: row.discount_reason,
     voidReason: row.void_reason,
     total: rupees(row.total_amount),
+    tax: rupees(row.tax_amount),
+    gstin: row.gstin,
+    gstBusinessName: row.gst_business_name,
     lines: row.sale_items.map((item) => {
       // Cost in paise so summing several batches stays exact (unit_cost has two decimals).
       // A part of a unit (0.25 kg) costs a part of a paisa, so each batch's share is rounded.
@@ -239,6 +285,9 @@ export function toSaleDto(row: SaleRow): SaleDto {
         lineTotal: rupees(item.line_total),
         cost: (costPaise / 100).toFixed(2),
         returned: returnedByItem.get(item.id) ?? 0,
+        gstRate: rupees(item.gst_rate),
+        gstIncluded: item.gst_included,
+        tax: rupees(item.tax_amount),
       };
     }),
     payments: row.sale_payments.map((payment) => ({
@@ -251,32 +300,27 @@ export function toSaleDto(row: SaleRow): SaleDto {
       amount: rupees(payment.amount),
       reference: payment.reference,
     })),
-    // Same-moment returns (only possible inside one transaction) fall back to their slip numbers.
-    returns: [...row.sale_returns]
-      .sort(
-        (a, b) =>
-          a.created_at.getTime() - b.created_at.getTime() ||
-          (a.return_number ?? "").localeCompare(b.return_number ?? ""),
-      )
-      .map((ret) => ({
-        id: ret.id,
-        number: ret.return_number,
-        createdAt: ret.created_at.toISOString(),
-        reason: ret.reason,
-        note: ret.note,
-        refundMode:
-          ret.refund_mode === "money" ? "money" : ret.refund_mode === "credit" ? "credit" : "none",
-        value: rupees(ret.value_amount),
-        refundAmount: rupees(ret.refund_amount),
-        refundMethodCode: ret.payment_methods?.code ?? null,
-        refundAccountId: ret.refund_account_id,
-        refundAccountName: ret.payment_accounts?.name ?? null,
-        items: ret.sale_return_items.map((item) => ({
-          saleItemId: item.sale_item_id,
-          quantity: toQuantity(item.quantity),
-          value: rupees(item.value_amount),
-        })),
+    returns: returns.map((ret, index) => ({
+      id: ret.id,
+      number: ret.return_number,
+      createdAt: ret.created_at.toISOString(),
+      reason: ret.reason,
+      note: ret.note,
+      refundMode:
+        ret.refund_mode === "money" ? "money" : ret.refund_mode === "credit" ? "credit" : "none",
+      value: rupees(ret.value_amount),
+      refundAmount: rupees(ret.refund_amount),
+      refundMethodCode: ret.payment_methods?.code ?? null,
+      refundAccountId: ret.refund_account_id,
+      refundAccountName: ret.payment_accounts?.name ?? null,
+      items: ret.sale_return_items.map((item) => ({
+        saleItemId: item.sale_item_id,
+        quantity: toQuantity(item.quantity),
+        value: rupees(item.value_amount),
       })),
+      goodsTax: paise(taxes[index]!.goodsTax),
+      refundTax: paise(taxes[index]!.refundedTax),
+    })),
   };
 }
 
@@ -304,6 +348,9 @@ export const SALE_SELECT = {
   discount_reason: true,
   void_reason: true,
   total_amount: true,
+  tax_amount: true,
+  gstin: true,
+  gst_business_name: true,
   // Completed returns only - a draft exists only inside the transaction that makes it.
   sale_returns: {
     where: { status: "completed" },
@@ -340,6 +387,9 @@ export const SALE_SELECT = {
       line_discount_type: true,
       line_discount_value: true,
       line_total: true,
+      tax_amount: true,
+      gst_rate: true,
+      gst_included: true,
       variants: {
         select: {
           name: true,

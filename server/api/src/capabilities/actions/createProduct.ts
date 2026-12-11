@@ -5,8 +5,9 @@ import { assertStoreAccess } from "../../shared/storeAccess";
 import { PRODUCT_SELECT, toProductDto, type ProductDto } from "../products/dto";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "../products/sku";
 import { recordOpeningStock } from "../stocks/openingStock";
+import { hsnData, variantGstData, type VariantGstInput } from "../products/gst";
 
-export interface CreateProductVariantInput {
+export interface CreateProductVariantInput extends VariantGstInput {
   name: string;
   sku?: string;
   basePrice: number;
@@ -21,6 +22,7 @@ export interface CreateProductInput {
   storeId: string;
   name: string;
   categoryId: string;
+  hsnCode?: string | null;
   /** When any variant carries opening stock - defaults to today if omitted. */
   openingStockDate?: string;
   /**
@@ -57,6 +59,8 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
       }
     }
     const openingStockDate = input.openingStockDate;
+    const hsn = hsnData(input.hsnCode);
+    const gst = input.variants.map(variantGstData);
 
     const generatesSku = input.variants.some((variant) => !variant.sku?.trim());
 
@@ -95,6 +99,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
               kind: "product",
               category_id: input.categoryId,
               is_sellable: store.catalogue_auto_import,
+              ...hsn,
             },
             select: { id: true },
           });
@@ -102,7 +107,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
           // One create per line, not createMany - a variant carrying opening
           // stock needs its own real id straight away, to record that stock
           // against, and createMany doesn't hand back the rows it just made.
-          for (const variant of input.variants) {
+          for (const [index, variant] of input.variants.entries()) {
             const created = await tx.variants.create({
               data: {
                 tenant_id: actor.tenantId,
@@ -114,6 +119,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
                   (await generateSku(tx, actor.tenantId, name, variant.name)),
                 base_price: variant.basePrice,
                 unit_id: variant.unitId,
+                ...gst[index],
               },
               select: { id: true },
             });

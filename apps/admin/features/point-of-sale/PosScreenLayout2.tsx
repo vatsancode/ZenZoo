@@ -72,6 +72,8 @@ export default function PosScreenLayout2() {
 
         <div style={{ position: "sticky", top: spacing[6] }}>
           <PosCartPanel
+            billValue={billValue}
+            billType={billType}
             lines={sale.lines}
             onLineChange={sale.changeLine}
             onRemove={sale.removeLine}
@@ -80,7 +82,8 @@ export default function PosScreenLayout2() {
         </div>
       </div>
 
-      <div style={{ marginTop: "auto" }}>
+      {/* Sticky here, not on the bar: a wrapper only as tall as the bar leaves it no room to stick. */}
+      <div style={{ marginTop: "auto", position: "sticky", bottom: spacing[6], zIndex: 5 }}>
         <PosBillBar
           lines={sale.lines}
           billValue={billValue}

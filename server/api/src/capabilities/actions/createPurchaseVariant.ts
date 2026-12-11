@@ -5,8 +5,9 @@ import {
   type PurchasableProductDto,
 } from "../products/purchasableDto";
 import { addVariant } from "../products/addVariant";
+import type { VariantGstInput } from "../products/gst";
 
-export interface CreatePurchaseVariantInput {
+export interface CreatePurchaseVariantInput extends VariantGstInput {
   sellableId: string;
   name: string;
   sku?: string;
@@ -38,6 +39,8 @@ export const createPurchaseVariant = defineCapability<
         name: input.name,
         sku: input.sku,
         basePrice: input.basePrice,
+        gstRate: input.gstRate,
+        gstIncluded: input.gstIncluded,
       },
       async (tx, sellableId) => {
         const row = await tx.sellables.findUniqueOrThrow({

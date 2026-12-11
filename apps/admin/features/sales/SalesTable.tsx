@@ -311,6 +311,20 @@ export default function SalesTable() {
                 Needs attention · {attention}
               </Link>
             ) : null}
+            <Link
+              href="/sales/gst"
+              style={{
+                ...textStyle("callout"),
+                fontWeight: 600,
+                color: colors.ink,
+                padding: `${spacing[2]}px ${spacing[3]}px`,
+                border: `1px solid ${colors.border}`,
+                borderRadius: radius.full,
+                textDecoration: "none",
+              }}
+            >
+              GST report
+            </Link>
             <Button
               type="button"
               variant="secondary"

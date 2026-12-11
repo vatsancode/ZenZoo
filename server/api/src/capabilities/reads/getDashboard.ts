@@ -1,3 +1,4 @@
+import { returnTaxes, toPaise } from "@zenzoo/pricing";
 import { UserFacingError } from "../../shared/errors";
 import { z } from "zod";
 import { defineCapability } from "../capability";
@@ -148,10 +149,13 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
           discount_amount: true,
           bill_discount_amount: true,
           total_amount: true,
+          tax_amount: true,
           sale_returns: {
             where: { status: "completed" },
+            orderBy: [{ created_at: "asc" }, { return_number: "asc" }],
             select: {
               refund_amount: true,
+              value_amount: true,
               sale_return_items: { select: { sale_item_id: true, quantity: true } },
             },
           },
@@ -159,6 +163,9 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
             select: {
               id: true,
               quantity: true,
+              tax_amount: true,
+              line_total: true,
+              gst_included: true,
               unit_price: true,
               discount_amount: true,
               bill_discount_share: true,
@@ -191,7 +198,25 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
             }
           }
           const billDiscount = num(sale.bill_discount_amount);
+          // GST given back with refunds, so what is still owed to the government is known.
+          const taxBack = returnTaxes(
+            sale.sale_items.map((item) => ({
+              id: item.id,
+              quantity: toQuantity(item.quantity),
+              total: toPaise(item.line_total.toFixed(2)),
+              tax: toPaise(item.tax_amount.toFixed(2)),
+            })),
+            sale.sale_returns.map((ret) => ({
+              items: ret.sale_return_items.map((item) => ({
+                saleItemId: item.sale_item_id,
+                quantity: toQuantity(item.quantity),
+              })),
+              value: toPaise(ret.value_amount.toFixed(2)),
+              refund: toPaise(ret.refund_amount.toFixed(2)),
+            })),
+          ).reduce((sum, ret) => sum + ret.refundedTax, 0);
           return {
+            taxKept: round(num(sale.tax_amount) - taxBack / 100),
             day: dayOf(sale.sold_at),
             total: num(sale.total_amount),
             refunded: round(
@@ -222,6 +247,7 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
                 unitPrice: num(item.unit_price),
                 ownDiscount: round(num(item.discount_amount) - num(item.bill_discount_share)),
                 cost: costPaise / 100,
+                includedTax: item.gst_included ? num(item.tax_amount) : 0,
               };
             }),
           };

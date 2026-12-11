@@ -18,6 +18,9 @@ export interface TillItemDto {
   categoryName: string;
   kind: "product" | "made_to_order";
   price: string;
+  /** Percent. "0" while the store's GST is off. */
+  gstRate: string;
+  gstIncluded: boolean;
   /** Made-to-order items priced per order - price is entered at the till. */
   customPrice: boolean;
   unit: string;
@@ -47,6 +50,10 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
     await assertStoreAccess(actor, input.storeId);
 
     return runInTenantContext(actor, async (tx) => {
+      const store = await tx.stores.findFirstOrThrow({
+        where: { id: input.storeId, tenant_id: actor.tenantId },
+        select: { gst_enabled: true },
+      });
       const sellables = await tx.sellables.findMany({
         where: {
           tenant_id: actor.tenantId,
@@ -71,6 +78,8 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
               name: true,
               sku: true,
               base_price: true,
+              gst_rate: true,
+              gst_included: true,
               units: { select: { code: true, allow_decimals: true } },
               inventory_batches: {
                 where: { available_quantity: { gt: 0 } },
@@ -95,6 +104,8 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
             kind: isProduct ? "product" : "made_to_order",
             price: variant.base_price.toString(),
             customPrice: sellable.pricing_mode === "custom",
+            gstRate: store.gst_enabled ? variant.gst_rate.toString() : "0",
+            gstIncluded: store.gst_enabled && variant.gst_included,
             unit: variant.units.code,
             unitAllowsDecimals: variant.units.allow_decimals,
             onHand: isProduct

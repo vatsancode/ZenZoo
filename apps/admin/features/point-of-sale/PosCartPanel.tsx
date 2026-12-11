@@ -4,13 +4,21 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Card, Icon, IconButton, Input, textStyle } from "@zenzoo/ui-web";
 import { addQuantities } from "@zenzoo/pricing";
 import { useState } from "react";
-import { lineDiscount, lineNet, type CartLine } from "../sales/sales";
+import {
+  lineDiscount,
+  lineGstLabels,
+  lineNet,
+  type CartLine,
+  type DiscountType,
+} from "../sales/sales";
 import { formatPrice } from "../../lib/stock-display";
 import { UnitToggle } from "./PosLines";
 import QuantityStepper from "./QuantityStepper";
 
 interface PosCartPanelProps {
   lines: CartLine[];
+  billValue: string;
+  billType: DiscountType;
   onLineChange: (sku: string, patch: Partial<CartLine>) => void;
   onRemove: (sku: string) => void;
   onClear: () => void;
@@ -22,6 +30,8 @@ interface PosCartPanelProps {
  */
 export default function PosCartPanel({
   lines,
+  billValue,
+  billType,
   onLineChange,
   onRemove,
   onClear,
@@ -29,6 +39,7 @@ export default function PosCartPanel({
   const { colors, radius, spacing } = useTheme();
   const [openSku, setOpenSku] = useState<string | null>(null);
   const units = addQuantities(...lines.map((line) => line.quantity));
+  const gstLabels = lineGstLabels(lines, billValue, billType);
 
   return (
     <Card>
@@ -84,7 +95,7 @@ export default function PosCartPanel({
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: spacing[3] }}>
-          {lines.map((line) => {
+          {lines.map((line, index) => {
             const off = lineDiscount(line);
             // A price still to be typed keeps its line open, so it can't be missed.
             const needsPrice = line.customPrice === true && line.unitPrice <= 0;
@@ -129,17 +140,29 @@ export default function PosCartPanel({
                     >
                       {line.quantity}×
                     </span>
-                    <span
-                      style={{
-                        ...textStyle("bodyMedium"),
-                        flex: 1,
-                        minWidth: 0,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {line.name}
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span
+                        style={{
+                          ...textStyle("bodyMedium"),
+                          display: "block",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {line.name}
+                      </span>
+                      {gstLabels[index] ? (
+                        <span
+                          style={{
+                            ...textStyle("caption"),
+                            display: "block",
+                            color: colors.inkMuted,
+                          }}
+                        >
+                          {gstLabels[index]}
+                        </span>
+                      ) : null}
                     </span>
                     <span style={{ flex: "none", textAlign: "right" }}>
                       <span style={{ ...textStyle("data"), display: "block" }}>

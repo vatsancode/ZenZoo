@@ -3,6 +3,9 @@ export interface VariantDto {
   name: string;
   sku: string | null;
   basePrice: string;
+  /** Percent, e.g. "5" or "12.5". */
+  gstRate: string;
+  gstIncluded: boolean;
   unitId: string;
   /** The unit's code, resolved via the real join - for display, never typed freely. */
   unit: string;
@@ -16,6 +19,7 @@ export interface ProductDto {
   storeId: string;
   name: string;
   categoryId: string | null;
+  hsnCode: string | null;
   status: "active" | "archived";
   variants: VariantDto[];
   /** Read-time projections - never stored, so they can't drift from the variant rows. */
@@ -28,6 +32,8 @@ interface VariantRow {
   name: string;
   sku: string | null;
   base_price: { toString(): string };
+  gst_rate: { toString(): string };
+  gst_included: boolean;
   unit_id: string;
   units: { code: string; allow_decimals: boolean };
   status: string;
@@ -38,6 +44,7 @@ interface SellableRow {
   store_id: string;
   name: string;
   category_id: string | null;
+  hsn_code: string | null;
   status: string;
   variants: VariantRow[];
 }
@@ -48,6 +55,8 @@ export function toVariantDto(row: VariantRow): VariantDto {
     name: row.name,
     sku: row.sku,
     basePrice: row.base_price.toString(),
+    gstRate: row.gst_rate.toString(),
+    gstIncluded: row.gst_included,
     unitId: row.unit_id,
     unit: row.units.code,
     unitAllowsDecimals: row.units.allow_decimals,
@@ -65,6 +74,7 @@ export function toProductDto(row: SellableRow): ProductDto {
     storeId: row.store_id,
     name: row.name,
     categoryId: row.category_id,
+    hsnCode: row.hsn_code,
     status: row.status === "active" ? "active" : "archived",
     variants,
     lowestPrice: activePrices.length > 0 ? Math.min(...activePrices).toString() : null,
@@ -77,6 +87,8 @@ export const VARIANT_SELECT = {
   name: true,
   sku: true,
   base_price: true,
+  gst_rate: true,
+  gst_included: true,
   unit_id: true,
   units: { select: { code: true, allow_decimals: true } },
   status: true,
@@ -87,6 +99,7 @@ export const PRODUCT_SELECT = {
   store_id: true,
   name: true,
   category_id: true,
+  hsn_code: true,
   status: true,
   variants: { select: VARIANT_SELECT, orderBy: { created_at: "asc" } },
 } as const;

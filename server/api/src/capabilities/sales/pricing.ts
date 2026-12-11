@@ -1,6 +1,7 @@
 import { UserFacingError } from "../../shared/errors";
 import {
   priceCart,
+  type LineGst,
   PricingError,
   toPaise,
   toRupees,
@@ -45,11 +46,16 @@ export interface ResolvedLine {
   quantity: number;
   unitPrice: Paise;
   discount: Discount | undefined;
+  /** Set only while the store's GST is on. */
+  gst: LineGst | undefined;
+  hsnCode: string | null;
   /** The discount exactly as typed, kept on the sale. */
   typedDiscount: { type: "amount" | "percent"; value: number } | undefined;
 }
 
 export interface PricedSale {
+  /** The store's GST details for the bill, or null when its GST is off. */
+  storeGst: { gstin: string; businessName: string; address: string } | null;
   lines: ResolvedLine[];
   cart: PricedCart;
   billDiscount: Discount | undefined;
@@ -102,6 +108,15 @@ export async function priceSale(
   if (input.lines.length > MAX_LINES)
     throw new UserFacingError(`A sale can have at most ${MAX_LINES} lines.`);
 
+  const store = await tx.stores.findFirstOrThrow({
+    where: { id: input.storeId, tenant_id: actor.tenantId },
+    select: { gst_enabled: true, gstin: true, gst_business_name: true, gst_address: true },
+  });
+  // The database only lets GST be on with all three details filled in.
+  const storeGst = store.gst_enabled
+    ? { gstin: store.gstin!, businessName: store.gst_business_name!, address: store.gst_address! }
+    : null;
+
   const variantIds = [...new Set(input.lines.map((line) => line.variantId))];
   const variants = await tx.variants.findMany({
     where: { id: { in: variantIds }, tenant_id: actor.tenantId, store_id: input.storeId },
@@ -110,6 +125,8 @@ export async function priceSale(
       name: true,
       sku: true,
       base_price: true,
+      gst_rate: true,
+      gst_included: true,
       status: true,
       sellables: {
         select: {
@@ -119,6 +136,7 @@ export async function priceSale(
           status: true,
           is_sellable: true,
           pricing_mode: true,
+          hsn_code: true,
           variants: { where: { status: "active" }, select: { id: true } },
         },
       },
@@ -166,6 +184,10 @@ export async function priceSale(
       sku: variant.sku,
       quantity: line.quantity,
       unitPrice,
+      gst: storeGst
+        ? { rate: Number(variant.gst_rate.toString()), included: variant.gst_included }
+        : undefined,
+      hsnCode: storeGst ? sellable.hsn_code : null,
       discount: read?.discount,
       typedDiscount: read?.typed,
     };
@@ -179,6 +201,7 @@ export async function priceSale(
         unitPrice: line.unitPrice,
         quantity: line.quantity,
         discount: line.discount,
+        gst: line.gst,
       })),
       billDiscount: bill?.discount,
     });
@@ -187,5 +210,5 @@ export async function priceSale(
     throw error;
   }
 
-  return { lines, cart, billDiscount: bill?.discount, typedBillDiscount: bill?.typed };
+  return { storeGst, lines, cart, billDiscount: bill?.discount, typedBillDiscount: bill?.typed };
 }

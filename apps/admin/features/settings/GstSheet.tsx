@@ -26,7 +26,7 @@ const EMPTY: GstDetails = { enabled: false, gstin: "", businessName: "", address
 
 /** A store's GST switch and the details a GST bill carries. Can be opened and changed any time. */
 export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const [details, setDetails] = useState<GstDetails>(EMPTY);
   const [errors, setErrors] = useState<GstErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -128,6 +128,22 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
             onChange={(enabled) => change({ enabled })}
           />
         </div>
+
+        {details.enabled ? (
+          <div
+            role="note"
+            style={{
+              ...textStyle("footnote"),
+              color: colors.warning,
+              padding: `${spacing[3]}px ${spacing[4]}px`,
+              border: `1px solid ${colors.border}`,
+              borderRadius: radius.md,
+            }}
+          >
+            <strong>GST applies to admin billing only.</strong> Sales on the till app are billed
+            without GST, and they don&apos;t appear in the GST report.
+          </div>
+        ) : null}
 
         {showFields ? (
           <>

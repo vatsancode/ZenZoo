@@ -3,9 +3,10 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { PRODUCT_SELECT, toProductDto, type ProductDto } from "../products/dto";
+import { variantGstData, type VariantGstInput } from "../products/gst";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "../products/sku";
 
-export interface UpdateVariantInput {
+export interface UpdateVariantInput extends VariantGstInput {
   id: string;
   name: string;
   sku?: string;
@@ -13,7 +14,7 @@ export interface UpdateVariantInput {
 }
 
 /**
- * Edits one variant's name/SKU/price. Status is a separate capability - see
+ * Edits one variant's name/SKU/price/GST. Status is a separate capability - see
  * setVariantStatus. Unit isn't editable here at all - every variant under a
  * product shares one, changed for all of them at once by setProductUnit.
  */
@@ -25,6 +26,8 @@ export const updateVariant = defineCapability<UpdateVariantInput, ProductDto>({
     const name = input.name.trim();
     if (!name) throw new UserFacingError("Give the variant a name.");
     if (input.basePrice < 0) throw new UserFacingError("Price can't be negative.");
+
+    const gst = variantGstData(input);
 
     // A variant never ends up without a SKU: clearing it (or editing an older variant that
     // never had one) generates one, the same way creating does.
@@ -48,6 +51,7 @@ export const updateVariant = defineCapability<UpdateVariantInput, ProductDto>({
                 input.sku?.trim() ||
                 (await generateSku(tx, actor.tenantId, existing.sellables.name, name)),
               base_price: input.basePrice,
+              ...gst,
             },
           });
 

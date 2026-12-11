@@ -46,6 +46,7 @@ export const createMadeToOrderItem = defineCapability<CreateMadeToOrderItemInput
             category_id: fields.categoryId,
             is_sellable: true,
             pricing_mode: fields.pricing,
+            ...fields.hsn,
           },
           select: { id: true },
         });
@@ -57,6 +58,7 @@ export const createMadeToOrderItem = defineCapability<CreateMadeToOrderItemInput
             name: fields.name,
             base_price: fields.price,
             unit_id: unit.id,
+            ...fields.gst,
           },
         });
 

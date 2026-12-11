@@ -107,3 +107,21 @@ export function checkGst(details: GstDetails): GstErrors {
   }
   return errors;
 }
+
+// GST on an item (docs/gst-plan.md): a rate per variant, an HSN code per product.
+
+/** Why this isn't a usable GST rate, or null: 0 to 100, with up to two decimals. */
+export function gstRateProblem(rate: unknown): string | null {
+  if (typeof rate !== "number" || !Number.isFinite(rate)) return "Enter the GST rate.";
+  if (rate < 0 || rate > 100) return "GST must be between 0 and 100%.";
+  if (Number(rate.toFixed(2)) !== rate) return "GST can have two decimals at most.";
+  return null;
+}
+
+/** Why this isn't an HSN code, or null. Empty is fine: the code is optional. */
+export function hsnProblem(code: string): string | null {
+  const value = code.trim();
+  return value === "" || /^(\d{4}|\d{6}|\d{8})$/.test(value)
+    ? null
+    : "An HSN code has 4, 6 or 8 digits.";
+}

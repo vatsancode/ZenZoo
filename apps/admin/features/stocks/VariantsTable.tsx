@@ -32,6 +32,8 @@ function toSheetVariant(variant: RealVariant, stock: Record<string, number> | nu
     name: variant.name,
     sku: variant.sku ?? "",
     price: Number(variant.basePrice),
+    gstRate: Number(variant.gstRate),
+    gstIncluded: variant.gstIncluded,
     purchasePrice: 0,
     quantity: stock?.[variant.id] ?? 0,
     unit: variant.unitId,
@@ -82,11 +84,15 @@ export default function VariantsTable({ productId }: { productId: string }) {
           name: input.name,
           sku: input.sku.trim() === "" ? undefined : input.sku,
           basePrice: input.price,
+          gstRate: input.gstRate,
+          gstIncluded: input.gstIncluded,
         })
       : await createVariant(product.id, {
           name: input.name,
           sku: input.sku.trim() === "" ? undefined : input.sku,
           basePrice: input.price,
+          gstRate: input.gstRate,
+          gstIncluded: input.gstIncluded,
           openingQuantity: input.quantity || undefined,
           openingUnitCost: input.quantity ? input.purchasePrice : undefined,
         });
@@ -123,6 +129,17 @@ export default function VariantsTable({ productId }: { productId: string }) {
       header: "Selling price",
       render: (variant) => (
         <span style={textStyle("data")}>{formatPrice(Number(variant.basePrice))}</span>
+      ),
+    },
+    {
+      key: "gst",
+      header: "GST",
+      render: (variant) => (
+        <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+          {Number(variant.gstRate)
+            ? `${Number(variant.gstRate)}% ${variant.gstIncluded ? "incl." : "excl."}`
+            : "—"}
+        </span>
       ),
     },
     {

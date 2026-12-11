@@ -15,6 +15,9 @@ export interface TillItem {
   kind: "product" | "made_to_order";
   price: string;
   customPrice: boolean;
+  /** "0" while the store's GST is off. */
+  gstRate: string;
+  gstIncluded: boolean;
   unit: string;
   unitAllowsDecimals: boolean;
   /** null for made-to-order items, which aren't counted. */

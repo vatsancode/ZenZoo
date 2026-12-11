@@ -15,6 +15,7 @@ import {
   salePaymentLabel,
   saleLineNet,
   saleProfitOf,
+  savedLineGstLabel,
   type Sale,
 } from "./sales";
 import { formatDate, formatPrice } from "../../lib/stock-display";
@@ -162,6 +163,15 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
   const discount = saleDiscountTotal(sale);
   const units = sale.lines.reduce((sum, line) => sum + line.quantity, 0);
   const hasLineDiscount = sale.lines.some((line) => line.discount > 0);
+  // GST added on top of prices is billed as CGST + SGST; GST inside prices is only noted.
+  const addedTax = sale.lines.reduce(
+    (sum, line) => sum + (line.gstIncluded ? 0 : (line.tax ?? 0)),
+    0,
+  );
+  const includedTax = sale.lines.reduce(
+    (sum, line) => sum + (line.gstIncluded ? (line.tax ?? 0) : 0),
+    0,
+  );
   const columns = `minmax(0, 1fr) 80px 110px ${hasLineDiscount ? "110px " : ""}120px`;
 
   return (
@@ -335,6 +345,11 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
                     {line.code}
                   </div>
                 ) : null}
+                {savedLineGstLabel(line) ? (
+                  <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                    {savedLineGstLabel(line)}
+                  </div>
+                ) : null}
               </div>
               <span style={textStyle("data")}>
                 {line.quantity} {line.unit}
@@ -436,6 +451,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
                       : ret.refund.mode === "credit"
                         ? `${formatPrice(ret.refund.amount)} kept on ${sale.customerName}'s account`
                         : "Nothing paid back"}
+                    {ret.refundTax ? ` · includes GST ${formatPrice(ret.refundTax)}` : ""}
                   </span>
                 </div>
               </div>
@@ -543,6 +559,12 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
             {sale.billDiscount > 0 ? (
               <Line label="Bill discount" value={`- ${formatPrice(sale.billDiscount)}`} />
             ) : null}
+            {addedTax > 0 ? (
+              <>
+                <Line label="CGST" value={formatPrice(addedTax / 2)} />
+                <Line label="SGST" value={formatPrice(addedTax / 2)} />
+              </>
+            ) : null}
             <hr
               style={{
                 width: "100%",
@@ -553,6 +575,17 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
               }}
             />
             <Line label="Total" value={formatPrice(sale.total)} strong />
+            {includedTax > 0 ? (
+              <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                Includes {formatPrice(includedTax)} GST already in prices
+              </div>
+            ) : null}
+            {sale.gstin ? (
+              <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                Sold under GSTIN {sale.gstin}
+                {sale.gstBusinessName ? ` · ${sale.gstBusinessName}` : ""}
+              </div>
+            ) : null}
             {refunded > 0 ? (
               <>
                 <Line label="Refunded or credited" value={`- ${formatPrice(refunded)}`} />

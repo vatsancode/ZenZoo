@@ -38,6 +38,12 @@ function describeChanges(cart: CartLine[], fresh: SellableUnit[]): string[] {
         `${line.name}: price changed from ${formatPrice(line.unitPrice)} to ${formatPrice(unit.price)}.`,
       );
     }
+    if (
+      unit.gstRate !== (line.gstRate ?? 0) ||
+      (unit.gstRate > 0 && unit.gstIncluded !== line.gstIncluded)
+    ) {
+      out.push(`${line.name}: GST changed.`);
+    }
     if (unit.stock < line.quantity) {
       out.push(
         unit.stock <= 0
@@ -133,6 +139,8 @@ export function usePosSale() {
           quantity: unit.service ? 1 : Math.min(1, unit.stock),
           stock: unit.stock,
           unitCost: unit.unitCost,
+          gstRate: unit.gstRate,
+          gstIncluded: unit.gstIncluded,
           service: unit.service,
           customPrice: unit.customPrice,
           priceValue: unit.customPrice ? "" : undefined,
@@ -201,6 +209,8 @@ export function usePosSale() {
                 ...line,
                 unitPrice: line.customPrice ? line.unitPrice : unit.price,
                 stock: unit.stock,
+                gstRate: unit.gstRate,
+                gstIncluded: unit.gstIncluded,
                 quantity: capped > 0 ? capped : 1,
                 quantityValue: capped === line.quantity ? line.quantityValue : undefined,
               };

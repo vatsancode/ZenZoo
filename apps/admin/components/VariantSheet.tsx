@@ -6,6 +6,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { priceProblem, quantityProblem, toPrice } from "../features/stocks/stock-validation";
 import type { Variant, VariantInput } from "../features/stocks/stocks";
 import FormField from "./FormField";
+import GstFields, { NO_GST, gstPayload, gstProblem } from "./GstFields";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
 interface VariantSheetProps {
@@ -24,7 +25,7 @@ interface VariantSheetProps {
 }
 
 // Enter moves to the next field, or saves from the last one.
-const ORDER = ["variant-name", "variant-sku", "variant-price", "variant-purchase-price", "variant-quantity"];
+const ORDER = ["variant-name", "variant-sku", "variant-price", "variant-gst", "variant-purchase-price", "variant-quantity"];
 
 function focusField(id: string) {
   document.getElementById(id)?.focus();
@@ -46,6 +47,7 @@ export default function VariantSheet({
   const [quantity, setQuantity] = useState("");
   const [price, setPrice] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
+  const [gst, setGst] = useState(NO_GST);
   const [skuError, setSkuError] = useState<{ sku: string; message: string } | null>(null);
   const [touched, setTouched] = useState(false);
   const { busy: submitting, run: runSave } = useSingleFlight();
@@ -57,6 +59,7 @@ export default function VariantSheet({
       setQuantity("");
       setPrice("");
       setPurchasePrice("");
+      setGst(NO_GST);
       setSkuError(null);
       setTouched(false);
     } else if (variant) {
@@ -64,6 +67,7 @@ export default function VariantSheet({
       setSku(variant.sku);
       setQuantity(String(variant.quantity));
       setPrice(variant.price ? String(variant.price) : "");
+      setGst({ rate: String(variant.gstRate ?? 0), included: variant.gstIncluded ?? false });
     }
   }, [open, variant]);
 
@@ -87,7 +91,7 @@ export default function VariantSheet({
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
 
-  const valid = !nameError && !quantityError && !priceError && !purchasePriceError;
+  const valid = !nameError && !quantityError && !priceError && !purchasePriceError && !gstProblem(gst);
 
   function submit() {
     return runSave(async () => {
@@ -100,6 +104,7 @@ export default function VariantSheet({
         // Unit is inherited from the product, not picked here - see createVariant/setProductUnit.
         unit: variant?.unit ?? "",
         price: toPrice(price),
+        ...gstPayload(gst),
         purchasePrice: variant ? variant.purchasePrice : toPrice(purchasePrice),
       });
       if (clash) {
@@ -228,6 +233,15 @@ export default function VariantSheet({
               />
             </FormField>
           )}
+
+          <GstFields
+            idPrefix="variant"
+            span={12}
+            value={gst}
+            onChange={setGst}
+            price={price}
+            onKeyDown={enterFrom("variant-gst")}
+          />
 
           {isEditing ? null : (
             <FormField

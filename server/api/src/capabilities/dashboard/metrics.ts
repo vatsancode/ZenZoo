@@ -23,6 +23,8 @@ export interface DashboardLine {
   ownDiscount: number;
   /** What all `quantity` units cost to buy, from the batches they came out of. */
   cost: number;
+  /** GST inside the line's price (owed, so not profit). 0 when GST was added on top or absent. */
+  includedTax?: number;
 }
 
 export interface DashboardSale {
@@ -31,6 +33,8 @@ export interface DashboardSale {
   total: number;
   /** What was paid back or credited across completed returns. */
   refunded: number;
+  /** GST collected and not given back: owed to the government, so never profit. 0 if absent. */
+  taxKept?: number;
   subtotal: number;
   /** Discounts on the lines themselves. */
   lineDiscounts: number;
@@ -78,7 +82,7 @@ function profitOf(sale: DashboardSale): number {
       sum + (line.quantity > 0 ? (line.cost / line.quantity) * (line.quantity - line.returned) : 0),
     0,
   );
-  return round(sale.total - sale.refunded - cost);
+  return round(sale.total - sale.refunded - (sale.taxKept ?? 0) - cost);
 }
 
 export interface Totals {
@@ -198,7 +202,7 @@ export interface CategoryRow {
  * sales total.
  */
 export function categoryBreakdown(sales: DashboardSale[], range: DateRange): CategoryRow[] {
-  const rows = new Map<string, { units: number; revenue: number; cost: number }>();
+  const rows = new Map<string, { units: number; revenue: number; cost: number; tax: number }>();
   for (const sale of sales.filter((item) => within(item.day, range))) {
     const afterLines = sale.subtotal - sale.lineDiscounts;
     const billFactor = afterLines > 0 ? (afterLines - sale.billDiscount) / afterLines : 1;
@@ -206,17 +210,19 @@ export function categoryBreakdown(sales: DashboardSale[], range: DateRange): Cat
       const keptUnits = line.quantity - line.returned;
       if (keptUnits <= 0 || line.quantity <= 0) continue;
       const share = keptUnits / line.quantity;
-      const row = rows.get(line.category) ?? { units: 0, revenue: 0, cost: 0 };
+      const row = rows.get(line.category) ?? { units: 0, revenue: 0, cost: 0, tax: 0 };
       row.units += keptUnits;
       row.revenue += saleLineNet(line) * share * billFactor;
       row.cost += (line.cost / line.quantity) * keptUnits;
+      // Worked out after every discount already, so no bill factor.
+      row.tax += (line.includedTax ?? 0) * share;
       rows.set(line.category, row);
     }
   }
   return [...rows.entries()]
     .map(([name, row]) => {
       const revenue = round(row.revenue);
-      const profit = round(row.revenue - row.cost);
+      const profit = round(row.revenue - row.tax - row.cost);
       return {
         name,
         units: row.units,

@@ -1,8 +1,10 @@
 import { UserFacingError } from "../../shared/errors";
+import { hsnData, variantGstData, type VariantGstInput } from "../products/gst";
 import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
 
-export interface MadeToOrderInput {
+export interface MadeToOrderInput extends VariantGstInput {
+  hsnCode?: string | null;
   storeId: string;
   name: string;
   categoryId: string;
@@ -29,7 +31,14 @@ export function cleanMadeToOrderInput(input: MadeToOrderInput) {
   if (input.pricing === "fixed" && (!Number.isFinite(price) || price <= 0)) {
     throw new UserFacingError("Enter the price.");
   }
-  return { name, categoryId: input.categoryId, pricing: input.pricing, price };
+  return {
+    name,
+    categoryId: input.categoryId,
+    pricing: input.pricing,
+    price,
+    gst: variantGstData(input),
+    hsn: hsnData(input.hsnCode),
+  };
 }
 
 /**
