@@ -31,11 +31,13 @@ export default function SignInForm() {
       }
       if (result.kind === "platform_admin") {
         router.push("/platform/tenants");
-        return;
+        return "leaving";
       }
       // Someone sent here from the "Allow Claude" page goes back to it after signing in.
       const next = safeNextPath(new URLSearchParams(window.location.search).get("next"));
       router.push(next ?? "/");
+      // Stay locked until the next page opens.
+      return "leaving";
     });
   }
 

@@ -259,7 +259,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
     if (payRowProblems(paymentRows).length > 0 || counted.length === 0) return;
     return runPayments(async () => {
       setPaymentError(null);
-      for (const row of counted) {
+      for (const [saved, row] of counted.entries()) {
         const result = await createPurchasePayment(purchase!.id, {
           paymentMethodId: row.method,
           paymentAccountId: row.accountId,
@@ -267,17 +267,23 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
           date: row.date,
         });
         if (typeof result === "string") {
-          setPaymentError(result);
+          setPaymentError(
+            saved > 0
+              ? `${formatPrice(rowsTotal(counted.slice(0, saved)))} was saved. The rest was not: ${result}`
+              : result,
+          );
           return;
         }
+        // Saved: take it out of the form, so pressing Done again after a failure can't repeat it.
+        setPaymentRows((rows) => rows.filter((other) => other !== row));
+        refreshPayments();
+        lookupAccounts().then(setAccounts);
       }
       const total = rowsTotal(counted);
       setPaymentsOpen(false);
       setPaymentRows([newPayRow()]);
       setTab("payments");
       setNotice(`${formatPrice(total)} recorded. Your account balance has been updated.`);
-      refreshPayments();
-      lookupAccounts().then(setAccounts);
     });
   }
 

@@ -356,6 +356,8 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
         return;
       }
       router.push(`/purchases/${encodeURIComponent(result.id)}`);
+      // Stay locked until the detail page opens, or another click saves the purchase again.
+      return "leaving";
     });
   }
 
