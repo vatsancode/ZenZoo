@@ -4,8 +4,14 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertFits, cleanName, firstFreeCode } from "../../shared/names";
 import { storeCodeFromName, storeCodeProblem } from "../stores/storeCode";
+import {
+  cleanedStoreDetails,
+  detailsColumns,
+  type StoreDetailsInput,
+} from "../stores/storeDetails";
+import type { StoreDetails } from "@zenzoo/pricing";
 
-export interface CreateStoreInput {
+export interface CreateStoreInput extends StoreDetailsInput {
   name: string;
   /** Left out, it is made from the name. */
   code?: string;
@@ -20,6 +26,7 @@ export interface CreatedStoreDto {
   type: string;
   typeName: string;
   status: string;
+  details: StoreDetails;
 }
 
 const NAME_TAKEN = "You already have a store with that name.";
@@ -28,7 +35,8 @@ const CODE_TAKEN = "That store code is already used. Pick another.";
 /**
  * Adds a store to the caller's own tenant, empty but ready to sell from: the "Others" category
  * every product needs, a "Cash drawer" account for cash to land in, and the store's own Cash
- * payment method on that drawer (Cash is a local method: every store has its own). Catalogue
+ * payment method on that drawer (Cash is a local method: every store has its own). The address
+ * is required; phone and email are optional. Catalogue
  * copying is a separate, later feature.
  */
 export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
@@ -39,6 +47,8 @@ export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
     const name = cleanName(input.name);
     if (!name) throw new UserFacingError("Enter a name for the store.");
     assertFits(name, 200, "The store name");
+    // Checked first: no store is made without an address.
+    const details = cleanedStoreDetails(input);
     const typedCode = input.code?.trim().toLowerCase() ?? "";
     if (typedCode) {
       const problem = storeCodeProblem(typedCode);
@@ -77,7 +87,13 @@ export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
         }
 
         const created = await tx.stores.create({
-          data: { tenant_id: actor.tenantId, name, code, store_type: type.code },
+          data: {
+            tenant_id: actor.tenantId,
+            name,
+            code,
+            store_type: type.code,
+            ...detailsColumns(details),
+          },
           select: {
             id: true,
             name: true,
@@ -94,6 +110,7 @@ export const createStore = defineCapability<CreateStoreInput, CreatedStoreDto>({
           type: created.store_type,
           typeName: created.store_types.name,
           status: created.status,
+          details,
         };
 
         await tx.categories.create({

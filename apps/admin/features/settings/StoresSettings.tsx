@@ -16,14 +16,13 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import PageHeader from "../../components/PageHeader";
 import { useAccess } from "../../lib/access";
-import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import CreateStoreSheet from "./CreateStoreSheet";
+import EditStoreSheet from "./EditStoreSheet";
 import GstSheet from "./GstSheet";
 import {
   StoreInputError,
   listStores,
-  renameStore,
   setStoreStatus,
   type ManagedStore,
 } from "./stores";
@@ -38,19 +37,11 @@ export default function StoresSettings() {
   const [creating, setCreating] = useState(false);
   const [gstStore, setGstStore] = useState<ManagedStore | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // The popup that is open: renaming a store, or confirming it be turned off (or back on).
-  const [dialog, setDialog] = useState<{ kind: "rename" | "status"; store: ManagedStore } | null>(
-    null,
-  );
-  const [draftName, setDraftName] = useState("");
+  const [editing, setEditing] = useState<ManagedStore | null>(null);
+  // The popup that is open: confirming a store be turned off (or back on).
+  const [dialog, setDialog] = useState<{ kind: "status"; store: ManagedStore } | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const { busy: saving, run } = useSingleFlight();
-
-  function openRename(store: ManagedStore) {
-    setDraftName(store.name);
-    setDialogError(null);
-    setDialog({ kind: "rename", store });
-  }
 
   function openStatus(store: ManagedStore) {
     setDialogError(null);
@@ -60,16 +51,11 @@ export default function StoresSettings() {
   function submitDialog() {
     return run(async () => {
       if (!dialog) return;
-      const { kind, store } = dialog;
+      const { store } = dialog;
       try {
-        if (kind === "rename") {
-          const name = await renameStore(store, draftName);
-          if (name !== store.name) setMessage(`Renamed ${store.name} to ${name}.`);
-        } else {
-          const turningOff = store.status === "active";
-          await setStoreStatus(store, turningOff ? "disabled" : "active");
-          setMessage(turningOff ? `${store.name} is disabled.` : `${store.name} is back on.`);
-        }
+        const turningOff = store.status === "active";
+        await setStoreStatus(store, turningOff ? "disabled" : "active");
+        setMessage(turningOff ? `${store.name} is disabled.` : `${store.name} is back on.`);
       } catch (error) {
         if (error instanceof StoreInputError) {
           setDialogError(error.message);
@@ -134,6 +120,32 @@ export default function StoresSettings() {
     { key: "code", header: "Code", render: (store) => muted(store.code) },
     { key: "type", header: "Type", render: (store) => muted(store.typeName) },
     {
+      key: "city",
+      header: "City",
+      render: (store) =>
+        store.details.city ? (
+          muted(store.details.city)
+        ) : canEdit ? (
+          <button
+            type="button"
+            onClick={() => setEditing(store)}
+            style={{
+              ...textStyle("dataSmall"),
+              padding: 0,
+              border: "none",
+              background: "none",
+              color: colors.accent,
+              textDecoration: "underline",
+              cursor: "pointer",
+            }}
+          >
+            Add address
+          </button>
+        ) : (
+          muted("-")
+        ),
+    },
+    {
       key: "actions",
       header: "Actions",
       align: "right",
@@ -142,7 +154,7 @@ export default function StoresSettings() {
         <Menu
           label={`Actions for ${store.name}`}
           items={[
-            { label: "Rename store", onSelect: () => openRename(store) },
+            { label: "Edit store", onSelect: () => setEditing(store) },
             { label: "GST details", onSelect: () => setGstStore(store) },
             store.status === "active"
               ? {
@@ -235,28 +247,7 @@ export default function StoresSettings() {
             void submitDialog();
           }}
         >
-          {dialog?.kind === "rename" ? (
-            <>
-              <div style={{ ...textStyle("title3"), color: colors.ink }}>
-                Rename {dialog.store.name}
-              </div>
-              <div style={{ marginTop: spacing[5] }}>
-                <Input
-                  autoFocus
-                  autoComplete="off"
-                  aria-label="Store name"
-                  maxLength={NAME_MAX}
-                  value={draftName}
-                  disabled={saving}
-                  aria-invalid={dialogError ? true : undefined}
-                  onChange={(event) => {
-                    setDraftName(event.target.value);
-                    setDialogError(null);
-                  }}
-                />
-              </div>
-            </>
-          ) : dialog ? (
+          {dialog ? (
             <>
               <div style={{ ...textStyle("title3"), color: colors.ink }}>
                 {dialog.store.status === "active" ? "Disable" : "Enable"} {dialog.store.name}?
@@ -296,20 +287,23 @@ export default function StoresSettings() {
             </Button>
             <Button
               type="submit"
-              variant={
-                dialog?.kind === "status" && dialog.store.status === "active" ? "danger" : "primary"
-              }
+              variant={dialog?.store.status === "active" ? "danger" : "primary"}
               loading={saving}
             >
-              {dialog?.kind === "rename"
-                ? "Save"
-                : dialog?.store.status === "active"
-                  ? "Disable"
-                  : "Enable"}
+              {dialog?.store.status === "active" ? "Disable" : "Enable"}
             </Button>
           </div>
         </form>
       </Modal>
+
+      <EditStoreSheet
+        store={editing}
+        onClose={() => setEditing(null)}
+        onSaved={(store) => {
+          setMessage(`${store.name} saved.`);
+          void reload();
+        }}
+      />
 
       <GstSheet
         store={gstStore}

@@ -57,6 +57,16 @@ export function gstState(gstin: string): string | null {
   return STATES[gstin.slice(0, 2)] ?? null;
 }
 
+/** A state's name from its GST code ("33" is Tamil Nadu), or null for a code that isn't one. */
+export function stateName(code: string): string | null {
+  return STATES[code] ?? null;
+}
+
+/** Every state, by name, for a dropdown. The code is what gets saved. */
+export const STATE_OPTIONS: { code: string; name: string }[] = Object.entries(STATES)
+  .map(([code, name]) => ({ code, name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /** The 15th character, worked out from the first 14. */

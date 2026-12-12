@@ -6,7 +6,7 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "scripts": {
-    "test": "tsx --test src/pricing.test.ts src/gst.test.ts",
+    "test": "tsx --test src/pricing.test.ts src/gst.test.ts src/storeDetails.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },

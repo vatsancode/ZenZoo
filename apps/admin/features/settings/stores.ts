@@ -1,4 +1,9 @@
-import type { GstDetails } from "@zenzoo/pricing";
+import {
+  EMPTY_STORE_DETAILS,
+  cleanStoreDetails,
+  type GstDetails,
+  type StoreDetails,
+} from "@zenzoo/pricing";
 import { apiFetch } from "../../lib/apiFetch";
 import { redirectToSignInIfUnauthorized } from "../../lib/auth";
 import { clearStoresCache } from "../../lib/storeContext";
@@ -21,6 +26,8 @@ export interface ManagedStore {
   /** The store type as the person reads it. */
   typeName: string;
   status: "active" | "disabled";
+  /** Address, phone and email; every part empty for a store made before they were asked for. */
+  details: StoreDetails;
   gst: GstDetails;
 }
 
@@ -28,6 +35,7 @@ export interface NewStore {
   name: string;
   code: string;
   type: string;
+  details: StoreDetails;
 }
 
 interface StoreResponse {
@@ -38,6 +46,7 @@ interface StoreResponse {
   typeName: string;
   /** "active", or "suspended" for a store that has been turned off. */
   status: string;
+  details?: StoreDetails;
   /** Missing from the reply to creating a store: a new one has no GST. */
   gst?: GstDetails;
 }
@@ -50,6 +59,7 @@ function toManaged(store: StoreResponse): ManagedStore {
     type: store.type,
     typeName: store.typeName,
     status: store.status === "active" ? "active" : "disabled",
+    details: store.details ?? EMPTY_STORE_DETAILS,
     gst: store.gst ?? { enabled: false, gstin: "", businessName: "", address: "" },
   };
 }
@@ -99,7 +109,12 @@ export async function createStore(input: NewStore): Promise<ManagedStore | strin
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ name, code: input.code.trim().toLowerCase(), type: input.type }),
+    body: JSON.stringify({
+      name,
+      code: input.code.trim().toLowerCase(),
+      type: input.type,
+      ...cleanStoreDetails(input.details),
+    }),
   });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
@@ -109,8 +124,15 @@ export async function createStore(input: NewStore): Promise<ManagedStore | strin
   return toManaged((await response.json()) as StoreResponse);
 }
 
-/** Returns the saved name. Throws a StoreInputError with a plain sentence when it can't. */
-export async function renameStore(store: ManagedStore, rawName: string): Promise<string> {
+/**
+ * Saves a store's name, address, phone and email. Returns what was saved. Throws a StoreInputError
+ * with a plain sentence when it can't.
+ */
+export async function updateStore(
+  store: ManagedStore,
+  rawName: string,
+  rawDetails: StoreDetails,
+): Promise<{ name: string; details: StoreDetails }> {
   const name = cleanName(rawName);
   if (!name) throw new StoreInputError("Enter the store's name.");
   if (name.length > NAME_MAX) throw new StoreInputError(`Keep the name to ${NAME_MAX} characters.`);
@@ -119,14 +141,14 @@ export async function renameStore(store: ManagedStore, rawName: string): Promise
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...cleanStoreDetails(rawDetails) }),
   });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
     throw new StoreInputError(await parseError(response));
   }
   clearStoresCache();
-  return ((await response.json()) as { name: string }).name;
+  return (await response.json()) as { name: string; details: StoreDetails };
 }
 
 /** Turns a store off or back on. Throws a StoreInputError with a plain sentence when it can't. */

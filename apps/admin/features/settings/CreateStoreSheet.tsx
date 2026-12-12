@@ -1,12 +1,20 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
+import {
+  EMPTY_STORE_DETAILS,
+  checkStoreDetails,
+  cleanStoreDetails,
+  type StoreDetails,
+  type StoreDetailsErrors,
+} from "@zenzoo/pricing";
 import { Button, Input, Select, Sheet, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type FormEvent } from "react";
 import FormField from "../../components/FormField";
 import { suggestStoreCode } from "../../lib/slug";
 import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
+import StoreAddressFields from "./StoreAddressFields";
 import { createStore, listStoreTypes, type ManagedStore, type StoreType } from "./stores";
 
 interface CreateStoreSheetProps {
@@ -25,6 +33,8 @@ export default function CreateStoreSheet({ open, onClose, onCreated }: CreateSto
   // The kinds of store come from the server; null while they load.
   const [types, setTypes] = useState<StoreType[] | null>(null);
   const [type, setType] = useState("");
+  const [details, setDetails] = useState<StoreDetails>(EMPTY_STORE_DETAILS);
+  const [detailErrors, setDetailErrors] = useState<StoreDetailsErrors>({});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,6 +52,8 @@ export default function CreateStoreSheet({ open, onClose, onCreated }: CreateSto
     setCode("");
     setCodeEdited(false);
     setType(types?.[0]?.code ?? "");
+    setDetails(EMPTY_STORE_DETAILS);
+    setDetailErrors({});
     setError(null);
   }
 
@@ -58,8 +70,13 @@ export default function CreateStoreSheet({ open, onClose, onCreated }: CreateSto
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    const problems = checkStoreDetails(cleanStoreDetails(details));
+    if (Object.keys(problems).length > 0) {
+      setDetailErrors(problems);
+      return;
+    }
     return run(async () => {
-      const result = await createStore({ name, code, type });
+      const result = await createStore({ name, code, type, details });
       if (typeof result === "string") {
         setError(result);
         return;
@@ -148,6 +165,29 @@ export default function CreateStoreSheet({ open, onClose, onCreated }: CreateSto
             onChange={setType}
           />
         </FormField>
+
+        <div
+          style={{
+            ...textStyle("caption"),
+            color: colors.inkMuted,
+            paddingTop: spacing[5],
+            borderTop: `1px solid ${colors.border}`,
+          }}
+        >
+          ADDRESS · PRINTS ON BILLS
+        </div>
+
+        <StoreAddressFields
+          idPrefix="create-store"
+          values={details}
+          errors={detailErrors}
+          disabled={busy}
+          onChange={(patch) => {
+            setDetails((current) => ({ ...current, ...patch }));
+            setDetailErrors({});
+            setError(null);
+          }}
+        />
 
         <div
           style={{

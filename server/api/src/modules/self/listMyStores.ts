@@ -1,5 +1,6 @@
 import { runInTenantContext } from "../../shared/tenantContext";
-import type { GstDetails } from "@zenzoo/pricing";
+import type { GstDetails, StoreDetails } from "@zenzoo/pricing";
+import { DETAILS_SELECT, detailsFromRow } from "../../capabilities/stores/storeDetails";
 import type { CapabilityActor } from "@zenzoo/types";
 
 export interface MyStoreDto {
@@ -12,6 +13,8 @@ export interface MyStoreDto {
   typeName: string;
   /** "active", or "suspended" for a store that has been turned off. */
   status: string;
+  /** Address, phone and email; every part empty for a store made before they were asked for. */
+  details: StoreDetails;
   /** What the store's bills carry; empty strings where never filled in. */
   gst: GstDetails;
 }
@@ -64,6 +67,7 @@ export async function listMyStores(
         gstin: true,
         gst_business_name: true,
         gst_address: true,
+        ...DETAILS_SELECT,
       },
     });
 
@@ -74,6 +78,7 @@ export async function listMyStores(
       type: row.store_type,
       typeName: row.store_types.name,
       status: row.status,
+      details: detailsFromRow(row),
       gst: {
         enabled: row.gst_enabled,
         gstin: row.gstin ?? "",
