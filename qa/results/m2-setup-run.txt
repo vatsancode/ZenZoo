@@ -1,0 +1,60 @@
+PASS M2-G1 GSTIN with a wrong check digit: refused (A character is wrong somewhere. Check it against the certificate.)
+PASS M2-G2 GSTIN 14 characters: refused (A GSTIN has 15 characters.)
+PASS M2-G3 lowercase GSTIN accepted and stored in capitals ("29AABCQ1234F1ZP")
+INFO M2-G4 a GSTIN from another state (33) is accepted on a Karnataka (29) store; bills would show the wrong state
+PASS M2-G5 GST on with no business name: refused (Enter the registered business name.)
+INFO M2-G6 store with no address can't even be created: Enter the address.
+PASS M2-G7 Branch back to GST off (false)
+PASS M2-F9a reference sale before the changes (Rice 63.00 + Notebook 40.00)
+PASS M2-F9b price and GST rate of Rice 1 kg changed to 70 at 12%
+PASS M2-F9c new bill uses new price and rate (70 + 12% = 78.40) ("78.40")
+PASS M2-F9d old sale unchanged after price, rate, address, business name and product name changes ("{\"total_amount\":103,\"tax_amount\":7.28,\"gstin\":\"33AABCQ1234F1Z0\",\"address\":\"12 Anna Salai, T Nagar, Chennai, Tamil Nadu 600017\",\"gst_business_name\":\"QA Traders Private Limited\",\"items\":[{\"u\":60,\"r\":5,\"t\":3},{\"u\":40,\"r\":12,\"t\":4.28}]}")
+PASS M2-F9e old sale page still shows old address and business name (["12 Anna Salai, T Nagar, Chennai, Tamil Nadu 600017","QA Traders Private Limited"])
+INFO M2-F9f old sale line name now shows as: "Notebook Long" (sold as "Notebook")
+PASS M2-F9g new sale carries the new address and business name (["99 New Road, Chennai, Tamil Nadu 600001","QA Traders Renamed Pvt Ltd"])
+PASS M2-F9h GST off: Rice 70 + Notebook 40 = 110.00, tax 0 (["110.00","0.00"])
+PASS M2-F9i GST-off sale has no GSTIN (null)
+PASS M2-F9j GSTIN kept while GST was off, back on now ("33AABCQ1234F1Z0")
+PASS M2-S1 selling a switched-off variant: refused (Pen isn't available to sell.)
+PASS M2-S1b variant sells again once switched back on
+PASS M2-S2 selling an archived product: refused (Pen - Blue isn't available to sell.)
+PASS M2-S2b archived product restored and sells again
+BUG  M2-S3 selling an item switched off in the catalogue
+     expected: refused
+     actual:   200 {"lines":[{"variantId":"01a26fc7-913f-7e95-8c81-698a43ef242f","productName":"Biscuit","variantName":"Biscuit","sku":"BIS","quantity":1,"unitPrice":"25.00","gros
+PASS M2-S4 new product with opening stock created
+INFO M2-S4b new product before adding to catalogue: not sellable (Eraser isn't available to sell.)
+PASS M2-S4c new product shows in current stock with its opening 30 (30)
+PASS M2-S4d new product offered when buying stock (true)
+PASS M2-S4e opening stock = one batch of 30 at cost 2 with one movement (["30","2",1])
+PASS M2-S4f after adding to catalogue it sells at 5.00 (18% included) ("5.00")
+PASS M2-S4g it is offered to the till (true)
+PASS M2-S5 a second product with SKU RICE1 in the same store: refused (That SKU is already used by another product.)
+INFO M2-S5b same SKU RICE1 in the other store: refused (That SKU is already used by another product.)
+PASS M2-S6 made-to-order item 'Gift wrap' created
+PASS M2-S6b made-to-order sells with no stock (3 x 20 + milk 30 = 90)
+PASS M2-S7 custom-priced item: 2 x 12.50 = 25.00 ("25.00")
+INFO M2-S7b custom-priced item with no price given: 400 Enter the price for Loose item.
+PASS M2-P1 sale paid by a switched-off method (UPI): refused (One of the payment methods isn't available.)
+PASS M2-P1b switched-off UPI not offered at the point of sale (false)
+PASS M2-P2 after re-linking UPI to QA Bank, a ₹30 UPI sale lands in QA Bank ("100030.00")
+INFO M2-P3 switching off Main account while Card/UPI/Bank point to it: refused (Card puts its money into this account. Link it to another account first.)
+INFO M2-P4 changing QA Bank's opening balance after it was used: refused (Money has already moved in or out of this account, so its opening balance can't change. Its name still can.)
+PASS M2-U1 deleting the Kilograms unit while Sugar uses it: refused (Kilograms is used by 1 product. Switch it off instead.)
+PASS M2-C1 deleting the Grocery category while products use it: refused (6 products are in this category or its subcategories. Move them first.)
+PASS M2-K1 a second customer with Priya's phone number: refused (This number belongs to Priya.)
+BUG  M2-K1b same phone written as +91 98400 00201 creates a duplicate customer
+     expected: refused as the same phone
+     actual:   accepted
+PASS M2-K2 sale to an archived customer: refused (That customer doesn't exist, or has been archived.)
+BUG  M2-V1 supplier with an invalid GSTIN
+     expected: refused
+     actual:   201 {"id":"01a26fc8-556a-7eb7-93c9-56ef853927a8","name":"Bad GST Supplier","phone":null,"email":null,"taxId":"33ABCDE1234F1Z9","mapUrl":null,"status":"active"}
+PASS M2-ST1 selling in a suspended store: refused (That store is turned off. Turn it back on in Settings to use it.)
+PASS M2-ST2 suspended store hidden from the store switcher (false)
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M2 done: 48 checks, 3 bugs

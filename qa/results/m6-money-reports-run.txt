@@ -1,0 +1,51 @@
+INFO M6-SETUP expense categories: Rent, Salaries, Electricity, Transport, Packaging, Marketing, Repairs, Tea and snacks, Other
+PASS M6-E1 paid expense with 2 lines: drawer down 1150.50
+PASS M6-E2 pending expense: no money moves
+PASS M6-E3 pay the pending bill from QA Bank: bank down 800
+PASS M6-E4 paying the same bill twice: refused (This bill is already paid.)
+PASS M6-E5 edit a paid bill to 900 and pay it from QA Bank: drawer gets 1150.50 back, bank pays 900
+PASS M6-E6 paid bill put back to pending: the 900 returns to QA Bank
+PASS M6-E7 deleting a paid 77 bill puts 77 back in the drawer
+PASS M6-E8 a paid expense larger than the drawer holds: refused (That account doesn't have enough balance to pay this bill.)
+PASS M6-E9 an expense line of 0: refused (Every item needs an amount more than zero.)
+PASS M6-E10 a negative expense line: refused (Every item needs an amount more than zero.)
+PASS M6-E11 a Main expense paid from Branch's drawer: refused (Something went wrong. Please try again.)
+PASS M6-E12 a paid expense with no account: refused (Choose the account it was paid from.)
+PASS M6-T1 bank the day's cash: 500 from Main drawer to QA Bank
+PASS M6-T2 transfer more than the drawer holds: refused (That account doesn't have enough balance for this transfer.)
+PASS M6-T3 transfer to the same account: refused (Choose two different accounts.)
+PASS M6-T4 transfer of 0: refused (Enter an amount more than zero.)
+INFO M6-T5 from Main, moving money out of Branch's drawer into Main's: 400 One of these accounts doesn't exist.
+PASS M6-T6 Petty holds 100; two 70 transfers at once: only one goes, balance 30
+INFO M6-L1 ledger page keys: rows,total,moneyIn,moneyOut; rows 100; total 110; database rows 110
+PASS M6-L2 ledger lists every movement of the Main drawer
+INFO M6-L3 newest ledger row: {"id":"01a26fca-6bcf-794a-a4ff-eb84973568ac","at":"2026-12-13T14:24:26.571Z","accountId":"01a26fc7-8c66-71de-ac53-0c1c131ca8ad","accountName":"Cash drawer","kind":"transfer_out","amount":"-500","balanceAfter":"13830.54",
+PASS M6-D0 5 back-dated Branch till sales saved
+PASS M6-D1 Branch, 2 Dec (India time): orders, revenue, profit, expenses, net ([3,"270.00","88.00","299.50","-211.50"])
+INFO M6-D1b expected 3 orders = 00:30 IST sale + 2 sales of the day (the cancelled one and the 01:30-next-day one left out); revenue 270.00
+PASS M6-D2 the 01:30 IST sale counts on 3 Dec
+PASS M6-D3 previous period shown for 1 Dec ("2026-12-01")
+INFO M6-D4 accounts shown on the Branch dashboard: Cash drawer (shared accounts like Main account / QA Bank are not shown)
+PASS M6-D5 Main, December: orders, revenue, expenses (pending bills included) ([103,"22930.32","1700.00"])
+PASS M6-D6 'customers owe' = sum of positive customer balances ("4128.87")
+PASS M6-D7 'owed to vendors' = unpaid on open Main purchases ("0.00")
+INFO M6-D8 Main dashboard accounts: Cash drawer 13830.54; 'customers owe' counts customers of every store: 4128.87
+INFO M6-D9 low stock (<= 10) on Main: MILK, RICE1, SUGAR
+PASS M6-G1 sold taxable per rate matches the sale lines (0%: 1476.00, 5%: 10144.97, 12%: 2429.10, 18%: 1968.72)
+PASS M6-G2 every rate: CGST = SGST, GST = CGST + SGST, net taxable = sold - returned
+PASS M6-G3 rate rows add up to the report totals
+PASS M6-G4 HSN rows add up to the same totals
+PASS M6-G5 GST given back on returns (67.90) is between 0 and the GST inside the returned goods (83.67)
+PASS M6-G6 bill rows (sales minus returns) add up to the report's GST
+INFO M6-G7b 1 admin sale(s) worth 30.00 made while GST was switched off are left out of the report entirely (not listed like till sales are)
+PASS M6-G7 one bill row per completed GST sale of the month (cancelled and GST-off sales left out) (76)
+PASS M6-G8 'Till sales (no GST recorded)' = completed till sales of the month ("6245.83")
+PASS M6-G9 report carries the store's GSTIN and business name (["33AABCQ1234F1Z0","QA Traders Private Limited"])
+INFO M6-G10 GST report for Branch (GST off): 200 tax 0.00, till sales 802.00
+PASS M6-G11 November report is empty ("0.00")
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M6 done: 45 checks, 0 bugs

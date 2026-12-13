@@ -1,0 +1,55 @@
+PASS M3-P1a draft purchase with 3 lines, bill tax 54, adjustment -10
+PASS M3-P1b purchase totals (subtotal, discount, tax, total) (["1645.00","5.00","54.00","1684.00"])
+PASS M3-P1c line totals add up to total minus adjustment ("1694.00")
+PASS M3-P1d receiving stock on a draft: refused (Place the order before receiving stock.)
+PASS M3-P1e paying a draft: refused (Place the order before recording a payment.)
+PASS M3-P1f draft edited (soap cost 25 -> 24)
+PASS M3-P1g order placed
+PASS M3-P1h editing a placed order: refused (Only a draft purchase can be edited.)
+PASS M3-P1i first delivery: 4 rice, 5 kg sugar, 30 soap
+PASS M3-P1j receiving 7 more rice when only 6 are still to come: refused (Only 6 still to come on one of these lines.)
+PASS M3-P1k cancelling an order that has received stock: refused (A purchase that has already received stock can't be cancelled.)
+PASS M3-P1l after a part delivery the order shows received but not fully (["received",false])
+PASS M3-P1m second delivery: rest of rice and sugar
+PASS M3-P1n stock up by exactly what was received ([30,25.5,30])
+PASS M3-P1o one batch per delivery per line, dated on its delivery (5)
+INFO M3-P1p batch costs recorded: RICE1 4@44, SOAP 30@24, SUGAR 5@36.4, RICE1 6@44, SUGAR 7.5@36.4 (line discount 5 and bill adjustment -10 and tax are not in the stock cost)
+PASS M3-P1q supplier owed = purchase total (1684 less the 30 from the soap cost edit) ("1654.00")
+PASS M3-P1r pay 500 by bank transfer from QA Bank
+PASS M3-P1s pay 184.50 cash from the Main drawer
+PASS M3-P1t pay more cash than the Main drawer holds: refused (That account doesn't have enough balance for this payment.)
+BUG  M3-P1u paying 1500 when 999.50 is left is accepted (supplier overpaid)
+     expected: refused or a warning
+     actual:   accepted; owed now -530.50
+PASS M3-P1v QA Bank and cash drawer dropped by what was paid from each (["98030.00","5049.07"])
+PASS M3-P1w payments listed on the purchase add up to what was paid ("2184.50")
+PASS M3-P1x one ledger row per purchase payment (3)
+PASS M3-P1y a payment of 0: refused (Enter an amount more than zero.)
+PASS M3-P2a already-received purchase in Branch
+PASS M3-P2b Branch pen stock up 50, Main pens untouched ([123,151])
+PASS M3-P2c status received and fully received (["received",true])
+PASS M3-P2d Main item on a Branch purchase: refused (One of these products doesn't belong to this store.)
+PASS M3-P2e same supplier reference number twice: refused (This supplier already has a purchase with that reference number.)
+PASS M3-P2f paying a Branch purchase from Main's drawer refused (Something went wrong. Please try again.)
+INFO M3-P3a an order with a ₹200 advance can be cancelled; QA Bank stays 97830.00 (was 98030.00 before the advance) - the advance is not returned or shown as owed back
+INFO M3-P3b FMCG supplier balance after cancelling: -200.00 (negative = supplier owes us)
+PASS M3-P3c receiving on a cancelled order: refused (This purchase was cancelled.)
+PASS M3-S1 remove 3 milk (damaged) from its batch
+PASS M3-S2 remove more milk than the batch has: refused (Only 4 left in this batch.)
+PASS M3-S3 add 5 milk as a new batch at cost 27
+PASS M3-S4 add a new batch with no cost: refused (Give the new batch a cost per unit.)
+PASS M3-S5 remove with no batch: refused (Only adding stock can start a new batch.)
+PASS M3-S6 milk stock = before - 3 + 5 (9)
+PASS M3-S7 count: the first milk batch actually has 10
+PASS M3-S8 after the count the batch holds 10 (10)
+PASS M3-S9 1.5 milk (whole-number item): refused (pcs is counted in whole numbers.)
+PASS M3-S10 count to 0
+INFO M3-S11 milk movement history shows 23 rows; kinds: ADJUSTMENT_OUT, ADJUSTMENT_IN, OPENING_STOCK, SOLD
+PASS M3-F1 sold 22 rice: all 20 of the oldest batch + 2 of the next
+PASS M3-F2 taken from the two oldest batches in order ([[20,45],[2,44]])
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M3 done: 47 checks, 1 bugs

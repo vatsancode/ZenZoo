@@ -1,0 +1,73 @@
+[
+  {
+    "id": "M8-L1",
+    "verdict": "BUG",
+    "what": "A bill put fully on the customer's account (nothing paid) can be returned with a CASH refund",
+    "expected": "refund only what was paid; the rest should cancel the debt",
+    "actual": "₹200.00 cash handed out and the customer still owes ₹200.00"
+  },
+  {
+    "id": "M8-L2",
+    "verdict": "INFO",
+    "what": "a bill paid with store credit can be refunded in cash (₹200.00 out). Store credit can always be turned into cash this way - fine only if that's the policy"
+  },
+  {
+    "id": "M8-L3",
+    "verdict": "PASS",
+    "what": "unpaid bill returned as store credit: debt cancelled, balance 0 (not store credit) (\"0.00\")"
+  },
+  {
+    "id": "M8-L4",
+    "verdict": "INFO",
+    "what": "cancelling a cash sale after the day's cash was banked (drawer 0): 409 That account doesn't have enough money in it for this. Move money into it first (Settings > Accounts > Transfers), then try again."
+  },
+  {
+    "id": "M8-L5",
+    "verdict": "INFO",
+    "what": "a customer who owes ₹80 can be archived; still in the customer list: false; dashboard 'customers owe' still counts it"
+  },
+  {
+    "id": "M8-L5b",
+    "verdict": "BUG",
+    "what": "An account holding ₹750 can be switched off",
+    "expected": "refused until it is emptied (or the money stays visible)",
+    "actual": "switched off; transfer out of it afterwards: 201 allowed"
+  },
+  {
+    "id": "M8-L5c",
+    "verdict": "INFO",
+    "what": "archiving a supplier we still owe money to: 200 allowed"
+  },
+  {
+    "id": "M8-L6",
+    "verdict": "INFO",
+    "what": "customer owes ₹40, a ₹4,000 payment typed by mistake with keep-as-credit: saved; balance now -3960.00. No route exists to delete or reverse a customer payment, a supplier payment or a transfer"
+  },
+  {
+    "id": "M8-L7",
+    "verdict": "BUG",
+    "what": "A cashier can sell anything at 100% off (₹0 bill, stock leaves, no approval)",
+    "expected": "a discount limit for cashiers, or owner approval",
+    "actual": "saved A-000094 at ₹0; 3 x Rice 5 kg gone"
+  },
+  {
+    "id": "M8-L8",
+    "verdict": "PASS",
+    "what": "a return still works after the item was switched off (201)"
+  },
+  {
+    "id": "M8-L8b",
+    "verdict": "INFO",
+    "what": "sale while UPI is off works with cash: true"
+  },
+  {
+    "id": "M8-L9",
+    "verdict": "PASS",
+    "what": "moving a paid expense to an empty account refused (That account doesn't have enough balance to pay this bill.)"
+  },
+  {
+    "id": "M8-L10",
+    "verdict": "INFO",
+    "what": "cashier setting stock to 0 by a 'count': 403 You don't have access to do this. Ask the owner to change your role. (stock was 22)"
+  }
+]

@@ -1,0 +1,134 @@
+@zenzoo/ui-native:typecheck: > @zenzoo/ui-native@0.0.0 typecheck E:\Projects\Zenzoo\packages\ui-native
+@zenzoo/types:typecheck: 
+@zenzoo/types:typecheck: > @zenzoo/types@0.0.0 typecheck E:\Projects\Zenzoo\packages\types
+@zenzoo/types:typecheck: > tsc --noEmit
+@zenzoo/types:typecheck: 
+@zenzoo/ui-web:typecheck: > tsc --noEmit
+@zenzoo/ui-web:typecheck: 
+@zenzoo/ui-native:typecheck: > tsc --noEmit
+@zenzoo/ui-native:typecheck: 
+@zenzoo/admin:typecheck: 
+@zenzoo/admin:typecheck: > @zenzoo/admin@0.0.0 typecheck E:\Projects\Zenzoo\apps\admin
+@zenzoo/admin:typecheck: > tsc --noEmit
+@zenzoo/admin:typecheck: 
+@zenzoo/pricing:typecheck: 
+@zenzoo/pricing:typecheck: > @zenzoo/pricing@0.0.0 typecheck E:\Projects\Zenzoo\packages\pricing
+@zenzoo/pricing:typecheck: > tsc --noEmit
+@zenzoo/pricing:typecheck: 
+@zenzoo/api:typecheck: 
+@zenzoo/api:typecheck: > @zenzoo/api@0.0.0 typecheck E:\Projects\Zenzoo\server\api
+@zenzoo/api:typecheck: > tsc --noEmit
+@zenzoo/api:typecheck: 
+@zenzoo/pos:typecheck: 
+@zenzoo/pos:typecheck: > @zenzoo/pos@0.0.0 typecheck E:\Projects\Zenzoo\apps\pos
+@zenzoo/pos:typecheck: > tsc --noEmit
+@zenzoo/pos:typecheck: 
+@zenzoo/pos:typecheck: ../../packages/ui-native/src/ThemeProvider/ThemeProvider.tsx(14,6): error TS2786: 'TokensThemeProvider' cannot be used as a JSX component.
+@zenzoo/pos:typecheck:   Its type '({ theme, children }: ThemeProviderProps) => FunctionComponentElement<ProviderProps<Theme>>' is not a valid JSX element type.
+@zenzoo/pos:typecheck:     Type '({ theme, children }: ThemeProviderProps) => FunctionComponentElement<ProviderProps<Theme>>' is not assignable to type '(props: any, deprecatedLegacyContext?: any) => ReactNode'.
+@zenzoo/pos:typecheck:       Type 'FunctionComponentElement<ProviderProps<Theme>>' is not assignable to type 'ReactNode'.
+@zenzoo/pos:typecheck:         Property 'children' is missing in type 'FunctionComponentElement<ProviderProps<Theme>>' but required in type 'ReactPortal'.
+@zenzoo/pos:typecheck:  ELIFECYCLE  Command failed with exit code 2.
+@zenzoo/pos#typecheck:  ERROR  command (E:\Projects\Zenzoo\apps\pos) C:\Users\Admin\AppData\Roaming\npm\pnpm.cmd run typecheck exited (2)
+
+ Tasks:    6 successful, 8 total
+Cached:    4 cached, 8 total
+  Time:    6.689s 
+Failed:    @zenzoo/pos#typecheck
+
+ ERROR  run failed: command  exited (2)
+ ELIFECYCLE  Command failed with exit code 2.
+=== LINT
+@zenzoo/ui-native:lint: 
+@zenzoo/ui-native:lint: > @zenzoo/ui-native@0.0.0 lint E:\Projects\Zenzoo\packages\ui-native
+@zenzoo/ui-native:lint: > eslint .
+@zenzoo/ui-native:lint: 
+@zenzoo/pricing:lint: 
+@zenzoo/pricing:lint: > @zenzoo/pricing@0.0.0 lint E:\Projects\Zenzoo\packages\pricing
+@zenzoo/pricing:lint: > eslint .
+@zenzoo/pricing:lint: 
+@zenzoo/admin:lint: 
+@zenzoo/admin:lint: > @zenzoo/admin@0.0.0 lint E:\Projects\Zenzoo\apps\admin
+@zenzoo/admin:lint: > eslint .
+@zenzoo/admin:lint: 
+@zenzoo/ui-web:lint: 
+@zenzoo/ui-web:lint: > @zenzoo/ui-web@0.0.0 lint E:\Projects\Zenzoo\packages\ui-web
+@zenzoo/ui-web:lint: > eslint .
+@zenzoo/ui-web:lint: 
+@zenzoo/pos:lint: 
+@zenzoo/pos:lint: > @zenzoo/pos@0.0.0 lint E:\Projects\Zenzoo\apps\pos
+@zenzoo/pos:lint: > eslint .
+@zenzoo/pos:lint: 
+@zenzoo/api:lint: 
+@zenzoo/api:lint: > @zenzoo/api@0.0.0 lint E:\Projects\Zenzoo\server\api
+@zenzoo/api:lint: > eslint .
+@zenzoo/api:lint: 
+@zenzoo/pricing:lint: 
+@zenzoo/pricing:lint: E:\Projects\Zenzoo\packages\pricing\src\storeDetails.ts
+@zenzoo/pricing:lint:   37:14  error  Unexpected control character(s) in regular expression: \x00  no-control-regex
+@zenzoo/pricing:lint: 
+@zenzoo/pricing:lint: ✖ 1 problem (1 error, 0 warnings)
+@zenzoo/pricing:lint: 
+@zenzoo/pricing:lint:  ELIFECYCLE  Command failed with exit code 1.
+@zenzoo/pricing#lint:  ERROR  command (E:\Projects\Zenzoo\packages\pricing) C:\Users\Admin\AppData\Roaming\npm\pnpm.cmd run lint exited (1)
+
+ Tasks:    3 successful, 8 total
+Cached:    0 cached, 8 total
+  Time:    4.063s 
+Failed:    @zenzoo/pricing#lint
+
+ ERROR  run failed: command  exited (1)
+ ELIFECYCLE  Command failed with exit code 1.
+=== PRICING TESTS
+    "test": "tsx --test src/pricing.test.ts src/gst.test.ts src/storeDetails.test.ts src/bill.test.ts",
+    # Subtest: never runs past what a sale can keep
+    ok 4 - never runs past what a sale can keep
+      ---
+      duration_ms: 0.08
+      ...
+    # Subtest: refuses the switch on for a store with no address, but not off
+    ok 5 - refuses the switch on for a store with no address, but not off
+      ---
+      duration_ms: 0.3691
+      ...
+    1..5
+ok 29 - GST bill address
+  ---
+  duration_ms: 1.1488
+  type: 'suite'
+  ...
+1..29
+# tests 65
+# suites 14
+# pass 65
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 314.0832
+=== API TESTS
+  ...
+# Subtest: redirect addresses: Claude's own and this computer are allowed
+ok 16 - redirect addresses: Claude's own and this computer are allowed
+  ---
+  duration_ms: 0.2964
+  ...
+# Subtest: redirect addresses: anywhere else is refused
+ok 17 - redirect addresses: anywhere else is refused
+  ---
+  duration_ms: 0.1588
+  ...
+# Subtest: redirect addresses: fragments, embedded logins, empty and non-text values are refused
+ok 18 - redirect addresses: fragments, embedded logins, empty and non-text values are refused
+  ---
+  duration_ms: 0.1224
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 296.7233

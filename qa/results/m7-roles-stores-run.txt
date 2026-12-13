@@ -1,0 +1,81 @@
+PASS M7-R owner: make a sale allowed
+PASS M7-R manager: make a sale allowed
+PASS M7-R cashier: make a sale allowed
+PASS M7-R owner: see sales list allowed
+PASS M7-R manager: see sales list allowed
+PASS M7-R cashier: see sales list allowed
+PASS M7-R owner: see dashboard allowed
+PASS M7-R manager: see dashboard allowed
+PASS M7-R cashier: see dashboard blocked (403)
+PASS M7-R owner: see GST report allowed
+PASS M7-R manager: see GST report allowed
+BUG  M7-R cashier: see GST report cashier should not be able to see GST report
+     expected: blocked
+     actual:   200 {"month":"2026-12","gstin":"33AABCQ1234F1Z0","businessName":"QA Traders Private Limited","taxable":"15659.31","cgst":"545.29","sgst":"545.29
+PASS M7-R owner: add a customer allowed
+PASS M7-R manager: add a customer allowed
+PASS M7-R cashier: add a customer allowed
+PASS M7-R owner: see purchases allowed
+PASS M7-R manager: see purchases allowed
+PASS M7-R cashier: see purchases blocked (403)
+PASS M7-R owner: create a purchase allowed
+PASS M7-R manager: create a purchase allowed
+PASS M7-R cashier: create a purchase blocked (403)
+PASS M7-R owner: add stock by hand allowed
+PASS M7-R manager: add stock by hand allowed
+PASS M7-R cashier: add stock by hand blocked (403)
+PASS M7-R owner: change a price allowed
+PASS M7-R manager: change a price allowed
+PASS M7-R cashier: change a price blocked (403)
+PASS M7-R owner: add an expense allowed
+PASS M7-R manager: add an expense allowed
+PASS M7-R cashier: add an expense blocked (403)
+PASS M7-R owner: move money between accounts allowed
+PASS M7-R manager: move money between accounts allowed
+PASS M7-R cashier: move money between accounts blocked (403)
+PASS M7-R owner: see account balances allowed
+PASS M7-R manager: see account balances allowed
+PASS M7-R cashier: see account balances blocked (403)
+PASS M7-R owner: switch store GST allowed
+PASS M7-R manager: switch store GST blocked (403)
+PASS M7-R cashier: switch store GST blocked (403)
+PASS M7-R owner: see users allowed
+PASS M7-R manager: see users blocked (403)
+PASS M7-R cashier: see users blocked (403)
+PASS M7-R owner: create a user allowed
+PASS M7-R manager: create a user blocked (403)
+PASS M7-R cashier: create a user blocked (403)
+PASS M7-R owner: edit a role allowed
+PASS M7-R manager: edit a role blocked (403)
+PASS M7-R cashier: edit a role blocked (403)
+PASS M7-C1 cashier can't make a refund
+PASS M7-C2 cashier can't cancel a sale
+PASS M7-C3 manager can cancel a sale
+INFO M7-C4 cashier taking a customer's due payment (customers:edit): 201 allowed
+INFO M7-C5 cashier putting a bill on a customer's account (pay later): 201 allowed
+INFO M7-S1 manager selling in Branch: allowed - there is no setting to limit a user to certain stores
+INFO M7-S2 cashier selling in Branch: allowed
+PASS M7-S3 Main sale paid with Branch's cash method is refused
+PASS M7-S4 returning a Main sale while in Branch (refund from Branch drawer) is refused
+PASS M7-S5 Main return refunded from Branch's cash method is refused
+PASS M7-S6 Main purchase with a Branch item is refused
+PASS M7-U1 cashier sells before being switched off
+PASS M7-U2 owner switches the cashier off
+PASS M7-U3 the cashier's open session stops working at once
+PASS M7-U4 a switched-off user can't sign in
+PASS M7-U5 switched back on, the cashier can sell again
+PASS M7-U6 the owner can't switch themself off (would lock the business out)
+PASS M7-T read a QA Traders sale another business can't read a QA Traders sale
+PASS M7-T list QA Traders' Main sales another business can't list QA Traders' Main sales
+PASS M7-T read a QA Traders customer another business can't read a QA Traders customer
+PASS M7-T sell QA Traders' pen in their own store another business can't sell QA Traders' pen in their own store
+PASS M7-T sell in QA Traders' Main store another business can't sell in QA Traders' Main store
+PASS M7-T move QA Bank money another business can't move QA Bank money
+PASS M7-T see QA Traders' dashboard another business can't see QA Traders' dashboard
+PASS M7-T stores another business sees only its own store
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M7 done: 73 checks, 1 bugs

@@ -1,0 +1,67 @@
+PASS M5-D1 paired Main till (prefix T1) and Branch till (prefix T1)
+PASS M5-D2 the same pairing code used by a second device is refused
+PASS M5-U1a 15 ordinary till sales all saved with no flags
+PASS M5-U1b stock dropped by exactly what the tills sold, per item
+PASS M5-U1c cash drawer and Main account up by the till payments (["980.53","1000.30"])
+PASS M5-U1d each saved total matches the till's total, receipt number kept
+INFO M5-U1e GST store, till sales: 0 of 15 carry any GST. Rice 1 kg costs ₹60.00 on the till but ₹63.00 at the admin POS (5% on top); these sales add no tax to the GST report
+PASS M5-U2a uploading the same 15 again: all 'already saved', nothing changes
+PASS M5-U2b one sale uploaded twice at the same moment is saved once
+PASS M5-U2c a different sale under an id already used is rejected
+PASS M5-U3a price changed: saved at the till's price, flagged price_changed
+PASS M5-U3b sold more milk than in stock: saved, flagged stock_short, stock at 0 and 10 owed
+PASS M5-U3c till clock 2 h ahead: saved at upload time, flagged clock_wrong
+PASS M5-U3d sale 40 days old: saved, flagged old_sale
+PASS M5-U3e unknown cashier + archived customer: saved, both flagged
+PASS M5-U3f same printed receipt number: saved as ...-D1, flagged duplicate_number
+PASS M5-U3g UPI switched off since: saved, flagged method_off, money still in Main account
+PASS M5-U3h item switched off in the catalogue since: saved, flagged item_unavailable
+PASS M5-A1 Needs attention lists every flagged sale
+PASS M5-A2 Needs attention shows the 10 milk owed
+INFO M5-A3 attention count: {"flagged":8,"held":0,"owed":1}
+INFO M5-A4 checking off a price flag with no note: 200 
+PASS M5-A5 checking off a flag with a note works and it leaves the list
+PASS M5-S1 returning the whole line (incl. the 10 owed) before that stock is recorded is refused
+PASS M5-S2 adding 6 milk pays 6 of the 10 owed; shelf stays 0
+INFO M5-S3 the owed milk line now takes cost from 3 batches
+PASS M5-S4 adding 10 more pays the last 4; shelf shows 6
+INFO M5-S5 stock_short flag still open after the owed stock was paid: 0
+PASS M5-S6 return of milk after it was paid off works and stock goes back
+PASS M5-S7 two till sales owing pens: 8 owed
+PASS M5-S8 cancelling one closes its 3 owed; 5 still owed
+PASS M5-S9 a shelf count of 40 closes the 5 owed without taking them again; stock 40
+PASS M5-H1 three sales with another store's item or method are held, not saved
+PASS M5-H2 held sales touch no stock
+PASS M5-H3 uploading a held sale again answers 'held' again (no duplicate)
+PASS M5-H4 Needs attention marks the Branch notebook as missing
+PASS M5-H5 retry without a stand-in stays held
+PASS M5-H6 retry with Main notebook standing in: saved, Main stock -2 notebooks -1 pen
+PASS M5-H7 retrying again after it was saved does nothing
+INFO M5-H8 the till uploading the held sale again after admin saved it answers: {"id":"684b3858-5e62-4389-a6ac-29aa662d9757","result":"already_saved","saleNumber":"T1-000027","flags":[]}
+PASS M5-H9 retry with Main cash standing in for Branch cash: saved, money in Main drawer
+PASS M5-H10 settling a held sale without a note is refused
+PASS M5-H11 settling with a note clears it, no sale is made
+PASS M5-H12 a settled held sale can't then be saved as well
+PASS M5-X1 total doesn't add up: rejected
+PASS M5-X2 payments short of the total: rejected
+PASS M5-X3 line net doesn't add up: rejected
+PASS M5-X4 sale for another store: rejected
+PASS M5-X5 receipt prefix no till of this store has: rejected
+PASS M5-X6 discount over 100%: rejected
+PASS M5-X7 zero quantity: rejected
+PASS M5-X8 wrong change: rejected
+PASS M5-X9 unknown version: retry
+PASS M5-X10 nothing from the rejected sales reached the drawer
+INFO M5-X11 till sale paid by pay later: {"id":"673b4080-7288-4b08-ad1c-d6f3f6dd62e3","result":"rejected","reason":"A till can't take pay later or store credit yet."}
+PASS M5-X12 21 sales in one upload refused (max 20)
+PASS M5-X13 upload with no till token refused
+PASS M5-B1 3 Branch till sales saved; Branch rice -6; Branch drawer up
+PASS M5-B2 Branch till selling a Main item is held
+PASS M5-B3 Branch till sending a sale stamped with the Main till's id is rejected
+INFO M5-B4 a switched-off till uploading a sale it already made gets: 401 {"error":"This till needs to be paired."} (that sale stays on the tablet until the till is paired again)
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M5 done: 61 checks, 0 bugs

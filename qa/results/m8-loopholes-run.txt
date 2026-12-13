@@ -1,0 +1,25 @@
+BUG  M8-L1 A bill put fully on the customer's account (nothing paid) can be returned with a CASH refund
+     expected: refund only what was paid; the rest should cancel the debt
+     actual:   ₹200.00 cash handed out and the customer still owes ₹200.00
+INFO M8-L2 a bill paid with store credit can be refunded in cash (₹200.00 out). Store credit can always be turned into cash this way - fine only if that's the policy
+PASS M8-L3 unpaid bill returned as store credit: debt cancelled, balance 0 (not store credit) ("0.00")
+INFO M8-L4 cancelling a cash sale after the day's cash was banked (drawer 0): 409 That account doesn't have enough money in it for this. Move money into it first (Settings > Accounts > Transfers), then try again.
+INFO M8-L5 a customer who owes ₹80 can be archived; still in the customer list: false; dashboard 'customers owe' still counts it
+BUG  M8-L5b An account holding ₹750 can be switched off
+     expected: refused until it is emptied (or the money stays visible)
+     actual:   switched off; transfer out of it afterwards: 201 allowed
+INFO M8-L5c archiving a supplier we still owe money to: 200 allowed
+INFO M8-L6 customer owes ₹40, a ₹4,000 payment typed by mistake with keep-as-credit: saved; balance now -3960.00. No route exists to delete or reverse a customer payment, a supplier payment or a transfer
+BUG  M8-L7 A cashier can sell anything at 100% off (₹0 bill, stock leaves, no approval)
+     expected: a discount limit for cashiers, or owner approval
+     actual:   saved A-000094 at ₹0; 3 x Rice 5 kg gone
+PASS M8-L8 a return still works after the item was switched off (201)
+INFO M8-L8b sale while UPI is off works with cash: true
+PASS M8-L9 moving a paid expense to an empty account refused (That account doesn't have enough balance to pay this bill.)
+INFO M8-L10 cashier setting stock to 0 by a 'count': 403 You don't have access to do this. Ask the owner to change your role. (stock was 22)
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M8 done: 13 checks, 3 holes

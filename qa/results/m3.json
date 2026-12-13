@@ -1,0 +1,239 @@
+[
+  {
+    "id": "M3-P1a",
+    "verdict": "PASS",
+    "what": "draft purchase with 3 lines, bill tax 54, adjustment -10"
+  },
+  {
+    "id": "M3-P1b",
+    "verdict": "PASS",
+    "what": "purchase totals (subtotal, discount, tax, total) ([\"1645.00\",\"5.00\",\"54.00\",\"1684.00\"])"
+  },
+  {
+    "id": "M3-P1c",
+    "verdict": "PASS",
+    "what": "line totals add up to total minus adjustment (\"1694.00\")"
+  },
+  {
+    "id": "M3-P1d",
+    "verdict": "PASS",
+    "what": "receiving stock on a draft: refused (Place the order before receiving stock.)"
+  },
+  {
+    "id": "M3-P1e",
+    "verdict": "PASS",
+    "what": "paying a draft: refused (Place the order before recording a payment.)"
+  },
+  {
+    "id": "M3-P1f",
+    "verdict": "PASS",
+    "what": "draft edited (soap cost 25 -> 24)"
+  },
+  {
+    "id": "M3-P1g",
+    "verdict": "PASS",
+    "what": "order placed"
+  },
+  {
+    "id": "M3-P1h",
+    "verdict": "PASS",
+    "what": "editing a placed order: refused (Only a draft purchase can be edited.)"
+  },
+  {
+    "id": "M3-P1i",
+    "verdict": "PASS",
+    "what": "first delivery: 4 rice, 5 kg sugar, 30 soap"
+  },
+  {
+    "id": "M3-P1j",
+    "verdict": "PASS",
+    "what": "receiving 7 more rice when only 6 are still to come: refused (Only 6 still to come on one of these lines.)"
+  },
+  {
+    "id": "M3-P1k",
+    "verdict": "PASS",
+    "what": "cancelling an order that has received stock: refused (A purchase that has already received stock can't be cancelled.)"
+  },
+  {
+    "id": "M3-P1l",
+    "verdict": "PASS",
+    "what": "after a part delivery the order shows received but not fully ([\"received\",false])"
+  },
+  {
+    "id": "M3-P1m",
+    "verdict": "PASS",
+    "what": "second delivery: rest of rice and sugar"
+  },
+  {
+    "id": "M3-P1n",
+    "verdict": "PASS",
+    "what": "stock up by exactly what was received ([30,25.5,30])"
+  },
+  {
+    "id": "M3-P1o",
+    "verdict": "PASS",
+    "what": "one batch per delivery per line, dated on its delivery (5)"
+  },
+  {
+    "id": "M3-P1p",
+    "verdict": "INFO",
+    "what": "batch costs recorded: RICE1 4@44, SOAP 30@24, SUGAR 5@36.4, RICE1 6@44, SUGAR 7.5@36.4 (line discount 5 and bill adjustment -10 and tax are not in the stock cost)"
+  },
+  {
+    "id": "M3-P1q",
+    "verdict": "PASS",
+    "what": "supplier owed = purchase total (1684 less the 30 from the soap cost edit) (\"1654.00\")"
+  },
+  {
+    "id": "M3-P1r",
+    "verdict": "PASS",
+    "what": "pay 500 by bank transfer from QA Bank"
+  },
+  {
+    "id": "M3-P1s",
+    "verdict": "PASS",
+    "what": "pay 184.50 cash from the Main drawer"
+  },
+  {
+    "id": "M3-P1t",
+    "verdict": "PASS",
+    "what": "pay more cash than the Main drawer holds: refused (That account doesn't have enough balance for this payment.)"
+  },
+  {
+    "id": "M3-P1u",
+    "verdict": "BUG",
+    "what": "paying 1500 when 999.50 is left is accepted (supplier overpaid)",
+    "expected": "refused or a warning",
+    "actual": "accepted; owed now -530.50"
+  },
+  {
+    "id": "M3-P1v",
+    "verdict": "PASS",
+    "what": "QA Bank and cash drawer dropped by what was paid from each ([\"98030.00\",\"5049.07\"])"
+  },
+  {
+    "id": "M3-P1w",
+    "verdict": "PASS",
+    "what": "payments listed on the purchase add up to what was paid (\"2184.50\")"
+  },
+  {
+    "id": "M3-P1x",
+    "verdict": "PASS",
+    "what": "one ledger row per purchase payment (3)"
+  },
+  {
+    "id": "M3-P1y",
+    "verdict": "PASS",
+    "what": "a payment of 0: refused (Enter an amount more than zero.)"
+  },
+  {
+    "id": "M3-P2a",
+    "verdict": "PASS",
+    "what": "already-received purchase in Branch"
+  },
+  {
+    "id": "M3-P2b",
+    "verdict": "PASS",
+    "what": "Branch pen stock up 50, Main pens untouched ([123,151])"
+  },
+  {
+    "id": "M3-P2c",
+    "verdict": "PASS",
+    "what": "status received and fully received ([\"received\",true])"
+  },
+  {
+    "id": "M3-P2d",
+    "verdict": "PASS",
+    "what": "Main item on a Branch purchase: refused (One of these products doesn't belong to this store.)"
+  },
+  {
+    "id": "M3-P2e",
+    "verdict": "PASS",
+    "what": "same supplier reference number twice: refused (This supplier already has a purchase with that reference number.)"
+  },
+  {
+    "id": "M3-P2f",
+    "verdict": "PASS",
+    "what": "paying a Branch purchase from Main's drawer refused (Something went wrong. Please try again.)"
+  },
+  {
+    "id": "M3-P3a",
+    "verdict": "INFO",
+    "what": "an order with a ₹200 advance can be cancelled; QA Bank stays 97830.00 (was 98030.00 before the advance) - the advance is not returned or shown as owed back"
+  },
+  {
+    "id": "M3-P3b",
+    "verdict": "INFO",
+    "what": "FMCG supplier balance after cancelling: -200.00 (negative = supplier owes us)"
+  },
+  {
+    "id": "M3-P3c",
+    "verdict": "PASS",
+    "what": "receiving on a cancelled order: refused (This purchase was cancelled.)"
+  },
+  {
+    "id": "M3-S1",
+    "verdict": "PASS",
+    "what": "remove 3 milk (damaged) from its batch"
+  },
+  {
+    "id": "M3-S2",
+    "verdict": "PASS",
+    "what": "remove more milk than the batch has: refused (Only 4 left in this batch.)"
+  },
+  {
+    "id": "M3-S3",
+    "verdict": "PASS",
+    "what": "add 5 milk as a new batch at cost 27"
+  },
+  {
+    "id": "M3-S4",
+    "verdict": "PASS",
+    "what": "add a new batch with no cost: refused (Give the new batch a cost per unit.)"
+  },
+  {
+    "id": "M3-S5",
+    "verdict": "PASS",
+    "what": "remove with no batch: refused (Only adding stock can start a new batch.)"
+  },
+  {
+    "id": "M3-S6",
+    "verdict": "PASS",
+    "what": "milk stock = before - 3 + 5 (9)"
+  },
+  {
+    "id": "M3-S7",
+    "verdict": "PASS",
+    "what": "count: the first milk batch actually has 10"
+  },
+  {
+    "id": "M3-S8",
+    "verdict": "PASS",
+    "what": "after the count the batch holds 10 (10)"
+  },
+  {
+    "id": "M3-S9",
+    "verdict": "PASS",
+    "what": "1.5 milk (whole-number item): refused (pcs is counted in whole numbers.)"
+  },
+  {
+    "id": "M3-S10",
+    "verdict": "PASS",
+    "what": "count to 0"
+  },
+  {
+    "id": "M3-S11",
+    "verdict": "INFO",
+    "what": "milk movement history shows 23 rows; kinds: ADJUSTMENT_OUT, ADJUSTMENT_IN, OPENING_STOCK, SOLD"
+  },
+  {
+    "id": "M3-F1",
+    "verdict": "PASS",
+    "what": "sold 22 rice: all 20 of the oldest batch + 2 of the next"
+  },
+  {
+    "id": "M3-F2",
+    "verdict": "PASS",
+    "what": "taken from the two oldest batches in order ([[20,45],[2,44]])"
+  }
+]

@@ -1,0 +1,46 @@
+PASS M1-A35 main 0.75xSUGAR(-15%) 1xRICE1 1xRICE5(-33.33%) 3xPENB 3xPENK(-7.5%) sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A36 main 1xRICE5(-1rs) 2xRICE1(-7.5%) 0.5xSUGAR(-7.75rs) 1xPENK 1xBIS sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A37 main 1xRICE5(-5rs) 3xNB100 1xPENB 3xBIS sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A38 main 2xPENB 2xRICE1 0.5xSUGAR 2xRICE5 sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A40 main 3xPENB 3xRICE1 3xRICE5(-10rs) 1xPENK 3xNB100(-15%) bill -5rs sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A41 main 2xNB100 1xPENB(-5%) 2xRICE5 2xPENK sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A44 main 3xRICE5(-5%) 0.25xSUGAR 2xPENB sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A47 main 1xPENB(-1rs) 0.75xSUGAR 1xNB100 3xRICE5(-10%) 3xMILK bill -5rs sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A50 main 2xPENB(-7.5%) 3xRICE5 0.25xSUGAR sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A51 main 3xRICE5 3xPENB sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A52 main 3xPENK 1xRICE1(-12.5%) 2xRICE5(-7.5%) 1.5xSUGAR 1xBIS(-12.5%) sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A54 main 2xRICE1 1.5xSUGAR 3xRICE5(-20rs) 2xBIS(-7.75rs) 3xMILK(-5%) sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A57 main 1xNB100(-10%) 3xRICE5(-15%) 0.25xSUGAR(-10%) 2xPENB bill -1rs sale refused, not enough stock: Rice - 5 kg is out of stock.
+PASS M1-A58 main 1xRICE1(-12.5%) 2xRICE5 sale refused, not enough stock: Rice - 5 kg is out of stock.
+INFO M1-A 80 random bills: 80 previews matched the rules line by line; 66 saved with mixed payments
+PASS M1-STOCK stock checked for every item after the random sales
+PASS M1-MONEY main@global account moved by 4660.67 as expected
+PASS M1-MONEY cash-drawer@main account moved by 4946.97 as expected
+PASS M1-MONEY cash-drawer@branch account moved by 1537.52 as expected
+PASS M1-MONEY qa-bank@global account moved by 0.00 as expected
+PASS M1-CREDIT f1c1a3 customer owes the pay-later part ("1606.32")
+PASS M1-CREDIT e398dd customer owes the pay-later part ("1995.29")
+PASS M1-CREDIT 4d30e8 customer owes the pay-later part ("502.57")
+PASS M1-B1a Rice 60 + 5% on top pays 63.00 (["63.00","3.00"])
+PASS M1-B1b Notebook 40 with 12% included pays 40.00, tax inside 4.28 (["40.00","4.28"])
+PASS M1-B2 100% bill discount saves a ₹0 sale with no payments ([201,"0.00"])
+PASS M1-B3 ₹50 off a ₹10 pen takes only ₹10; milk still 30 (["10.00","0.00","30.00"])
+PASS M1-B4 150% off refused: The Milk discount can't be more than 100%.
+PASS M1-B5 negative discount refused: The Milk discount isn't a valid number.
+PASS M1-B6 1.5 pens refused: Pen - Blue: pcs is counted in whole numbers.
+PASS M1-B7a quantity 0 refused: Pen - Blue: Enter a quantity above 0.
+PASS M1-B7b quantity -1 refused: Pen - Blue: Enter a quantity above 0.
+PASS M1-B8 wrong expected total refused and nothing saved ([409,0])
+PASS M1-B9 payments short of the total refused (true)
+PASS M1-B9b payments over the total refused (change is not a payment) (true)
+PASS M1-B10 same sale sent 3 times (2 at once) saves once, stock down by 2 once ([true,1,2])
+PASS M1-B11a 0.001 kg sugar priced per rules ("0.05")
+INFO M1-B11b 1.2555 kg (4 decimals): 400 Sugar: Use at most 3 decimal places.
+PASS M1-B12 Branch item refused on a Main bill (true)
+PASS M1-B13 same item on two lines priced per line ("34.22")
+PASS T1 Stock on hand = stock movements
+PASS T2 Account balance = its events = its ledger
+PASS T5 Sale total = lines = payments
+PASS T6 Sold units = units taken from batches (+ owed)
+
+M1 done: 40 checks, 0 bugs

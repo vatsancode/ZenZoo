@@ -1,0 +1,227 @@
+[
+  {
+    "id": "M6-SETUP",
+    "verdict": "INFO",
+    "what": "expense categories: Rent, Salaries, Electricity, Transport, Packaging, Marketing, Repairs, Tea and snacks, Other"
+  },
+  {
+    "id": "M6-E1",
+    "verdict": "PASS",
+    "what": "paid expense with 2 lines: drawer down 1150.50"
+  },
+  {
+    "id": "M6-E2",
+    "verdict": "PASS",
+    "what": "pending expense: no money moves"
+  },
+  {
+    "id": "M6-E3",
+    "verdict": "PASS",
+    "what": "pay the pending bill from QA Bank: bank down 800"
+  },
+  {
+    "id": "M6-E4",
+    "verdict": "PASS",
+    "what": "paying the same bill twice: refused (This bill is already paid.)"
+  },
+  {
+    "id": "M6-E5",
+    "verdict": "PASS",
+    "what": "edit a paid bill to 900 and pay it from QA Bank: drawer gets 1150.50 back, bank pays 900"
+  },
+  {
+    "id": "M6-E6",
+    "verdict": "PASS",
+    "what": "paid bill put back to pending: the 900 returns to QA Bank"
+  },
+  {
+    "id": "M6-E7",
+    "verdict": "PASS",
+    "what": "deleting a paid 77 bill puts 77 back in the drawer"
+  },
+  {
+    "id": "M6-E8",
+    "verdict": "PASS",
+    "what": "a paid expense larger than the drawer holds: refused (That account doesn't have enough balance to pay this bill.)"
+  },
+  {
+    "id": "M6-E9",
+    "verdict": "PASS",
+    "what": "an expense line of 0: refused (Every item needs an amount more than zero.)"
+  },
+  {
+    "id": "M6-E10",
+    "verdict": "PASS",
+    "what": "a negative expense line: refused (Every item needs an amount more than zero.)"
+  },
+  {
+    "id": "M6-E11",
+    "verdict": "PASS",
+    "what": "a Main expense paid from Branch's drawer: refused (Something went wrong. Please try again.)"
+  },
+  {
+    "id": "M6-E12",
+    "verdict": "PASS",
+    "what": "a paid expense with no account: refused (Choose the account it was paid from.)"
+  },
+  {
+    "id": "M6-T1",
+    "verdict": "PASS",
+    "what": "bank the day's cash: 500 from Main drawer to QA Bank"
+  },
+  {
+    "id": "M6-T2",
+    "verdict": "PASS",
+    "what": "transfer more than the drawer holds: refused (That account doesn't have enough balance for this transfer.)"
+  },
+  {
+    "id": "M6-T3",
+    "verdict": "PASS",
+    "what": "transfer to the same account: refused (Choose two different accounts.)"
+  },
+  {
+    "id": "M6-T4",
+    "verdict": "PASS",
+    "what": "transfer of 0: refused (Enter an amount more than zero.)"
+  },
+  {
+    "id": "M6-T5",
+    "verdict": "INFO",
+    "what": "from Main, moving money out of Branch's drawer into Main's: 400 One of these accounts doesn't exist."
+  },
+  {
+    "id": "M6-T6",
+    "verdict": "PASS",
+    "what": "Petty holds 100; two 70 transfers at once: only one goes, balance 30"
+  },
+  {
+    "id": "M6-L1",
+    "verdict": "INFO",
+    "what": "ledger page keys: rows,total,moneyIn,moneyOut; rows 100; total 110; database rows 110"
+  },
+  {
+    "id": "M6-L2",
+    "verdict": "PASS",
+    "what": "ledger lists every movement of the Main drawer"
+  },
+  {
+    "id": "M6-L3",
+    "verdict": "INFO",
+    "what": "newest ledger row: {\"id\":\"01a26fca-6bcf-794a-a4ff-eb84973568ac\",\"at\":\"2026-12-13T14:24:26.571Z\",\"accountId\":\"01a26fc7-8c66-71de-ac53-0c1c131ca8ad\",\"accountName\":\"Cash drawer\",\"kind\":\"transfer_out\",\"amount\":\"-500\",\"balanceAfter\":\"13830.54\","
+  },
+  {
+    "id": "M6-D0",
+    "verdict": "PASS",
+    "what": "5 back-dated Branch till sales saved"
+  },
+  {
+    "id": "M6-D1",
+    "verdict": "PASS",
+    "what": "Branch, 2 Dec (India time): orders, revenue, profit, expenses, net ([3,\"270.00\",\"88.00\",\"299.50\",\"-211.50\"])"
+  },
+  {
+    "id": "M6-D1b",
+    "verdict": "INFO",
+    "what": "expected 3 orders = 00:30 IST sale + 2 sales of the day (the cancelled one and the 01:30-next-day one left out); revenue 270.00"
+  },
+  {
+    "id": "M6-D2",
+    "verdict": "PASS",
+    "what": "the 01:30 IST sale counts on 3 Dec"
+  },
+  {
+    "id": "M6-D3",
+    "verdict": "PASS",
+    "what": "previous period shown for 1 Dec (\"2026-12-01\")"
+  },
+  {
+    "id": "M6-D4",
+    "verdict": "INFO",
+    "what": "accounts shown on the Branch dashboard: Cash drawer (shared accounts like Main account / QA Bank are not shown)"
+  },
+  {
+    "id": "M6-D5",
+    "verdict": "PASS",
+    "what": "Main, December: orders, revenue, expenses (pending bills included) ([103,\"22930.32\",\"1700.00\"])"
+  },
+  {
+    "id": "M6-D6",
+    "verdict": "PASS",
+    "what": "'customers owe' = sum of positive customer balances (\"4128.87\")"
+  },
+  {
+    "id": "M6-D7",
+    "verdict": "PASS",
+    "what": "'owed to vendors' = unpaid on open Main purchases (\"0.00\")"
+  },
+  {
+    "id": "M6-D8",
+    "verdict": "INFO",
+    "what": "Main dashboard accounts: Cash drawer 13830.54; 'customers owe' counts customers of every store: 4128.87"
+  },
+  {
+    "id": "M6-D9",
+    "verdict": "INFO",
+    "what": "low stock (<= 10) on Main: MILK, RICE1, SUGAR"
+  },
+  {
+    "id": "M6-G1",
+    "verdict": "PASS",
+    "what": "sold taxable per rate matches the sale lines (0%: 1476.00, 5%: 10144.97, 12%: 2429.10, 18%: 1968.72)"
+  },
+  {
+    "id": "M6-G2",
+    "verdict": "PASS",
+    "what": "every rate: CGST = SGST, GST = CGST + SGST, net taxable = sold - returned"
+  },
+  {
+    "id": "M6-G3",
+    "verdict": "PASS",
+    "what": "rate rows add up to the report totals"
+  },
+  {
+    "id": "M6-G4",
+    "verdict": "PASS",
+    "what": "HSN rows add up to the same totals"
+  },
+  {
+    "id": "M6-G5",
+    "verdict": "PASS",
+    "what": "GST given back on returns (67.90) is between 0 and the GST inside the returned goods (83.67)"
+  },
+  {
+    "id": "M6-G6",
+    "verdict": "PASS",
+    "what": "bill rows (sales minus returns) add up to the report's GST"
+  },
+  {
+    "id": "M6-G7b",
+    "verdict": "INFO",
+    "what": "1 admin sale(s) worth 30.00 made while GST was switched off are left out of the report entirely (not listed like till sales are)"
+  },
+  {
+    "id": "M6-G7",
+    "verdict": "PASS",
+    "what": "one bill row per completed GST sale of the month (cancelled and GST-off sales left out) (76)"
+  },
+  {
+    "id": "M6-G8",
+    "verdict": "PASS",
+    "what": "'Till sales (no GST recorded)' = completed till sales of the month (\"6245.83\")"
+  },
+  {
+    "id": "M6-G9",
+    "verdict": "PASS",
+    "what": "report carries the store's GSTIN and business name ([\"33AABCQ1234F1Z0\",\"QA Traders Private Limited\"])"
+  },
+  {
+    "id": "M6-G10",
+    "verdict": "INFO",
+    "what": "GST report for Branch (GST off): 200 tax 0.00, till sales 802.00"
+  },
+  {
+    "id": "M6-G11",
+    "verdict": "PASS",
+    "what": "November report is empty (\"0.00\")"
+  }
+]

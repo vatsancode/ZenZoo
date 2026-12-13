@@ -1,0 +1,77 @@
+{
+  "tenantId": "01a26fc7-8c62-7168-88c6-eb724f3c09ef",
+  "stores": {
+    "main": "01a26fc7-8c65-72f8-8a86-2d803c91f5df",
+    "branch": "01a26fc7-8e59-7382-b6ca-8cf47a22c55a"
+  },
+  "mainGstin": "33AABCQ1234F1Z0",
+  "users": {
+    "owner": {
+      "email": "qa-owner@zenzoo.test",
+      "password": "QaOwner#2026",
+      "id": "01a26fc7-8c61-7a4f-a78e-3a1443cc24f9"
+    },
+    "manager": {
+      "email": "qa-manager@zenzoo.test",
+      "password": "QaManager#2026",
+      "id": "01a26fc7-8f75-7966-a6db-ffdb38e04ec1"
+    },
+    "cashier": {
+      "email": "qa-cashier@zenzoo.test",
+      "password": "QaCashier#2026",
+      "id": "01a26fc7-905c-752b-90bc-dc5967ad4ed5"
+    }
+  },
+  "roles": {
+    "manager": "01a26fc7-8e73-7af0-b798-0efa8793d586",
+    "cashier": "01a26fc7-8e8a-7517-968f-98aba865e8b7"
+  },
+  "bankAccountId": "01a26fc7-9078-733f-832c-f82ad895d7ea",
+  "units": {
+    "pcs": "01a26fc7-8c64-734e-8f17-f06c62c12ad8",
+    "kg": "01a26fc7-8c64-78fe-977d-28a68e09a59d"
+  },
+  "categories": {
+    "grocery": "01a26fc7-9097-74c0-aaab-826586907d0b",
+    "stationery": "01a26fc7-90a6-7efe-9c89-860277435eef",
+    "brGrocery": "01a26fc7-90b7-7957-9638-29e9677e5a8e",
+    "brStationery": "01a26fc7-90c8-78da-abcd-f0b10fd20abd"
+  },
+  "variants": {
+    "RICE1": "01a26fc7-90de-70cb-b49b-b39b06c0da3a",
+    "RICE5": "01a26fc7-90e8-7c52-abfb-a2a8821b9c62",
+    "NB100": "01a26fc7-9104-7e3b-8266-b7e64161ced9",
+    "PENB": "01a26fc7-9120-749f-bbb2-bca17a0826b3",
+    "PENK": "01a26fc7-9126-741d-9b9c-6dd520896c28",
+    "BIS": "01a26fc7-913f-7e95-8c81-698a43ef242f",
+    "MILK": "01a26fc7-9159-795a-b908-d16716c876e2",
+    "SUGAR": "01a26fc7-9172-7657-8686-560000265bb6",
+    "SOAP": "01a26fc7-918b-73bd-a886-0e01b4eb6cae",
+    "BRRICE1": "01a26fc7-919f-75f2-afab-dab3e14942ab",
+    "BRNB": "01a26fc7-91b7-7f47-a853-7b884f05b55f",
+    "BRPEN": "01a26fc7-91cf-7f44-a65c-e0a5d1a2163d"
+  },
+  "methods": {
+    "UPI@global": "01a26fc7-8c63-75b8-82ac-3549229816ec",
+    "CARD@global": "01a26fc7-8c63-7d30-a7c6-9705d99a0200",
+    "BANK_TRANSFER@global": "01a26fc7-8c63-7e27-a18c-f00a4c5a8248",
+    "CASH@main": "01a26fc7-8c66-7463-9651-fa10df93a348",
+    "CASH@branch": "01a26fc7-8e60-7948-92de-ea3b755ebcbb"
+  },
+  "accounts": {
+    "main@global": "01a26fc7-8c62-7a0b-a3e9-f657b63eebe3",
+    "cash-drawer@main": "01a26fc7-8c66-71de-ac53-0c1c131ca8ad",
+    "cash-drawer@branch": "01a26fc7-8e5e-7c55-b8fc-305e32f7d83b",
+    "qa-bank@global": "01a26fc7-9078-733f-832c-f82ad895d7ea"
+  },
+  "suppliers": {
+    "grains": "01a26fc7-93bd-7a17-8ab7-87309b660b7c",
+    "paper": "01a26fc7-93ca-72cc-a930-efeee519a7dc",
+    "fmcg": "01a26fc7-93d6-705a-b619-bf824fafe124"
+  },
+  "customers": {
+    "priya": "01a26fc7-93e4-71b8-9ae0-daea60e398dd",
+    "ravi": "01a26fc7-93f2-7dcc-92d0-513d1cf1c1a3",
+    "anita": "01a26fc7-93fe-7fd2-b808-2d49cc4d30e8"
+  }
+}

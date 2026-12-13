@@ -1,0 +1,369 @@
+[
+  {
+    "id": "M7-R owner: make a sale",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: make a sale",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: make a sale",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R owner: see sales list",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see sales list",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: see sales list",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R owner: see dashboard",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see dashboard",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: see dashboard",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: see GST report",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see GST report",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: see GST report",
+    "verdict": "BUG",
+    "what": "cashier should not be able to see GST report",
+    "expected": "blocked",
+    "actual": "200 {\"month\":\"2026-12\",\"gstin\":\"33AABCQ1234F1Z0\",\"businessName\":\"QA Traders Private Limited\",\"taxable\":\"15659.31\",\"cgst\":\"545.29\",\"sgst\":\"545.29"
+  },
+  {
+    "id": "M7-R owner: add a customer",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: add a customer",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: add a customer",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R owner: see purchases",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see purchases",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: see purchases",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: create a purchase",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: create a purchase",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: create a purchase",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: add stock by hand",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: add stock by hand",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: add stock by hand",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: change a price",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: change a price",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: change a price",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: add an expense",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: add an expense",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: add an expense",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: move money between accounts",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: move money between accounts",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: move money between accounts",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: see account balances",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see account balances",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R cashier: see account balances",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: switch store GST",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: switch store GST",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R cashier: switch store GST",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: see users",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: see users",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R cashier: see users",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: create a user",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: create a user",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R cashier: create a user",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R owner: edit a role",
+    "verdict": "PASS",
+    "what": "allowed"
+  },
+  {
+    "id": "M7-R manager: edit a role",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-R cashier: edit a role",
+    "verdict": "PASS",
+    "what": "blocked (403)"
+  },
+  {
+    "id": "M7-C1",
+    "verdict": "PASS",
+    "what": "cashier can't make a refund"
+  },
+  {
+    "id": "M7-C2",
+    "verdict": "PASS",
+    "what": "cashier can't cancel a sale"
+  },
+  {
+    "id": "M7-C3",
+    "verdict": "PASS",
+    "what": "manager can cancel a sale"
+  },
+  {
+    "id": "M7-C4",
+    "verdict": "INFO",
+    "what": "cashier taking a customer's due payment (customers:edit): 201 allowed"
+  },
+  {
+    "id": "M7-C5",
+    "verdict": "INFO",
+    "what": "cashier putting a bill on a customer's account (pay later): 201 allowed"
+  },
+  {
+    "id": "M7-S1",
+    "verdict": "INFO",
+    "what": "manager selling in Branch: allowed - there is no setting to limit a user to certain stores"
+  },
+  {
+    "id": "M7-S2",
+    "verdict": "INFO",
+    "what": "cashier selling in Branch: allowed"
+  },
+  {
+    "id": "M7-S3",
+    "verdict": "PASS",
+    "what": "Main sale paid with Branch's cash method is refused"
+  },
+  {
+    "id": "M7-S4",
+    "verdict": "PASS",
+    "what": "returning a Main sale while in Branch (refund from Branch drawer) is refused"
+  },
+  {
+    "id": "M7-S5",
+    "verdict": "PASS",
+    "what": "Main return refunded from Branch's cash method is refused"
+  },
+  {
+    "id": "M7-S6",
+    "verdict": "PASS",
+    "what": "Main purchase with a Branch item is refused"
+  },
+  {
+    "id": "M7-U1",
+    "verdict": "PASS",
+    "what": "cashier sells before being switched off"
+  },
+  {
+    "id": "M7-U2",
+    "verdict": "PASS",
+    "what": "owner switches the cashier off"
+  },
+  {
+    "id": "M7-U3",
+    "verdict": "PASS",
+    "what": "the cashier's open session stops working at once"
+  },
+  {
+    "id": "M7-U4",
+    "verdict": "PASS",
+    "what": "a switched-off user can't sign in"
+  },
+  {
+    "id": "M7-U5",
+    "verdict": "PASS",
+    "what": "switched back on, the cashier can sell again"
+  },
+  {
+    "id": "M7-U6",
+    "verdict": "PASS",
+    "what": "the owner can't switch themself off (would lock the business out)"
+  },
+  {
+    "id": "M7-T read a QA Traders sale",
+    "verdict": "PASS",
+    "what": "another business can't read a QA Traders sale"
+  },
+  {
+    "id": "M7-T list QA Traders' Main sales",
+    "verdict": "PASS",
+    "what": "another business can't list QA Traders' Main sales"
+  },
+  {
+    "id": "M7-T read a QA Traders customer",
+    "verdict": "PASS",
+    "what": "another business can't read a QA Traders customer"
+  },
+  {
+    "id": "M7-T sell QA Traders' pen in their own store",
+    "verdict": "PASS",
+    "what": "another business can't sell QA Traders' pen in their own store"
+  },
+  {
+    "id": "M7-T sell in QA Traders' Main store",
+    "verdict": "PASS",
+    "what": "another business can't sell in QA Traders' Main store"
+  },
+  {
+    "id": "M7-T move QA Bank money",
+    "verdict": "PASS",
+    "what": "another business can't move QA Bank money"
+  },
+  {
+    "id": "M7-T see QA Traders' dashboard",
+    "verdict": "PASS",
+    "what": "another business can't see QA Traders' dashboard"
+  },
+  {
+    "id": "M7-T stores",
+    "verdict": "PASS",
+    "what": "another business sees only its own store"
+  }
+]
