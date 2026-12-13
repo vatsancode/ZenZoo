@@ -2,13 +2,17 @@
 
 import { useTheme } from "@zenzoo/design-tokens";
 import {
+  BILL_PAPERS,
+  DEFAULT_BILL_PAPER,
   EMPTY_STORE_DETAILS,
   checkStoreDetails,
+  isBillPaper,
+  type BillPaper,
   cleanStoreDetails,
   type StoreDetails,
   type StoreDetailsErrors,
 } from "@zenzoo/pricing";
-import { Button, Input, Sheet, textStyle } from "@zenzoo/ui-web";
+import { Button, Input, Select, Sheet, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type FormEvent } from "react";
 import FormField from "../../components/FormField";
 import { NAME_MAX, cleanName } from "../../lib/text";
@@ -23,13 +27,16 @@ interface EditStoreSheetProps {
   onSaved: (store: ManagedStore) => void;
 }
 
-/** A store's name, address, phone and email. Its code and type can't be changed. */
+const PAPER_CHOICES = BILL_PAPERS.map((paper) => ({ value: paper.value, label: paper.label }));
+
+/** A store's name, address, phone, email and bill paper. Its code and type can't be changed. */
 export default function EditStoreSheet({ store, onClose, onSaved }: EditStoreSheetProps) {
   const { colors, spacing } = useTheme();
   const { busy, run } = useSingleFlight();
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [details, setDetails] = useState<StoreDetails>(EMPTY_STORE_DETAILS);
+  const [billPaper, setBillPaper] = useState<BillPaper>(DEFAULT_BILL_PAPER);
   const [errors, setErrors] = useState<StoreDetailsErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -38,6 +45,7 @@ export default function EditStoreSheet({ store, onClose, onSaved }: EditStoreShe
     if (!store) return;
     setName(store.name);
     setDetails(store.details);
+    setBillPaper(store.billPaper);
     setNameError(null);
     setErrors({});
     setFailure(null);
@@ -60,8 +68,13 @@ export default function EditStoreSheet({ store, onClose, onSaved }: EditStoreShe
     }
     return run(async () => {
       try {
-        const saved = await updateStore(store, cleanedName, details);
-        onSaved({ ...store, name: saved.name, details: saved.details });
+        const saved = await updateStore(store, cleanedName, details, billPaper);
+        onSaved({
+          ...store,
+          name: saved.name,
+          details: saved.details,
+          billPaper: saved.billPaper,
+        });
       } catch (error) {
         setFailure(
           error instanceof StoreInputError ? error.message : "Couldn't save. Please try again.",
@@ -91,7 +104,13 @@ export default function EditStoreSheet({ store, onClose, onSaved }: EditStoreShe
           >
             Cancel
           </Button>
-          <Button type="submit" form="edit-store-form" variant="primary" loading={busy} style={{ flex: 2 }}>
+          <Button
+            type="submit"
+            form="edit-store-form"
+            variant="primary"
+            loading={busy}
+            style={{ flex: 2 }}
+          >
             Save
           </Button>
         </div>
@@ -147,6 +166,44 @@ export default function EditStoreSheet({ store, onClose, onSaved }: EditStoreShe
             setFailure(null);
           }}
         />
+
+        <FormField
+          id="edit-store-paper"
+          label="BILL PAPER"
+          span={12}
+          hint="What Print bill lays the bill out for. Choose the same paper in the print box."
+        >
+          <Select
+            id="edit-store-paper"
+            options={PAPER_CHOICES}
+            value={billPaper}
+            disabled={busy}
+            onChange={(value) => {
+              if (isBillPaper(value)) setBillPaper(value);
+            }}
+          />
+        </FormField>
+
+        <details style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+          <summary style={{ cursor: "pointer", color: colors.ink }}>Setting up the printer</summary>
+          <ol style={{ margin: 0, marginTop: spacing[2], paddingLeft: spacing[5] }}>
+            <li>
+              Install the printer on this computer first (USB or network), as for any other printer.
+            </li>
+            <li>
+              Press Print bill on a sale. In the print box, choose the printer and the same paper as
+              above. The browser remembers both for next time.
+            </li>
+            <li>
+              Under More settings, turn off Headers and footers, and set Margins to None for a
+              receipt roll.
+            </li>
+            <li>
+              To print without the print box: start Chrome with the --kiosk-printing setting on that
+              computer. It then prints straight to the printer chosen last.
+            </li>
+          </ol>
+        </details>
 
         {failure ? (
           <div style={{ ...textStyle("callout"), color: colors.danger }} role="alert">

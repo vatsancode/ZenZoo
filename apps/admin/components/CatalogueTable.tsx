@@ -14,6 +14,7 @@ import {
   Sheet,
   Table,
   Tabs,
+  Textarea,
   textStyle,
   type TableColumn,
 } from "@zenzoo/ui-web";
@@ -46,6 +47,7 @@ import {
 } from "../features/slots/serviceSetup";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
+import { DESCRIPTION_MAX } from "../lib/realProducts";
 import EditProductPriceModal from "./EditProductPriceModal";
 import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
 import { hsnProblem } from "@zenzoo/pricing";
@@ -110,6 +112,7 @@ export default function CatalogueTable() {
   const [price, setPrice] = useState("");
   const [gst, setGst] = useState(NO_GST);
   const [hsn, setHsn] = useState("");
+  const [description, setDescription] = useState("");
   // How long it takes and who does it, at what price and time - kept apart from the item itself.
   const [providers, setProviders] = useState<Employee[]>([]);
   const [setupForm, setSetupForm] = useState<SetupForm>(EMPTY_SETUP_FORM);
@@ -233,6 +236,7 @@ export default function CatalogueTable() {
     setPrice(target === "new" || target.price === undefined ? "" : String(target.price));
     setGst(target === "new" ? NO_GST : { rate: target.gstRate, included: target.gstIncluded });
     setHsn(target === "new" ? "" : (target.hsnCode ?? ""));
+    setDescription(target === "new" ? "" : (target.description ?? ""));
     // Only the active employees can be offered; the employees list is a separate area, so a role
     // without access to it simply sees no providers to pick.
     const [staff, setup] = await Promise.all([
@@ -269,6 +273,7 @@ export default function CatalogueTable() {
         ...itemTerms(setupForm, pricing, value),
         ...gstPayload(gst),
         hsnCode: hsn.trim(),
+        description: description.trim(),
       };
       const message =
         editing === "new"
@@ -516,15 +521,17 @@ export default function CatalogueTable() {
               <Button type="button" variant="secondary" onClick={() => setImporting(true)}>
                 Import from inventory
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                loading={opening && openingId === "new"}
-                disabled={opening}
-                onClick={() => void openForm("new")}
-              >
-                Add item
-              </Button>
+              {kind !== "product" ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={opening && openingId === "new"}
+                  disabled={opening}
+                  onClick={() => void openForm("new")}
+                >
+                  Add item
+                </Button>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -676,6 +683,15 @@ export default function CatalogueTable() {
               price={pricing === "fixed" ? price : ""}
             />
             <HsnField idPrefix="catalogue" value={hsn} onChange={setHsn} />
+            <FormField id="catalogue-description" label="DESCRIPTION (OPTIONAL)" span={12}>
+              <Textarea
+                id="catalogue-description"
+                maxLength={DESCRIPTION_MAX}
+                placeholder="Anything staff should know about it"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </FormField>
           </div>
           {saveError ? (
             <div role="alert" style={{ ...textStyle("footnote"), color: colors.danger }}>

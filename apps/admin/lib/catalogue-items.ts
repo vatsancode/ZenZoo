@@ -27,6 +27,8 @@ export interface CatalogueItem {
   /** For made-to-order items, which have one variant. */
   gstRate: string;
   gstIncluded: boolean;
+  /** Saved on its one variant. Admin only. */
+  description: string | null;
   hsnCode: string | null;
   /** How many active variants it has - more than one shows as "from ₹X". */
   variantCount: number;
@@ -43,6 +45,8 @@ export interface CatalogueItemInput {
   gstRate: number;
   gstIncluded: boolean;
   hsnCode: string;
+  /** Empty clears it. */
+  description: string;
 }
 
 /** An inventory product not yet in the catalogue - what "Import from inventory" offers. */
@@ -65,6 +69,7 @@ interface CatalogueItemDto {
   lowestPrice: string | null;
   gstRate: string;
   gstIncluded: boolean;
+  description: string | null;
   hsnCode: string | null;
   variantCount: number;
   enabled: boolean;
@@ -101,6 +106,7 @@ export async function listCatalogueItems(): Promise<CatalogueItem[]> {
       row.pricing === "custom" || row.lowestPrice === null ? undefined : Number(row.lowestPrice),
     gstRate: row.gstRate,
     gstIncluded: row.gstIncluded,
+    description: row.description,
     hsnCode: row.hsnCode,
     variantCount: row.variantCount,
     enabled: row.enabled,

@@ -29,6 +29,7 @@ import {
 } from "../../lib/sales";
 import type { TillPaymentOptions } from "../../lib/till";
 import SaleReturnSheet from "./SaleReturnSheet";
+import PrintBillButton from "./bill/PrintBillButton";
 import FlagCard from "./FlagCard";
 import PageHeader from "../../components/PageHeader";
 import StatTile, { StatRow } from "../../components/StatTile";
@@ -188,6 +189,8 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
             >
               {SALE_STATUS_LABEL[status]}
             </Badge>
+            {/* Till sales are printed by the till. */}
+            {sale.fromTill ? null : <PrintBillButton saleId={sale.id} />}
             {canReturnSale(sale) && can("sales", "edit") ? (
               <Button
                 type="button"

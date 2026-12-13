@@ -4,6 +4,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-web";
 import { useEffect } from "react";
 import { formatPrice } from "../../lib/stock-display";
+import PrintBillButton from "../sales/bill/PrintBillButton";
 import type { Sale } from "../sales/sales";
 
 interface PosSaleCompleteProps {
@@ -47,20 +48,23 @@ export default function PosSaleComplete({ sale, change, onDismiss }: PosSaleComp
         {formatPrice(sale.total)}
         {change > 0 ? ` · Give back ${formatPrice(change)}` : ""}
       </span>
-      <button
-        type="button"
-        onClick={onDismiss}
-        style={{
-          ...textStyle("callout"),
-          border: "none",
-          background: "transparent",
-          color: colors.inkMuted,
-          cursor: "pointer",
-          flexShrink: 0,
-        }}
-      >
-        Dismiss
-      </button>
+      <span style={{ display: "flex", alignItems: "center", gap: spacing[3], flexShrink: 0 }}>
+        <PrintBillButton saleId={sale.id} />
+        <button
+          type="button"
+          onClick={onDismiss}
+          style={{
+            ...textStyle("callout"),
+            border: "none",
+            background: "transparent",
+            color: colors.inkMuted,
+            cursor: "pointer",
+            flexShrink: 0,
+          }}
+        >
+          Dismiss
+        </button>
+      </span>
     </div>
   );
 }

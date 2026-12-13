@@ -4,7 +4,6 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Button, IconButton, Input, Modal, Switch, textStyle } from "@zenzoo/ui-web";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import FormField from "../../components/FormField";
 import FormSection from "../../components/FormSection";
 import type { PricingMode } from "../../lib/catalogue-items";
 import type { Employee } from "../employees/employees";
@@ -201,36 +200,8 @@ export default function ServiceSetupFields({
             ) : null}
           </div>
 
-          <FormField
-            id="service-minutes"
-            label="TIME TO COMPLETE (MINUTES, OPTIONAL)"
-            span={12}
-            error={error}
-          >
-            <Input
-              id="service-minutes"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={3}
-              placeholder="e.g. 45"
-              value={value.minutes}
-              aria-invalid={error ? true : undefined}
-              onChange={(event) => {
-                if (digitsOnly.test(event.target.value))
-                  onChange({ ...value, minutes: event.target.value });
-              }}
-            />
-          </FormField>
-
-          <div style={{ gridColumn: "span 12" }}>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => onChange({ ...value, customised: true })}
-            >
-              Customise per employee
-            </Button>
-          </div>
+          {/* "Time to complete" and "Customise per employee" are hidden for now: they only save to
+              this browser (mock store), not the server. Restore the two blocks from git history. */}
         </>
       ) : (
         <div style={{ gridColumn: "span 12", display: "flex", flexDirection: "column" }}>

@@ -1,5 +1,11 @@
 import { runInTenantContext } from "../../shared/tenantContext";
-import type { GstDetails, StoreDetails } from "@zenzoo/pricing";
+import {
+  DEFAULT_BILL_PAPER,
+  isBillPaper,
+  type BillPaper,
+  type GstDetails,
+  type StoreDetails,
+} from "@zenzoo/pricing";
 import { DETAILS_SELECT, detailsFromRow } from "../../capabilities/stores/storeDetails";
 import type { CapabilityActor } from "@zenzoo/types";
 
@@ -17,6 +23,8 @@ export interface MyStoreDto {
   details: StoreDetails;
   /** What the store's bills carry; empty strings where never filled in. */
   gst: GstDetails;
+  /** The paper its admin bills print on. */
+  billPaper: BillPaper;
 }
 
 export interface ListMyStoresOptions {
@@ -67,6 +75,8 @@ export async function listMyStores(
         gstin: true,
         gst_business_name: true,
         gst_address: true,
+        gst_address_same: true,
+        bill_paper: true,
         ...DETAILS_SELECT,
       },
     });
@@ -84,7 +94,9 @@ export async function listMyStores(
         gstin: row.gstin ?? "",
         businessName: row.gst_business_name ?? "",
         address: row.gst_address ?? "",
+        addressSame: row.gst_address_same,
       },
+      billPaper: isBillPaper(row.bill_paper) ? row.bill_paper : DEFAULT_BILL_PAPER,
     }));
   });
 }

@@ -116,6 +116,7 @@ export interface PurchaseVariantInput {
   basePrice: number;
   gstRate?: number;
   gstIncluded?: boolean;
+  description?: string;
 }
 
 /**

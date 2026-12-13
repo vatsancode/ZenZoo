@@ -1,12 +1,13 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Sheet } from "@zenzoo/ui-web";
+import { Button, Input, Sheet, Textarea } from "@zenzoo/ui-web";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { priceProblem, quantityProblem, toPrice } from "../features/stocks/stock-validation";
 import type { Variant, VariantInput } from "../features/stocks/stocks";
 import FormField from "./FormField";
 import GstFields, { NO_GST, gstPayload, gstProblem } from "./GstFields";
+import { DESCRIPTION_MAX } from "../lib/realProducts";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
 interface VariantSheetProps {
@@ -48,6 +49,7 @@ export default function VariantSheet({
   const [price, setPrice] = useState("");
   const [purchasePrice, setPurchasePrice] = useState("");
   const [gst, setGst] = useState(NO_GST);
+  const [description, setDescription] = useState("");
   const [skuError, setSkuError] = useState<{ sku: string; message: string } | null>(null);
   const [touched, setTouched] = useState(false);
   const { busy: submitting, run: runSave } = useSingleFlight();
@@ -60,6 +62,7 @@ export default function VariantSheet({
       setPrice("");
       setPurchasePrice("");
       setGst(NO_GST);
+      setDescription("");
       setSkuError(null);
       setTouched(false);
     } else if (variant) {
@@ -68,6 +71,7 @@ export default function VariantSheet({
       setQuantity(String(variant.quantity));
       setPrice(variant.price ? String(variant.price) : "");
       setGst({ rate: String(variant.gstRate ?? 0), included: variant.gstIncluded ?? false });
+      setDescription(variant.description ?? "");
     }
   }, [open, variant]);
 
@@ -105,6 +109,7 @@ export default function VariantSheet({
         unit: variant?.unit ?? "",
         price: toPrice(price),
         ...gstPayload(gst),
+        description: description.trim(),
         purchasePrice: variant ? variant.purchasePrice : toPrice(purchasePrice),
       });
       if (clash) {
@@ -242,6 +247,16 @@ export default function VariantSheet({
             price={price}
             onKeyDown={enterFrom("variant-gst")}
           />
+
+          <FormField id="variant-description" label="DESCRIPTION (OPTIONAL)" span={12}>
+            <Textarea
+              id="variant-description"
+              maxLength={DESCRIPTION_MAX}
+              placeholder="Anything staff should know about this variant"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </FormField>
 
           {isEditing ? null : (
             <FormField

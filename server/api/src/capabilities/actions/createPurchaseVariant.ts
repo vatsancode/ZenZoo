@@ -12,6 +12,7 @@ export interface CreatePurchaseVariantInput extends VariantGstInput {
   name: string;
   sku?: string;
   basePrice: number;
+  description?: string | null;
 }
 
 /**
@@ -41,6 +42,7 @@ export const createPurchaseVariant = defineCapability<
         basePrice: input.basePrice,
         gstRate: input.gstRate,
         gstIncluded: input.gstIncluded,
+        description: input.description,
       },
       async (tx, sellableId) => {
         const row = await tx.sellables.findUniqueOrThrow({

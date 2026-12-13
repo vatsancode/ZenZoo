@@ -122,6 +122,7 @@ export default function StocksTable() {
           basePrice: input.price,
           gstRate: input.gstRate,
           gstIncluded: input.gstIncluded,
+          description: input.description,
         });
         if (typeof variantResult === "string") return { sku: input.sku, error: variantResult };
       }
@@ -140,6 +141,7 @@ export default function StocksTable() {
       gstRate: input.gstRate,
       gstIncluded: input.gstIncluded,
       hsnCode: input.hsnCode,
+      description: input.description,
       unitId: input.unitId,
       categoryId: input.categoryId,
       openingQuantity: input.openingQuantity || undefined,
@@ -284,7 +286,17 @@ export default function StocksTable() {
       {products === null ? (
         <EmptyState colors={colors} spacing={spacing} message="Loading products..." />
       ) : filtered.length === 0 ? (
-        <EmptyState colors={colors} spacing={spacing} message="No products match your search." />
+        <EmptyState
+          colors={colors}
+          spacing={spacing}
+          message={
+            query.trim()
+              ? "No products match your search."
+              : canEdit
+                ? "No products yet. Add your first one."
+                : "No products yet."
+          }
+        />
       ) : (
         <>
           <Table

@@ -76,6 +76,8 @@ export interface SaleLine {
   gstRate?: number;
   gstIncluded?: boolean;
   tax?: number;
+  /** The HSN code the line was sold under, on a GST sale. */
+  hsnCode?: string;
 }
 
 export const SALE_RETURN_REASONS = [
@@ -124,6 +126,8 @@ export interface SaleReturn {
 /** One way a sale was paid: how much, by what method, into which account. */
 export interface SalePayment {
   method: string;
+  /** The method as people read it ("Cash"), when the server sent it. */
+  methodName?: string;
   accountId: string;
   /** What this payment counts for on the bill. */
   amount: number;
@@ -137,6 +141,8 @@ export interface Sale {
   number: string;
   /** ISO date, YYYY-MM-DD. */
   date: string;
+  /** The full moment it was sold (ISO), for the printed bill. Absent on sales not yet saved. */
+  soldAt?: string;
   customerId?: string;
   customerName: string;
   lines: SaleLine[];
@@ -150,6 +156,12 @@ export interface Sale {
   /** The store's GSTIN and registered name it was sold under; absent when sold without GST. */
   gstin?: string;
   gstBusinessName?: string;
+  /** The store's name, for the bill's heading when it has no GST name. */
+  storeName?: string;
+  /** What the bill prints under the name, as it was when the sale was made. */
+  address?: string;
+  phone?: string;
+  email?: string;
   /** Money taken now, one entry per way it was paid. Empty when store credit or credit sales covered it all. */
   payments: SalePayment[];
   /** Left unpaid and put on the customer's account, to be collected later. */

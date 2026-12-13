@@ -3,7 +3,13 @@ import { test } from "node:test";
 import { checkGst, gstRateProblem, gstState, hsnProblem } from "./gst";
 import { priceCart, PricingError, returnTaxes } from "./pricing";
 
-const full = { enabled: true, gstin: "33ABCDE1234F1Z7", businessName: "A", address: "B" };
+const full = {
+  enabled: true,
+  gstin: "33ABCDE1234F1Z7",
+  businessName: "A",
+  address: "B",
+  addressSame: false,
+};
 
 test("good GSTINs pass", () => {
   assert.deepEqual(checkGst(full), {});
@@ -18,10 +24,15 @@ test("bad GSTINs are refused", () => {
 });
 
 test("everything is needed while on, nothing while off", () => {
-  const empty = { enabled: true, gstin: "", businessName: " ", address: "" };
+  const empty = { enabled: true, gstin: "", businessName: " ", address: "", addressSame: false };
   assert.deepEqual(Object.keys(checkGst(empty)), ["gstin", "businessName", "address"]);
   assert.deepEqual(checkGst({ ...empty, enabled: false }), {});
   assert.ok(checkGst({ ...empty, enabled: false, gstin: "123" }).gstin);
+});
+
+test("no typed address is needed while it is the same as the store's", () => {
+  assert.deepEqual(checkGst({ ...full, address: "", addressSame: true }), {});
+  assert.ok(checkGst({ ...full, address: "x".repeat(301), addressSame: true }).address);
 });
 
 test("item GST rates", () => {

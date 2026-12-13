@@ -4,8 +4,10 @@ import { useTheme } from "@zenzoo/design-tokens";
 import {
   GST_ADDRESS_MAX,
   GST_NAME_MAX,
-  checkGst,
+  addressLines,
+  checkGstForStore,
   gstState,
+  stateName,
   type GstDetails,
   type GstErrors,
 } from "@zenzoo/pricing";
@@ -22,7 +24,21 @@ interface GstSheetProps {
   onSaved: (store: ManagedStore, enabled: boolean) => void;
 }
 
-const EMPTY: GstDetails = { enabled: false, gstin: "", businessName: "", address: "" };
+const EMPTY: GstDetails = {
+  enabled: false,
+  gstin: "",
+  businessName: "",
+  address: "",
+  addressSame: true,
+};
+
+/** The GSTIN's state, with a warning when it isn't the store's state (allowed, but worth a look). */
+function gstinHint(gstin: string, storeStateCode: string): string | null {
+  const state = gstState(gstin);
+  const storeState = stateName(storeStateCode);
+  if (!state || !storeState || gstin.slice(0, 2) === storeStateCode) return state;
+  return `${state}. This store is in ${storeState}; check the GSTIN is right.`;
+}
 
 /** A store's GST switch and the details a GST bill carries. Can be opened and changed any time. */
 export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
@@ -49,7 +65,7 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!store) return;
-    const problems = checkGst(details);
+    const problems = checkGstForStore(details, store.details);
     if (Object.keys(problems).length > 0) {
       setErrors(problems);
       return;
@@ -71,6 +87,7 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
   // Shown while GST is on, and also while it is off if details were saved before, so they can
   // still be corrected.
   const showFields = details.enabled || Boolean(store?.gst.gstin);
+  const storeAddress = store ? addressLines(store.details) : [];
 
   return (
     <Sheet
@@ -152,7 +169,7 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
               label="GSTIN"
               span={12}
               error={errors.gstin}
-              hint={gstState(details.gstin)}
+              hint={gstinHint(details.gstin, store?.details.stateCode ?? "")}
             >
               <Input
                 id="gst-gstin"
@@ -185,15 +202,62 @@ export default function GstSheet({ store, onClose, onSaved }: GstSheetProps) {
               />
             </FormField>
 
-            <FormField id="gst-address" label="ADDRESS" span={12} error={errors.address}>
-              <Textarea
-                id="gst-address"
-                maxLength={GST_ADDRESS_MAX}
-                value={details.address}
-                aria-invalid={errors.address ? true : undefined}
-                onChange={(event) => change({ address: event.target.value })}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing[4],
+              }}
+            >
+              <div>
+                <label
+                  htmlFor="gst-address-same"
+                  style={{ ...textStyle("body"), color: colors.ink }}
+                >
+                  Same as store address
+                </label>
+                <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                  {details.addressSame
+                    ? "Bills follow the store's address when it changes."
+                    : "Bills use the registered address typed below."}
+                </div>
+              </div>
+              <Switch
+                id="gst-address-same"
+                checked={details.addressSame}
+                onChange={(addressSame) => change({ addressSame })}
               />
-            </FormField>
+            </div>
+
+            {details.addressSame ? (
+              <FormField id="gst-store-address" label="ADDRESS" span={12} error={errors.address}>
+                <div
+                  id="gst-store-address"
+                  style={{
+                    ...textStyle("body"),
+                    color: storeAddress.length > 0 ? colors.ink : colors.inkMuted,
+                    padding: `${spacing[3]}px ${spacing[4]}px`,
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: radius.md,
+                  }}
+                >
+                  {storeAddress.length > 0
+                    ? storeAddress.map((line) => <div key={line}>{line}</div>)
+                    : "No store address yet."}
+                </div>
+              </FormField>
+            ) : (
+              <FormField id="gst-address" label="ADDRESS" span={12} error={errors.address}>
+                <Textarea
+                  id="gst-address"
+                  maxLength={GST_ADDRESS_MAX}
+                  value={details.address}
+                  aria-invalid={errors.address ? true : undefined}
+                  onChange={(event) => change({ address: event.target.value })}
+                />
+              </FormField>
+            )}
           </>
         ) : null}
 

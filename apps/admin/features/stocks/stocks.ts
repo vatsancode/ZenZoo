@@ -16,6 +16,8 @@ export interface Variant {
   unit: Unit;
   gstRate?: number;
   gstIncluded?: boolean;
+  /** Admin only. Empty when there is none. */
+  description?: string;
 }
 
 export interface Product {

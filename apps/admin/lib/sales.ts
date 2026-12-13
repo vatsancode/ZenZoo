@@ -22,6 +22,10 @@ interface SaleDto {
   tax?: string;
   gstin?: string | null;
   gstBusinessName?: string | null;
+  storeName?: string;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
   status: "draft" | "completed" | "voided";
   voidReason: string | null;
   source?: "admin" | "pos";
@@ -51,6 +55,7 @@ interface SaleDto {
     gstRate?: string;
     gstIncluded?: boolean;
     tax?: string;
+    hsnCode?: string | null;
   }[];
   returns: {
     id: string;
@@ -175,6 +180,7 @@ export function toSale(dto: SaleDto): Sale {
     id: dto.id,
     number: dto.number ?? "",
     date: localDay(dto.soldAt),
+    soldAt: dto.soldAt,
     customerId: dto.customerId ?? undefined,
     customerName: dto.customerName ?? "Walk-in customer",
     lines: dto.lines.map((line) => ({
@@ -198,6 +204,7 @@ export function toSale(dto: SaleDto): Sale {
       gstRate: Number(line.gstRate ?? 0),
       gstIncluded: line.gstIncluded ?? false,
       tax: Number(line.tax ?? 0),
+      hsnCode: line.hsnCode ?? undefined,
     })),
     subtotal: Number(dto.subtotal),
     lineDiscounts: round(Number(dto.discount) - billDiscount),
@@ -206,6 +213,10 @@ export function toSale(dto: SaleDto): Sale {
     tax: Number(dto.tax ?? 0),
     gstin: dto.gstin ?? undefined,
     gstBusinessName: dto.gstBusinessName ?? undefined,
+    storeName: dto.storeName,
+    address: dto.address ?? undefined,
+    phone: dto.phone ?? undefined,
+    email: dto.email ?? undefined,
     payments: dto.payments
       .filter(
         (payment) =>
@@ -213,6 +224,7 @@ export function toSale(dto: SaleDto): Sale {
       )
       .map((payment) => ({
         method: payment.paymentMethodCode,
+        methodName: payment.paymentMethodName,
         accountId: payment.paymentAccountId ?? "",
         amount: Number(payment.amount),
       })),

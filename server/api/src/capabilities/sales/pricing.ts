@@ -1,6 +1,8 @@
 import { UserFacingError } from "../../shared/errors";
 import {
+  gstBillAddress,
   priceCart,
+  storeAddressText,
   type LineGst,
   PricingError,
   toPaise,
@@ -12,6 +14,7 @@ import {
 } from "@zenzoo/pricing";
 import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
+import { DETAILS_SELECT, detailsFromRow } from "../stores/storeDetails";
 
 /**
  * A discount as the till sends it: `value` is rupees for "amount", a percentage for "percent" -
@@ -55,7 +58,12 @@ export interface ResolvedLine {
 
 export interface PricedSale {
   /** The store's GST details for the bill, or null when its GST is off. */
-  storeGst: { gstin: string; businessName: string; address: string } | null;
+  storeGst: { gstin: string; businessName: string } | null;
+  /**
+   * What the bill prints under the store's name, kept on the sale as it is today. The address is
+   * the GST address on a GST sale, the store's own otherwise; empty parts are null.
+   */
+  contact: { address: string | null; phone: string | null; email: string | null };
   lines: ResolvedLine[];
   cart: PricedCart;
   billDiscount: Discount | undefined;
@@ -110,12 +118,40 @@ export async function priceSale(
 
   const store = await tx.stores.findFirstOrThrow({
     where: { id: input.storeId, tenant_id: actor.tenantId },
-    select: { gst_enabled: true, gstin: true, gst_business_name: true, gst_address: true },
+    select: {
+      gst_enabled: true,
+      gstin: true,
+      gst_business_name: true,
+      gst_address: true,
+      gst_address_same: true,
+      ...DETAILS_SELECT,
+    },
   });
   // The database only lets GST be on with all three details filled in.
   const storeGst = store.gst_enabled
-    ? { gstin: store.gstin!, businessName: store.gst_business_name!, address: store.gst_address! }
+    ? { gstin: store.gstin!, businessName: store.gst_business_name! }
     : null;
+  // A GST sale prints the GST address: the store's own as it is today while "same as store
+  // address" is on, otherwise the typed one. The saved GST address is the fallback for a store
+  // whose own address has gone missing. Any other sale prints the store's address.
+  const details = detailsFromRow(store);
+  const address = store.gst_enabled
+    ? gstBillAddress(
+        {
+          enabled: true,
+          gstin: store.gstin!,
+          businessName: store.gst_business_name!,
+          address: store.gst_address!,
+          addressSame: store.gst_address_same,
+        },
+        details,
+      ) || store.gst_address!
+    : storeAddressText(details);
+  const contact = {
+    address: address || null,
+    phone: details.phone || null,
+    email: details.email || null,
+  };
 
   const variantIds = [...new Set(input.lines.map((line) => line.variantId))];
   const variants = await tx.variants.findMany({
@@ -210,5 +246,12 @@ export async function priceSale(
     throw error;
   }
 
-  return { storeGst, lines, cart, billDiscount: bill?.discount, typedBillDiscount: bill?.typed };
+  return {
+    storeGst,
+    contact,
+    lines,
+    cart,
+    billDiscount: bill?.discount,
+    typedBillDiscount: bill?.typed,
+  };
 }

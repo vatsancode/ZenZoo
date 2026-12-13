@@ -411,6 +411,7 @@ function CreateMissingItem({
       gstRate: input.gstRate,
       gstIncluded: input.gstIncluded,
       hsnCode: input.hsnCode,
+      description: input.description,
       unitId: input.unitId,
       categoryId: input.categoryId,
       openingQuantity: input.openingQuantity || undefined,

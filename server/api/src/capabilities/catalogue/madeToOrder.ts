@@ -1,5 +1,6 @@
 import { UserFacingError } from "../../shared/errors";
 import { hsnData, variantGstData, type VariantGstInput } from "../products/gst";
+import { descriptionData } from "../products/description";
 import type { CapabilityActor } from "@zenzoo/types";
 import type { TenantTx } from "../../shared/tenantContext";
 
@@ -11,6 +12,8 @@ export interface MadeToOrderInput extends VariantGstInput {
   pricing: "fixed" | "custom";
   /** Required for fixed pricing; ignored (stored as 0) for custom. */
   price?: number;
+  /** Saved on its one variant. Leave out to keep it; empty or null clears it. */
+  description?: string | null;
 }
 
 /** sellables.name is varchar(200). */
@@ -38,6 +41,7 @@ export function cleanMadeToOrderInput(input: MadeToOrderInput) {
     price,
     gst: variantGstData(input),
     hsn: hsnData(input.hsnCode),
+    description: descriptionData(input.description),
   };
 }
 

@@ -1,6 +1,8 @@
 import {
+  DEFAULT_BILL_PAPER,
   EMPTY_STORE_DETAILS,
   cleanStoreDetails,
+  type BillPaper,
   type GstDetails,
   type StoreDetails,
 } from "@zenzoo/pricing";
@@ -29,6 +31,8 @@ export interface ManagedStore {
   /** Address, phone and email; every part empty for a store made before they were asked for. */
   details: StoreDetails;
   gst: GstDetails;
+  /** The paper its admin bills print on. */
+  billPaper: BillPaper;
 }
 
 export interface NewStore {
@@ -49,6 +53,7 @@ interface StoreResponse {
   details?: StoreDetails;
   /** Missing from the reply to creating a store: a new one has no GST. */
   gst?: GstDetails;
+  billPaper?: BillPaper;
 }
 
 function toManaged(store: StoreResponse): ManagedStore {
@@ -60,7 +65,14 @@ function toManaged(store: StoreResponse): ManagedStore {
     typeName: store.typeName,
     status: store.status === "active" ? "active" : "disabled",
     details: store.details ?? EMPTY_STORE_DETAILS,
-    gst: store.gst ?? { enabled: false, gstin: "", businessName: "", address: "" },
+    gst: store.gst ?? {
+      enabled: false,
+      gstin: "",
+      businessName: "",
+      address: "",
+      addressSame: true,
+    },
+    billPaper: store.billPaper ?? DEFAULT_BILL_PAPER,
   };
 }
 
@@ -125,14 +137,15 @@ export async function createStore(input: NewStore): Promise<ManagedStore | strin
 }
 
 /**
- * Saves a store's name, address, phone and email. Returns what was saved. Throws a StoreInputError
+ * Saves a store's name, address, phone, email and bill paper. Returns what was saved. Throws a StoreInputError
  * with a plain sentence when it can't.
  */
 export async function updateStore(
   store: ManagedStore,
   rawName: string,
   rawDetails: StoreDetails,
-): Promise<{ name: string; details: StoreDetails }> {
+  billPaper: BillPaper,
+): Promise<{ name: string; details: StoreDetails; billPaper: BillPaper }> {
   const name = cleanName(rawName);
   if (!name) throw new StoreInputError("Enter the store's name.");
   if (name.length > NAME_MAX) throw new StoreInputError(`Keep the name to ${NAME_MAX} characters.`);
@@ -141,14 +154,18 @@ export async function updateStore(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ name, ...cleanStoreDetails(rawDetails) }),
+    body: JSON.stringify({ name, ...cleanStoreDetails(rawDetails), billPaper }),
   });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
     throw new StoreInputError(await parseError(response));
   }
   clearStoresCache();
-  return (await response.json()) as { name: string; details: StoreDetails };
+  return (await response.json()) as {
+    name: string;
+    details: StoreDetails;
+    billPaper: BillPaper;
+  };
 }
 
 /** Turns a store off or back on. Throws a StoreInputError with a plain sentence when it can't. */

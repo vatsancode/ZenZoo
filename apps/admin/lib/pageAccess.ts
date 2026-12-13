@@ -20,11 +20,14 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Point of Sale", href: "/point-of-sale", icon: "plus" },
   { label: "Sales", href: "/sales", icon: "history" },
   { label: "Customers", href: "/customers", icon: "user" },
-  { label: "Employees", href: "/employees", icon: "users" },
-  { label: "Slot management", href: "/slots", icon: "calendar" },
+  // Employees is hidden from the sidebar for now; the page still works at /employees.
+  // { label: "Employees", href: "/employees", icon: "users" },
+  // Slot management is hidden from the sidebar for now; the page returns "not found".
+  // { label: "Slot management", href: "/slots", icon: "calendar" },
   { label: "Transactions", href: "/transactions", icon: "transfer" },
   { label: "Settings", href: "/settings", icon: "settings" },
-  { label: "Style guide", href: "/style-guide", icon: "theme" },
+  // Style guide is hidden from the sidebar for now; the page returns "not found".
+  // { label: "Style guide", href: "/style-guide", icon: "theme" },
 ];
 
 interface PageRule {

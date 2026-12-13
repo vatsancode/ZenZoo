@@ -34,6 +34,7 @@ function toSheetVariant(variant: RealVariant, stock: Record<string, number> | nu
     price: Number(variant.basePrice),
     gstRate: Number(variant.gstRate),
     gstIncluded: variant.gstIncluded,
+    description: variant.description ?? "",
     purchasePrice: 0,
     quantity: stock?.[variant.id] ?? 0,
     unit: variant.unitId,
@@ -86,6 +87,7 @@ export default function VariantsTable({ productId }: { productId: string }) {
           basePrice: input.price,
           gstRate: input.gstRate,
           gstIncluded: input.gstIncluded,
+          description: input.description,
         })
       : await createVariant(product.id, {
           name: input.name,
@@ -93,6 +95,7 @@ export default function VariantsTable({ productId }: { productId: string }) {
           basePrice: input.price,
           gstRate: input.gstRate,
           gstIncluded: input.gstIncluded,
+          description: input.description,
           openingQuantity: input.quantity || undefined,
           openingUnitCost: input.quantity ? input.purchasePrice : undefined,
         });

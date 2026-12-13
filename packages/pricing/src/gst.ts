@@ -8,7 +8,10 @@ export interface GstDetails {
   enabled: boolean;
   gstin: string;
   businessName: string;
+  /** The typed registered address. Used on bills only while addressSame is off. */
   address: string;
+  /** "Same as store address": bills carry the store's own address, and follow it when it changes. */
+  addressSame: boolean;
 }
 
 export type GstErrors = Partial<Record<"gstin" | "businessName" | "address", string>>;
@@ -90,7 +93,11 @@ function gstinProblem(gstin: string): string | null {
   return null;
 }
 
-/** Everything is needed while GST is on. While it is off, only a GSTIN that was typed is checked. */
+/**
+ * Everything is needed while GST is on. While it is off, only a GSTIN that was typed is checked.
+ * With "same as store address" on, the typed address isn't needed; checkGstForStore() checks that
+ * the store has one instead.
+ */
 export function checkGst(details: GstDetails): GstErrors {
   const errors: GstErrors = {};
   const gstin = details.gstin.trim();
@@ -112,7 +119,7 @@ export function checkGst(details: GstDetails): GstErrors {
 
   if (address.length > GST_ADDRESS_MAX) {
     errors.address = `Keep the address to ${GST_ADDRESS_MAX} characters.`;
-  } else if (details.enabled && !address) {
+  } else if (details.enabled && !details.addressSame && !address) {
     errors.address = "Enter the address.";
   }
   return errors;

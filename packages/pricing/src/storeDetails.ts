@@ -1,7 +1,7 @@
 // A store's address, phone and email, and the checks on them, shared so Admin and the server
 // refuse exactly the same things (docs/store-address-plan.md).
 
-import { stateName } from "./gst";
+import { GST_ADDRESS_MAX, checkGst, stateName, type GstDetails, type GstErrors } from "./gst";
 
 export const ADDRESS_LINE_MAX = 100;
 export const CITY_MAX = 60;
@@ -102,4 +102,31 @@ export function addressLines(details: StoreDetails): string[] {
   const state = stateName(details.stateCode);
   const second = `${[details.city, state].filter(Boolean).join(", ")} ${details.pinCode}`.trim();
   return [first, second];
+}
+
+/**
+ * The address a GST bill carries: the store's own address while "same as store address" is on,
+ * otherwise the typed one. Empty when the chosen one is missing.
+ */
+export function gstBillAddress(gst: GstDetails, store: StoreDetails): string {
+  if (!gst.addressSame) return gst.address.trim();
+  return storeAddressText(store);
+}
+
+/**
+ * The store's address as one line, as a sale keeps it. The sale's column holds GST_ADDRESS_MAX
+ * characters; a full store address fits except at the very longest, where the end is cut rather
+ * than the sale refused.
+ */
+export function storeAddressText(store: StoreDetails): string {
+  return addressLines(store).join(", ").slice(0, GST_ADDRESS_MAX);
+}
+
+/** checkGst(), plus: "same as store address" needs the store to have an address. */
+export function checkGstForStore(gst: GstDetails, store: StoreDetails): GstErrors {
+  const errors = checkGst(gst);
+  if (gst.enabled && gst.addressSame && !errors.address && !gstBillAddress(gst, store)) {
+    errors.address = "This store has no address yet. Add it in Edit store, or type one here.";
+  }
+  return errors;
 }

@@ -1,9 +1,10 @@
-import { checkGst, type GstDetails } from "@zenzoo/pricing";
+import { checkGstForStore, gstBillAddress, type GstDetails } from "@zenzoo/pricing";
 import { UserFacingError } from "../../shared/errors";
 import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { cleanName } from "../../shared/names";
+import { DETAILS_SELECT, detailsFromRow } from "../stores/storeDetails";
 
 export interface SetStoreGstInput extends GstDetails {
   storeId: string;
@@ -12,6 +13,9 @@ export interface SetStoreGstInput extends GstDetails {
 /**
  * Switches a store's GST on or off and saves the details its bills will carry. Switching it off
  * keeps them. A turned-off store can still be edited.
+ *
+ * With "same as store address" on, bills take the store's address at the time of each sale
+ * (see priceSale), so editing the store's address moves the GST address with it.
  */
 export const setStoreGst = defineCapability<SetStoreGstInput, GstDetails>({
   name: "setStoreGst",
@@ -22,7 +26,8 @@ export const setStoreGst = defineCapability<SetStoreGstInput, GstDetails>({
       typeof input.enabled !== "boolean" ||
       typeof input.gstin !== "string" ||
       typeof input.businessName !== "string" ||
-      typeof input.address !== "string"
+      typeof input.address !== "string" ||
+      typeof input.addressSame !== "boolean"
     ) {
       throw new UserFacingError("Fill in the GST details.");
     }
@@ -33,21 +38,32 @@ export const setStoreGst = defineCapability<SetStoreGstInput, GstDetails>({
       gstin: input.gstin.trim().toUpperCase(),
       businessName: cleanName(input.businessName),
       address: input.address.replace(/\u0000/g, "").trim(),
+      addressSame: input.addressSame,
     };
-    const problem = Object.values(checkGst(gst))[0];
-    if (problem) throw new UserFacingError(problem);
 
     return runInTenantContext(actor, async (tx) => {
-      const { count } = await tx.stores.updateMany({
+      const store = await tx.stores.findFirst({
+        where: { id: input.storeId, tenant_id: actor.tenantId },
+        select: DETAILS_SELECT,
+      });
+      if (!store) throw new UserFacingError("That store doesn't exist.");
+
+      const details = detailsFromRow(store);
+      const problem = Object.values(checkGstForStore(gst, details))[0];
+      if (problem) throw new UserFacingError(problem);
+
+      await tx.stores.updateMany({
         where: { id: input.storeId, tenant_id: actor.tenantId },
         data: {
           gst_enabled: gst.enabled,
           gstin: gst.gstin || null,
           gst_business_name: gst.businessName || null,
-          gst_address: gst.address || null,
+          // Kept even while the switch is on, so turning it off brings the typed one back. With
+          // nothing typed, the store's address is kept here, since GST on needs one saved.
+          gst_address: gst.address || (gst.addressSame ? gstBillAddress(gst, details) : "") || null,
+          gst_address_same: gst.addressSame,
         },
       });
-      if (count === 0) throw new UserFacingError("That store doesn't exist.");
       return gst;
     });
   },

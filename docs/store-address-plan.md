@@ -57,7 +57,7 @@ A4 bills add the email, when there is one.
 ## Database
 
 - `stores` gets: address line 1, address line 2, city, state, PIN code, phone, email, and "GST address same as store".
-- Every sale saves a copy of the store's address (as formatted text), phone and email when it is made, so a reprint never changes. A sale's GST address stays separate: one line of text.
+- Every admin sale saves a copy of its address (one line of text), phone and email when it is made, so a reprint never changes. There is one address on a sale: the GST address on a GST sale (the store's own while "same as store address" is on), the store's address otherwise. Till sales save none: the till prints its own receipt.
 - The database step that makes a new tenant and its main store also takes the address and phone.
 - One set of checks (PIN, phone, email, state) is shared by Admin and the server, and by all three places a store is made or edited.
 
@@ -68,8 +68,8 @@ A4 bills add the email, when there is one.
 | 1 | Database fields; server saves and checks them on create and edit | Tests: wrong PIN, phone or email refused; old stores still load | Built, not committed |
 | 2 | Admin: Create store and Edit store forms; city column | Add a store, edit an old one | Built, tried in the browser, not committed |
 | 3 | Super admin: main store address and phone in Create a tenant | Create a tenant and see its store's address |  |
-| 4 | GST popup: "Same as store address" | A GST sale saves the store address |  |
-| 5 | Sales save a copy of the store's address, phone and email | Change a store's address; an old sale still shows the old one |  |
+| 4 | GST popup: "Same as store address" | A GST sale saves the store address | Built, not committed |
+| 5 | Sales save a copy of the store's address, phone and email | Change a store's address; an old sale still shows the old one | Built, not committed |
 
 ## Settled
 

@@ -13,7 +13,7 @@ export interface UpdateMadeToOrderItemInput extends MadeToOrderInput {
   id: string;
 }
 
-/** Edits a made-to-order item's name, category and pricing. Its one variant follows along. */
+/** Edits a made-to-order item's name, category, pricing and description. Its one variant follows along. */
 export const updateMadeToOrderItem = defineCapability<UpdateMadeToOrderItemInput, CatalogueItemDto>(
   {
     name: "updateMadeToOrderItem",
@@ -48,7 +48,12 @@ export const updateMadeToOrderItem = defineCapability<UpdateMadeToOrderItemInput
         });
         await tx.variants.updateMany({
           where: { sellable_id: input.id, tenant_id: actor.tenantId },
-          data: { name: fields.name, base_price: fields.price, ...fields.gst },
+          data: {
+            name: fields.name,
+            base_price: fields.price,
+            ...fields.gst,
+            ...fields.description,
+          },
         });
 
         const row = await tx.sellables.findUniqueOrThrow({

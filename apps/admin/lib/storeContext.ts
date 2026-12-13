@@ -1,3 +1,4 @@
+import type { BillPaper } from "@zenzoo/pricing";
 import { redirectToSignInIfUnauthorized } from "./auth";
 import { apiFetch } from "./apiFetch";
 
@@ -12,6 +13,8 @@ export interface Store {
   type: string;
   /** The kind of business as the person reads it (e.g. "Cafe & Restaurant"). */
   typeName: string;
+  /** The paper its admin bills print on. */
+  billPaper?: BillPaper;
 }
 
 /**

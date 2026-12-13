@@ -32,6 +32,8 @@ export interface SaleLineDto {
   gstRate: string;
   gstIncluded: boolean;
   tax: string;
+  /** The HSN code it was sold under, on a GST sale. */
+  hsnCode: string | null;
 }
 
 export interface SaleReturnDto {
@@ -98,6 +100,15 @@ export interface SaleDto {
   /** The store's GST details it was sold under; null when sold without GST. */
   gstin: string | null;
   gstBusinessName: string | null;
+  /** The store's name today (the bill's heading when it has no GST name). */
+  storeName: string;
+  /**
+   * What the bill prints under the name, as it was when the sale was made: the GST address on a
+   * GST sale, the store's address otherwise. Empty on older sales made before it was kept.
+   */
+  address: string | null;
+  phone: string | null;
+  email: string | null;
   /** Why it was cancelled, for a voided sale. */
   voidReason: string | null;
   lines: SaleLineDto[];
@@ -141,6 +152,10 @@ interface SaleRow {
   tax_amount: Money;
   gstin: string | null;
   gst_business_name: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  stores: { name: string };
   sale_returns: {
     id: string;
     return_number: string | null;
@@ -168,6 +183,7 @@ interface SaleRow {
     tax_amount: Money;
     gst_rate: Money;
     gst_included: boolean;
+    hsn_code: string | null;
     variants: {
       name: string;
       sku: string | null;
@@ -252,6 +268,10 @@ export function toSaleDto(row: SaleRow): SaleDto {
     tax: rupees(row.tax_amount),
     gstin: row.gstin,
     gstBusinessName: row.gst_business_name,
+    storeName: row.stores.name,
+    address: row.address,
+    phone: row.phone,
+    email: row.email,
     lines: row.sale_items.map((item) => {
       // Cost in paise so summing several batches stays exact (unit_cost has two decimals).
       // A part of a unit (0.25 kg) costs a part of a paisa, so each batch's share is rounded.
@@ -288,6 +308,7 @@ export function toSaleDto(row: SaleRow): SaleDto {
         gstRate: rupees(item.gst_rate),
         gstIncluded: item.gst_included,
         tax: rupees(item.tax_amount),
+        hsnCode: item.hsn_code,
       };
     }),
     payments: row.sale_payments.map((payment) => ({
@@ -351,6 +372,10 @@ export const SALE_SELECT = {
   tax_amount: true,
   gstin: true,
   gst_business_name: true,
+  address: true,
+  phone: true,
+  email: true,
+  stores: { select: { name: true } },
   // Completed returns only - a draft exists only inside the transaction that makes it.
   sale_returns: {
     where: { status: "completed" },
@@ -390,6 +415,7 @@ export const SALE_SELECT = {
       tax_amount: true,
       gst_rate: true,
       gst_included: true,
+      hsn_code: true,
       variants: {
         select: {
           name: true,

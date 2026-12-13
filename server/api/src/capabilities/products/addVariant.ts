@@ -4,6 +4,7 @@ import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { recordOpeningStock } from "../stocks/openingStock";
 import { variantGstData, type VariantGstInput } from "./gst";
+import { descriptionData } from "./description";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "./sku";
 
 export interface AddVariantInput extends VariantGstInput {
@@ -11,6 +12,7 @@ export interface AddVariantInput extends VariantGstInput {
   name: string;
   sku?: string;
   basePrice: number;
+  description?: string | null;
   /** Starting stock, recorded as a real opening-stock batch - omit or 0 for no starting stock. */
   openingQuantity?: number;
   /** Required alongside openingQuantity - what that starting stock cost. */
@@ -42,6 +44,7 @@ export async function addVariant<T>(
   }
 
   const gst = variantGstData(input);
+  const description = descriptionData(input.description);
   const generatesSku = !input.sku?.trim();
 
   for (let attempt = 1; ; attempt++) {
@@ -74,6 +77,7 @@ export async function addVariant<T>(
             base_price: input.basePrice,
             unit_id: sibling.unit_id,
             ...gst,
+            ...description,
           },
           select: { id: true },
         });

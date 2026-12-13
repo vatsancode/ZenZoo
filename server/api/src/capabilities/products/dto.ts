@@ -6,6 +6,8 @@ export interface VariantDto {
   /** Percent, e.g. "5" or "12.5". */
   gstRate: string;
   gstIncluded: boolean;
+  /** Admin only, never sent to the till. Null when there is none. */
+  description: string | null;
   unitId: string;
   /** The unit's code, resolved via the real join - for display, never typed freely. */
   unit: string;
@@ -34,6 +36,7 @@ interface VariantRow {
   base_price: { toString(): string };
   gst_rate: { toString(): string };
   gst_included: boolean;
+  description: string | null;
   unit_id: string;
   units: { code: string; allow_decimals: boolean };
   status: string;
@@ -57,6 +60,7 @@ export function toVariantDto(row: VariantRow): VariantDto {
     basePrice: row.base_price.toString(),
     gstRate: row.gst_rate.toString(),
     gstIncluded: row.gst_included,
+    description: row.description,
     unitId: row.unit_id,
     unit: row.units.code,
     unitAllowsDecimals: row.units.allow_decimals,
@@ -89,6 +93,7 @@ export const VARIANT_SELECT = {
   base_price: true,
   gst_rate: true,
   gst_included: true,
+  description: true,
   unit_id: true,
   units: { select: { code: true, allow_decimals: true } },
   status: true,

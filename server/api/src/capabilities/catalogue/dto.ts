@@ -11,6 +11,8 @@ export interface CatalogueItemDto {
   /** The first active variant's GST - for editing a made-to-order item, which has only one. */
   gstRate: string;
   gstIncluded: boolean;
+  /** The first active variant's description - for editing a made-to-order item. Admin only. */
+  description: string | null;
   /** Read-time projections over active variants - never stored, so they can't drift. */
   lowestPrice: string | null;
   variantCount: number;
@@ -36,6 +38,7 @@ interface CatalogueRow {
     base_price: { toString(): string };
     gst_rate: { toString(): string };
     gst_included: boolean;
+    description: string | null;
   }[];
 }
 
@@ -51,6 +54,7 @@ export function toCatalogueItemDto(row: CatalogueRow): CatalogueItemDto {
     hsnCode: row.hsn_code,
     gstRate: row.variants[0]?.gst_rate.toString() ?? "0",
     gstIncluded: row.variants[0]?.gst_included ?? false,
+    description: row.variants[0]?.description ?? null,
     lowestPrice: prices.length > 0 ? Math.min(...prices).toString() : null,
     variantCount: prices.length,
     enabled: row.catalogue_enabled,
@@ -69,7 +73,7 @@ export const CATALOGUE_SELECT = {
   categories: { select: { name: true } },
   variants: {
     where: { status: "active" },
-    select: { base_price: true, gst_rate: true, gst_included: true },
+    select: { base_price: true, gst_rate: true, gst_included: true, description: true },
     orderBy: { created_at: "asc" },
   },
 } as const;

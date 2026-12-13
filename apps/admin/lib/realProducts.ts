@@ -5,6 +5,9 @@ import { learnUnit } from "./unitRules";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+/** variants.description is varchar(500). */
+export const DESCRIPTION_MAX = 500;
+
 export interface RealVariant {
   id: string;
   name: string;
@@ -12,6 +15,8 @@ export interface RealVariant {
   basePrice: string;
   gstRate: string;
   gstIncluded: boolean;
+  /** Admin only, never sent to the till. Null when there is none. */
+  description: string | null;
   unitId: string;
   /** The unit's code, resolved server-side - for display, never typed freely. */
   unit: string;
@@ -59,6 +64,8 @@ export interface CreateVariantInput {
   basePrice: number;
   gstRate?: number;
   gstIncluded?: boolean;
+  /** Empty leaves it blank. */
+  description?: string;
   /** Starting stock, recorded as a real opening-stock batch - omit for none. */
   openingQuantity?: number;
   /** Required alongside openingQuantity. */
@@ -101,6 +108,8 @@ export interface CreateProductInput {
   gstRate?: number;
   gstIncluded?: boolean;
   hsnCode?: string;
+  /** Saved on the product's first variant. */
+  description?: string;
   unitId: string;
   categoryId: string;
   /** Starting stock, recorded as a real opening-stock batch - omit for none. */
@@ -133,6 +142,7 @@ export async function createProduct(input: CreateProductInput): Promise<RealProd
           basePrice: input.basePrice,
           gstRate: input.gstRate,
           gstIncluded: input.gstIncluded,
+          description: input.description,
           unitId: input.unitId,
           openingQuantity: input.openingQuantity,
           openingUnitCost: input.openingUnitCost,
@@ -177,6 +187,8 @@ export interface UpdateVariantInput {
   basePrice: number;
   gstRate?: number;
   gstIncluded?: boolean;
+  /** Leave out to keep it; empty clears it. */
+  description?: string;
 }
 
 /** Edits one variant's name/SKU/price - requires "stocks:edit". Unit isn't editable here - see updateProductUnit. Returns the updated product, or an error message. */

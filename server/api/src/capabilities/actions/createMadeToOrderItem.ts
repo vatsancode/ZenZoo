@@ -59,6 +59,7 @@ export const createMadeToOrderItem = defineCapability<CreateMadeToOrderItemInput
             base_price: fields.price,
             unit_id: unit.id,
             ...fields.gst,
+            ...fields.description,
           },
         });
 

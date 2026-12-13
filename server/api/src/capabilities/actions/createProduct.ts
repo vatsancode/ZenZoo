@@ -4,6 +4,7 @@ import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { PRODUCT_SELECT, toProductDto, type ProductDto } from "../products/dto";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "../products/sku";
+import { descriptionData } from "../products/description";
 import { recordOpeningStock } from "../stocks/openingStock";
 import { hsnData, variantGstData, type VariantGstInput } from "../products/gst";
 
@@ -11,6 +12,7 @@ export interface CreateProductVariantInput extends VariantGstInput {
   name: string;
   sku?: string;
   basePrice: number;
+  description?: string | null;
   unitId: string;
   /** Starting stock, recorded as a real opening-stock batch - omit or 0 for no starting stock. */
   openingQuantity?: number;
@@ -61,6 +63,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
     const openingStockDate = input.openingStockDate;
     const hsn = hsnData(input.hsnCode);
     const gst = input.variants.map(variantGstData);
+    const descriptions = input.variants.map((variant) => descriptionData(variant.description));
 
     const generatesSku = input.variants.some((variant) => !variant.sku?.trim());
 
@@ -120,6 +123,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
                 base_price: variant.basePrice,
                 unit_id: variant.unitId,
                 ...gst[index],
+                ...descriptions[index],
               },
               select: { id: true },
             });

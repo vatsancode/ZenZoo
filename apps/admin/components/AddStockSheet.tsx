@@ -1,11 +1,11 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Select, Sheet, Switch, textStyle } from "@zenzoo/ui-web";
+import { Button, Input, Select, Sheet, Switch, Textarea, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { priceProblem, quantityProblem, toPrice } from "../features/stocks/stock-validation";
 import type { CategoryResponse } from "../lib/catalogue";
-import type { RealProduct } from "../lib/realProducts";
+import { DESCRIPTION_MAX, type RealProduct } from "../lib/realProducts";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
 import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
@@ -22,6 +22,8 @@ export interface StockFormInput {
   gstRate: number;
   gstIncluded: boolean;
   hsnCode: string;
+  /** The product's one variant's description (the first variant's, when adding with variants). */
+  description: string;
   openingUnitCost: number;
   openingQuantity: number;
   unitId: string;
@@ -96,6 +98,7 @@ export default function AddStockSheet({
   const [purchasePrice, setPurchasePrice] = useState("");
   const [gst, setGst] = useState(NO_GST);
   const [hsn, setHsn] = useState("");
+  const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   // A typed-in unit code that isn't in the list yet is created on save.
@@ -132,6 +135,7 @@ export default function AddStockSheet({
       setPurchasePrice("");
       setGst(NO_GST);
       setHsn("");
+      setDescription("");
       setCategoryId("");
       setSubcategoryId("");
       setNewUnitName("");
@@ -150,6 +154,7 @@ export default function AddStockSheet({
         setUnitId(soleVariant.unitId);
         setPrice(soleVariant.basePrice);
         setGst({ rate: soleVariant.gstRate, included: soleVariant.gstIncluded });
+        setDescription(soleVariant.description ?? "");
       }
       const matchedCategory = categories.find((category) => category.id === product.categoryId);
       const topLevelId =
@@ -262,6 +267,7 @@ export default function AddStockSheet({
         price: toPrice(price),
         ...gstPayload(editingVariants ? NO_GST : gst),
         hsnCode: hsn.trim(),
+        description: description.trim(),
         openingUnitCost: toPrice(purchasePrice),
         openingQuantity: quantity.trim() === "" ? 0 : Number(quantity),
         unitId: finalUnitId,
@@ -397,7 +403,7 @@ export default function AddStockSheet({
               gridColumn: "span 12",
               width: "100%",
               height: 0,
-              margin: 0,
+              marginBlock: spacing[3],
               border: "none",
               borderTop: `1px solid ${colors.border}`,
             }}
@@ -431,7 +437,7 @@ export default function AddStockSheet({
                 color: colors.inkMuted,
               }}
             >
-              Prices, SKUs and stock for each variant are edited on the variants page.
+              Prices, SKUs, descriptions and stock for each variant are edited on the variants page.
             </div>
           ) : (
             <>
@@ -603,6 +609,19 @@ export default function AddStockSheet({
             </div>
           ) : null}
 
+          {/* Splits what is sold (price, unit, stock) from how it is filed: under Available when
+              adding, under Unit when editing. */}
+          <hr
+            style={{
+              gridColumn: "span 12",
+              width: "100%",
+              height: 0,
+              marginBlock: spacing[3],
+              border: "none",
+              borderTop: `1px solid ${colors.border}`,
+            }}
+          />
+
           <CategoryPicker
             idPrefix="add-stock"
             span={6}
@@ -626,6 +645,23 @@ export default function AddStockSheet({
             disabled={submitting}
             onKeyDown={enterFrom("add-stock-hsn")}
           />
+          {/* Each variant of a product with several keeps its own, edited on the variants page. */}
+          {editingVariants ? null : (
+            <FormField
+              id="add-stock-description"
+              label={hasVariants ? "VARIANT DESCRIPTION (OPTIONAL)" : "DESCRIPTION (OPTIONAL)"}
+              span={12}
+            >
+              <Textarea
+                id="add-stock-description"
+                maxLength={DESCRIPTION_MAX}
+                placeholder="Anything staff should know about it"
+                value={description}
+                disabled={submitting}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </FormField>
+          )}
           {createError ? (
             <div
               role="alert"

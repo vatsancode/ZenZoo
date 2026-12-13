@@ -503,7 +503,10 @@ model sales {
   bill_discount_amount   Decimal                  @default(0) @db.Decimal(14, 2)
   gstin                  String?                  @db.VarChar(15)
   gst_business_name      String?                  @db.VarChar(200)
-  gst_address            String?                  @db.VarChar(300)
+  /// What the bill prints: the GST address on a GST sale, the store's address otherwise.
+  address                String?                  @db.VarChar(300)
+  phone                  String?                  @db.VarChar(20)
+  email                  String?                  @db.VarChar(200)
   discount_reason        String?
   source                 String                   @default("admin") @db.VarChar(10)
   status                 String                   @default("draft") @db.VarChar(20)
@@ -609,6 +612,8 @@ model stores {
   phone                   String?                   @db.VarChar(20)
   email                   String?                   @db.VarChar(200)
   gst_address_same        Boolean                   @default(true)
+  /// The paper its admin bills print on: "a4", "roll80" or "roll58".
+  bill_paper              String                    @default("a4") @db.VarChar(10)
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
   store_type              String                    @default("retail") @db.VarChar(30)
@@ -790,6 +795,8 @@ model variants {
   unit_id           String              @db.Uuid
   gst_rate          Decimal             @default(0) @db.Decimal(5, 2)
   gst_included      Boolean             @default(false)
+  /// Optional, Admin only (not sent to the till). NULL when empty.
+  description       String?             @db.VarChar(500)
   inventory_batches inventory_batches[]
   purchase_items    purchase_items[]
   sale_items        sale_items[]
