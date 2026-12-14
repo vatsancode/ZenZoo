@@ -48,6 +48,43 @@
 - [ ] Edge cases to cover: receiving extras on a line with nothing left to come, a returned-to-supplier line, weighed items with decimals, a typo (a huge number such as 1200 for 12 needs a warning before saving), and a delivery with only extras.
 - [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
 
+## 4. Ingredient consumption for made-to-order items
+
+**Goal:** selling a made-to-order item (for example a custard cake slice or a sundae) uses up its ingredients from stock, so stock, cost and profit stay right without anyone counting by hand.
+
+**Today:** nothing links a made-to-order item to the ingredients it uses, so selling one takes no ingredient stock. The design notes already plan for this: it's the "Made" facet (recipe) in `docs/requirements.md` (F-17), and recipe consumption is a new stock movement type, not a redesign (`docs/db-design.md`).
+
+- [ ] Write the plan (`docs/ingredient-consumption-plan.md`): the data model, the edge cases and the order of work.
+- [ ] Data: a recipe per made-to-order item, listing each ingredient and the quantity used per one item (ingredients are ordinary stocked items; units can be decimal, such as 0.25 kg).
+- [ ] Data: a new stock movement type for "used in a recipe", so stock history shows why an ingredient went down. Additive migration only.
+- [ ] Server: completing a sale takes each ingredient's quantity from its batches (oldest first, as sales do now), inside the same transaction as the sale.
+- [ ] Server: the item's cost is the cost of the ingredients actually used, so profit on made-to-order items is right.
+- [ ] Server: voiding a sale or returning an item puts the ingredients back (a reversal movement, as for normal stock).
+- [ ] Admin: set up the recipe on a made-to-order item (add ingredients and quantities, see the cost it works out to).
+- [ ] Edge cases to cover: an ingredient runs short mid-sale (block, or sell and flag it like short stock on the till), a recipe changed after sales were made (old sales keep their old cost), the same ingredient used by several items, and decimal quantities.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** if an ingredient is out of stock, should the sale be blocked or allowed with a warning?
+
+## 5. Batch preparation for ingredients made ahead (prepared ingredients)
+
+**Goal:** some ingredients are made in advance for the day, such as custard cream cooked in the morning. Record that batch once ("made 5 kg of custard cream from these raw items"), and let made-to-order items use the prepared ingredient from it all day.
+
+**Why it matters:** without this, the raw items (milk, sugar, custard powder) are used up when someone remembers to note it, and the custard cream itself is invisible to stock. With it, raw stock goes down when the batch is made, and the prepared batch is counted, costed and can run out.
+
+- [ ] Write the plan (`docs/prepared-batch-plan.md`). Build it together with item 4, because a recipe can use a prepared ingredient as well as a raw one.
+- [ ] Data: mark an item as "prepared in-house" and give it its own recipe (raw items in, a yield out, such as 2 kg milk + 300 g sugar + 150 g powder make 2.4 kg of custard cream).
+- [ ] Data: a "preparation" record per batch made: date and time, who made it, quantity made, and the raw items used. The result is a normal stock batch with its own barcode and label, so it can be counted and sold from like any other batch.
+- [ ] Server: making a batch takes the raw items out of stock (a "used in preparation" movement) and adds the prepared batch in one transaction. Its unit cost is the raw cost divided by the yield.
+- [ ] Server: made-to-order items take the prepared ingredient from its own batch (oldest first) when a sale completes, same as item 4.
+- [ ] Expiry: a prepared batch carries a short "use by" time (for example the same day), and expired batches stop being used and show up for write-off.
+- [ ] Admin: a "Prepare a batch" screen (pick the prepared item, enter how much to make, see the raw items it will use), plus a list of today's batches with what is left.
+- [ ] Wastage: write off or adjust what is left at close (spoilage, spills), with a reason, so the numbers stay honest.
+- [ ] Edge cases to cover: raw item short when preparing, making a batch with a different yield than the recipe says, a batch only part used at close, a prepared item used by several made-to-order items, and decimal quantities.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** is a prepared batch tracked separately per day, or topped up into one running "custard cream" stock? I'd suggest one batch per preparation, because it gives a clean cost, expiry and write-off for each.
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
