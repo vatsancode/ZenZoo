@@ -85,6 +85,25 @@
 
 **Decide:** is a prepared batch tracked separately per day, or topped up into one running "custard cream" stock? I'd suggest one batch per preparation, because it gives a clean cost, expiry and write-off for each.
 
+## 6. Super admin module: manage many stores under one business
+
+**Goal:** the business Owner (the "super admin" of one tenant) gets one place to run every store: see them side by side, add or switch off a store, decide who works where, and compare how each is doing, without switching store one at a time.
+
+**Today:** the pieces exist but are scattered. Stores can be created, edited, given GST details and switched on or off from Settings (`StoresSettings.tsx`, `createStore`, `updateStore`). The store switcher shows one store at a time, and every report is for the store you are in. The platform admin pages (`/platform/tenants`) are a different thing: they are for ZenZoo staff across all businesses, not for one business's Owner.
+
+- [ ] Write the plan (`docs/super-admin-plan.md`): who counts as super admin, what the module shows, and the order of work. Settle the open questions below first.
+- [ ] Permission: a business-wide "all stores" level that only the Owner has by default, so a Manager of one store can't see the others. Builds on item 1 (a role per store).
+- [ ] Admin: a **Stores** overview page listing every store with its status, type, today's sales, stock value and open flags (held sales, owed stock from "Needs attention").
+- [ ] Admin: add, edit and switch off a store from this page (reusing the existing store capabilities), with the till pairing and users of each store one click away.
+- [ ] Admin: a combined view across all stores, with a store filter on the dashboard and on sales, purchases, stock and expense reports (all stores, or a chosen few).
+- [ ] Admin: who works where, listing every user with their store and role, and editing it in one place (builds on item 1).
+- [ ] Server: reads that add up across stores for the Owner only, always inside the one tenant, and tested so no store outside the business can ever appear.
+- [ ] Server: record who added, edited or switched off a store and when.
+- [ ] Edge cases to cover: the last active store can't be switched off, a store with open sales or stock on hand, a store with paired tills, and one store's GST or currency differing from another's in a combined total.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** (1) Is "super admin" the business Owner only, or a separate role the Owner can give out? (2) Should stock move between stores (transfers) be part of this module or come later? The design notes list transfers as a future addition. (3) Do combined reports show one total when stores use different GST or currencies, or keep them separate?
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
