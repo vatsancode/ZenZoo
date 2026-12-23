@@ -26,6 +26,8 @@ export interface SheetProps {
  */
 export function Sheet({ open, onClose, children, title, label, footer, width = 440 }: SheetProps) {
   const { colors, radius, spacing, elevation } = useTheme();
+  // Full padding from 640px up; a phone gets less, so the content keeps its room.
+  const padding = `clamp(${spacing[4]}px, 5vw, ${spacing[8]}px)`;
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +73,7 @@ export function Sheet({ open, onClose, children, title, label, footer, width = 4
           boxSizing: "border-box",
         }}
       >
-        <div style={{ flex: 1, overflowY: "auto", padding: spacing[8] }}>
+        <div style={{ flex: 1, overflowY: "auto", padding }}>
           {title ? (
             <div
               style={{
@@ -91,7 +93,7 @@ export function Sheet({ open, onClose, children, title, label, footer, width = 4
         {footer ? (
           <div
             style={{
-              padding: `${spacing[4]}px ${spacing[8]}px`,
+              padding: `${spacing[4]}px ${padding}`,
               borderTop: `1px solid ${colors.border}`,
             }}
           >

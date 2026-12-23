@@ -31,7 +31,8 @@ export type IconName =
   | "plug"
   | "layout"
   | "store"
-  | "more";
+  | "more"
+  | "menu";
 
 // Outline icons on a 24px grid, drawn in the current text colour.
 const SHAPES: Record<IconName, ReactNode> = {
@@ -152,6 +153,7 @@ const SHAPES: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   more: (
     <>
       <circle cx="12" cy="5" r="1" />

@@ -1,6 +1,9 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import type { ReactNode } from "react";
-import { Modal as RNModal, Pressable } from "react-native";
+import { Modal as RNModal, Pressable, useWindowDimensions } from "react-native";
+
+/** Under this width or height the popup is on a phone, and gives its margins back to its content. */
+const TIGHT = 600;
 
 export interface ModalProps {
   open: boolean;
@@ -12,6 +15,9 @@ export interface ModalProps {
 
 export function Modal({ open, onClose, children, animated = true }: ModalProps) {
   const { colors, radius, spacing, elevation } = useTheme();
+  const { width, height } = useWindowDimensions();
+  const narrow = width < TIGHT;
+  const tight = narrow || height < TIGHT;
 
   return (
     <RNModal visible={open} transparent animationType={animated ? "fade" : "none"} onRequestClose={onClose}>
@@ -21,7 +27,7 @@ export function Modal({ open, onClose, children, animated = true }: ModalProps) 
           backgroundColor: "rgba(0, 0, 0, 0.4)",
           alignItems: "center",
           justifyContent: "center",
-          padding: spacing[8],
+          padding: tight ? spacing[4] : spacing[8],
         }}
         onPress={onClose}
       >
@@ -29,9 +35,11 @@ export function Modal({ open, onClose, children, animated = true }: ModalProps) 
           style={{
             backgroundColor: colors.surfaceRaised,
             borderRadius: radius.xl,
-            padding: spacing[8],
+            padding: tight ? spacing[5] : spacing[8],
             minWidth: 280,
-            maxWidth: "90%",
+            maxWidth: narrow ? "100%" : "90%",
+            // Never taller than the screen: content that can grow scrolls inside.
+            maxHeight: "100%",
             ...elevation.lg.native,
           }}
         >

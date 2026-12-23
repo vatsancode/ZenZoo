@@ -12,6 +12,7 @@ import {
 import { Icon } from "../Icon";
 import { IconButton } from "../IconButton";
 import { textStyle } from "../internal/textStyle";
+import { useScreenSize } from "../useScreenSize";
 
 export interface DatePickerProps {
   /** An ISO date, YYYY-MM-DD, or "" for no date. */
@@ -78,11 +79,16 @@ export function DatePicker({
   ...aria
 }: DatePickerProps) {
   const { colors, radius, spacing, elevation } = useTheme();
+  // Two often sit side by side on a phone or tablet, so there the date gets more of the width.
+  const compact = useScreenSize() !== "desktop";
   const selected = fromIso(value);
   const today = new Date();
 
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
+  // How far the open panel is moved to stay on a small screen.
+  const [nudge, setNudge] = useState({ x: 0, y: 0 });
+  const panelRef = useRef<HTMLDivElement>(null);
   // The date the keyboard is on; the month shown follows it.
   const [focused, setFocused] = useState<Date>(selected ?? today);
   // Days is the usual view; months and years let you jump far without paging.
@@ -110,6 +116,25 @@ export function DatePicker({
         rect.top > PANEL_ESTIMATED_HEIGHT,
     );
   }, [open]);
+
+  // A popup doesn't scroll, so on a small screen a panel past the edge could not be reached.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !compact || !panel) {
+      setNudge({ x: 0, y: 0 });
+      return;
+    }
+    panel.style.transform = "none";
+    const rect = panel.getBoundingClientRect();
+    const margin = spacing[2];
+    const within = (start: number, end: number, size: number) =>
+      start < margin ? margin - start : Math.max(margin - start, Math.min(0, size - margin - end));
+    const x = within(rect.left, rect.right, document.documentElement.clientWidth);
+    const y = within(rect.top, rect.bottom, window.innerHeight);
+    // Undo the measuring reset; React only rewrites the style when the value changes.
+    panel.style.transform = x || y ? `translate(${x}px, ${y}px)` : "";
+    setNudge({ x, y });
+  }, [open, openUp, compact, spacing]);
 
   useEffect(() => {
     if (!open) return;
@@ -252,10 +277,11 @@ export function DatePicker({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[3],
+          gap: compact ? spacing[2] : spacing[3],
           width: "100%",
           height: 44,
-          paddingInline: spacing[4],
+          paddingInline: compact ? spacing[3] : spacing[4],
+          whiteSpace: compact ? "nowrap" : undefined,
           borderRadius: radius.md,
           border: `1px solid ${invalid ? colors.danger : "transparent"}`,
           backgroundColor: colors.surfaceSunken,
@@ -273,11 +299,13 @@ export function DatePicker({
 
       {open ? (
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="Choose a date"
           onKeyDown={handleKeyDown}
           style={{
             position: "absolute",
+            transform: nudge.x || nudge.y ? `translate(${nudge.x}px, ${nudge.y}px)` : undefined,
             ...(align === "right" ? { right: 0 } : { left: 0 }),
             ...(openUp
               ? { bottom: "100%", marginBottom: spacing[1] }

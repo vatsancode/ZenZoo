@@ -1,8 +1,9 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { textStyle } from "../internal/textStyle";
+import { useScreenSize } from "../useScreenSize";
 
 export interface TabItem {
   id: string;
@@ -23,6 +24,31 @@ export interface TabsProps {
  */
 export function Tabs({ tabs, value, onChange, ...aria }: TabsProps) {
   const { colors, spacing } = useTheme();
+  const isDesktop = useScreenSize() === "desktop";
+
+  // Small screens: whether there are more tabs past the right edge, which then fades to say so.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  function checkMore() {
+    const row = rowRef.current;
+    if (row) setMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+  }
+  useEffect(() => {
+    if (isDesktop) return;
+    checkMore();
+    window.addEventListener("resize", checkMore);
+    return () => window.removeEventListener("resize", checkMore);
+  }, [isDesktop, tabs]);
+
+  // Keep the open tab in view, moving only the row, never the page.
+  useEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (isDesktop || !row || !tab) return;
+    const start = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    const centred = start - (row.clientWidth - tab.offsetWidth) / 2;
+    row.scrollBy({ left: centred, behavior: "smooth" });
+  }, [isDesktop, value]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -36,12 +62,24 @@ export function Tabs({ tabs, value, onChange, ...aria }: TabsProps) {
 
   return (
     <div
+      ref={rowRef}
       role="tablist"
       aria-label={aria["aria-label"]}
+      onScroll={isDesktop ? undefined : checkMore}
       style={{
         display: "flex",
-        gap: spacing[12],
+        gap: isDesktop ? spacing[12] : spacing[6],
         borderBottom: `1px solid ${colors.border}`,
+        // Too many to fit a small screen: swipe along them.
+        ...(isDesktop
+          ? null
+          : {
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              maskImage: more
+                ? `linear-gradient(to right, black calc(100% - ${spacing[10]}px), transparent)`
+                : undefined,
+            }),
       }}
     >
       {tabs.map((tab, index) => {
@@ -61,7 +99,9 @@ export function Tabs({ tabs, value, onChange, ...aria }: TabsProps) {
               background: "none",
               border: "none",
               borderBottom: `2px solid ${active ? colors.accent : "transparent"}`,
-              marginBottom: -1,
+              // Over the hairline, except where the row scrolls and would cut it off.
+              marginBottom: isDesktop ? -1 : 0,
+              ...(isDesktop ? null : { flex: "none", whiteSpace: "nowrap" }),
               padding: `${spacing[4]}px 0`,
               color: active ? colors.ink : colors.inkMuted,
               cursor: "pointer",

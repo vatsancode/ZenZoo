@@ -34,7 +34,7 @@ export const EMPTY_STORE_DETAILS: StoreDetails = {
 
 const tidy = (value: string) =>
   value
-    .replace(/\u0000/g, "")
+    .replaceAll("\u0000", "")
     .trim()
     .replace(/\s+/g, " ");
 

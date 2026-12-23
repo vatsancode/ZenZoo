@@ -10,6 +10,8 @@ export interface ModalProps {
 
 export function Modal({ open, onClose, children }: ModalProps) {
   const { colors, radius, spacing, elevation } = useTheme();
+  // Full padding from 640px up; a phone gets less, so the content keeps its room.
+  const padding = `clamp(${spacing[4]}px, 5vw, ${spacing[8]}px)`;
 
   if (!open || typeof document === "undefined") {
     return null;
@@ -26,7 +28,7 @@ export function Modal({ open, onClose, children }: ModalProps) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: spacing[8],
+        padding,
         boxSizing: "border-box",
         zIndex: 1000,
       }}
@@ -38,7 +40,7 @@ export function Modal({ open, onClose, children }: ModalProps) {
         style={{
           backgroundColor: colors.surfaceRaised,
           borderRadius: radius.xl,
-          padding: spacing[8],
+          padding,
           boxShadow: elevation.lg.web,
           minWidth: 320,
           maxWidth: "90vw",
