@@ -11,7 +11,7 @@ Section 1 is how money, stock and customers move behind the scenes. Section 2 is
 | Thing | How it works | Why it matters for testing |
 |---|---|---|
 | **Stock** | Stock is held in **batches** (one per delivery, with its own cost). Every change is a row in **stock movements** and the database updates the batch from it. Sales take from the oldest batch first. | Stock on hand can be recomputed from movements; cost of a sale comes from the batches it took from. |
-| **Account balances** | Each money account (cash, bank, UPI) has a balance that the **database** changes automatically on a sale payment, refund, cancel, purchase payment, expense, transfer or customer payment. Each change writes an **account ledger** row. | Balance should always equal the sum of its ledger rows. Can't go below zero (payments out are refused with "not enough balance"). |
+| **Account balances** | Each money account (cash, bank, UPI) has a balance that the **database** changes automatically on a sale payment, refund, cancel, purchase payment, expense, transfer or customer payment. Each change writes an **account ledger** row. | Balance should always equal the sum of its ledger rows. A payment out that would take it below zero is refused until the person confirms it in a popup. |
 | **Customer balance** | One signed number from the customer ledger: above 0 = customer owes the shop (pay later); below 0 = shop owes customer (store credit). Owing and credit cancel out. | Use it for dues, statements, "pay later" and credit refunds. |
 | **A sale** | Priced by the server from the database (the screen's total is only a check). Saved as draft, lines, stock, payments, receipt number, then completed. All or nothing. A retry with the same id returns the same sale. | No double sales; the server and the screen must agree on the total to the paisa. |
 | **A completed sale is never edited.** | Changes happen through a **return** (part or full) or a **cancel/void** (whole sale). A sale with any return can't be cancelled. | Old sales keep the price, tax, address and GSTIN they were made with. |
@@ -120,7 +120,7 @@ Owner, manager, cashier (and any custom role). Checked functionally only: each r
 1. **Till sales in a GST store carry no tax** (documented, parked). Tests will expect no tax on till sales. Is that OK for production, or is a GST store on the till a blocker?
 2. **Cancel is blocked once a sale has any return.** Tests expect that refusal. Correct?
 3. **Made-to-order / service items can't be returned,** only the whole sale cancelled. Correct?
-4. **Money can't go below zero in an account.** A refund, supplier payment, expense or transfer from an account without enough balance is refused. Correct, or should an overdraft be allowed?
+4. **An account may go below zero, after a confirmation.** A refund, sale cancellation, supplier payment, expense or transfer asks first. Decided, because entries are typed by hand and often late.
 5. **Owing and store credit cancel out.** A customer with credit can't be put "on account" until the credit is used. Correct?
 6. **Purchase returns** (to the supplier) exist in the database but I found no admin screen or action for them. I'll treat them as not built and not test them. Correct?
 7. **Receipt numbers:** admin sales `A-…`, returns `RET-…`, till sales `T<n>-…`. Are gaps from cancelled sales acceptable (a cancelled sale keeps its number)?

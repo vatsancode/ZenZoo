@@ -45,13 +45,14 @@ export function t2Accounts(tenantId) {
       (SELECT coalesce(sum(pp.amount), 0) FROM purchase_payments pp WHERE pp.payment_account_id = a.id) AS purchase_out,
       (SELECT coalesce(sum(e.total), 0) FROM expenses e WHERE e.payment_account_id = a.id AND e.status = 'paid') AS expenses_out,
       (SELECT coalesce(sum(x.amount), 0) FROM account_transfers x WHERE x.to_account_id = a.id) AS transfers_in,
-      (SELECT coalesce(sum(x.amount), 0) FROM account_transfers x WHERE x.from_account_id = a.id) AS transfers_out
+      (SELECT coalesce(sum(x.amount), 0) FROM account_transfers x WHERE x.from_account_id = a.id) AS transfers_out,
+      (SELECT coalesce(sum(x.amount), 0) FROM account_deposits x WHERE x.account_id = a.id) AS money_added
       FROM payment_accounts a WHERE a.tenant_id = ${t}`);
   const problems = [];
   for (const a of accounts) {
     const expected =
       money(a.opening_balance) + money(a.sales_in) - money(a.refunds_out) + money(a.customer_payments_in) -
-      money(a.purchase_out) - money(a.expenses_out) + money(a.transfers_in) - money(a.transfers_out);
+      money(a.purchase_out) - money(a.expenses_out) + money(a.transfers_in) - money(a.transfers_out) + money(a.money_added);
     if (expected !== money(a.balance))
       problems.push(`${a.name}: stored ${a.balance}, recomputed from events ${(expected / 100).toFixed(2)}`);
     if (money(a.ledger_sum) !== money(a.balance))

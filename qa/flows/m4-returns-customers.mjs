@@ -61,7 +61,7 @@ const ret = (saleId, items, refund, extra = {}) =>
   const add = await owner.raw("POST", `/variants/${V.MILK}/movements`, { batchId: null, action: "add", quantity: 60, unitCost: 26, note: "restock" });
   r.eq("M4-SETUP2", "60 milk added", true, add.status < 300);
   for (const [sku, n] of [["RICE5", 30], ["PENK", 50], ["NB100", 30]]) await owner.raw("POST", `/variants/${V[sku]}/movements`, { batchId: null, action: "add", quantity: n, unitCost: 20, note: "restock" });
-  // With an empty account a money refund is refused (agreed rule: accounts never go below zero).
+  // With an empty account a money refund is refused (without confirmation; the web app asks, then re-sends with X-Allow-Negative).
   const empty = await owner.raw("POST", "/accounts", { storeId: main, name: "Empty Wallet", code: "empty-wallet", openingBalance: 0, scope: "global" });
   const wallet = await owner.raw("POST", "/payment-methods", { storeId: main, name: "Wallet", accountId: empty.body?.id });
   const s = await makeSale([{ variantId: V.PENB, quantity: 1 }]);

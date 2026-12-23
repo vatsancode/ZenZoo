@@ -48,6 +48,21 @@
 - [ ] Edge cases to cover: receiving extras on a line with nothing left to come, a returned-to-supplier line, weighed items with decimals, a typo (a huge number such as 1200 for 12 needs a warning before saving), and a delivery with only extras.
 - [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
 
+## 4. Understand how people use the product, and improve the experience
+
+Added 15 Dec 2026. Research only for now; no code until the findings are agreed.
+
+**Goal:** read the server logs and usage data, learn how people really use ZenZoo, and turn that into a ranked list of improvements.
+
+**Today:** there is little to read. The server only prints failures to its console and keeps no log file. It doesn't record page visits, request times or refused actions. The Audit log page runs on stand-in data in the browser, not real server entries. The only database looked at so far is the local development one (2 businesses, 28 sales, 16 purchases), which may be mostly our own testing.
+
+- [ ] Find out where real usage is: is any shop using a hosted server, and can its logs and database be read?
+- [ ] Read what the database already shows, as totals only, with no customer details: which modules are used or never touched, sales and purchases per day, cancellations, returns and stock corrections. First lead: 7 of 35 variants have a selling price of ₹0.
+- [ ] Watch or talk to a few real users (owner, cashier) doing a sale, a purchase and adding a product. Note where they stop or click twice.
+- [ ] Decide what to record from now on: page opened, action done, action refused and why, time taken. Settle privacy (no customer names, phones or amounts) and how long it is kept.
+- [ ] Decide whether the Audit log gets real server entries as part of this.
+- [ ] Write the findings (`docs/usage-findings.md`): what people do, where they struggle, and improvements ranked by how many people they help. Include what is already known from [loader-audit-report.md](loader-audit-report.md).
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).

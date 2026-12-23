@@ -127,6 +127,7 @@ Shared, cross-platform components live in `@zenzoo/ui-web` (React) and
 |---|---|---|---|
 | Button | ✅ | ✅ | `primary` / `secondary` / `danger`, always a pill, 44px tall |
 | Input | ✅ | ✅ | Filled (no border at rest), focus ring in `accent`, error state in `danger` |
+| NumberInput | ✅ | — | An Input that only takes digits and one decimal point: use it for every price, amount and quantity, never an Input with `inputMode`. `decimals` sets how many digits may follow the point: 2 (default) for money, 3 for quantities, 0 for whole numbers. `onChange` gives the typed text |
 | Select | ✅ | — | Filled field + chevron; the open list is our own floating panel (`radius-md`, `shadow-md`) with a search box (on by default, `searchable={false}` to hide) and keyboard support, not the browser's. Takes an `options` array. `creatable` adds a "+ Add new…" choice that lets the user type a value |
 | DatePicker | ✅ | — | Date field that looks like an Input (value shown as "4 Oct 2026", calendar icon) and opens our own month grid (`radius-lg`, `shadow-md`), not the browser's. Monday-first, selected day filled `accent`, today ringed in `accent`, neighbouring months faded. The month title opens a month grid, and its year opens a 12-year grid, so far-off dates take two clicks. Arrow keys move between days, Page Up/Down change month, Esc backs out a level. Value is an ISO `YYYY-MM-DD` string. `clearable={false}` for a required date, `min`/`max` limit the range, `align="right"` for fields near the right edge |
 | Switch | ✅ | — | On/off toggle, pill track (`accent` when on, `border` when off), 48×28px, `role="switch"` |
@@ -136,7 +137,7 @@ Shared, cross-platform components live in `@zenzoo/ui-web` (React) and
 | Notice | ✅ | — | A short confirmation after an action: `surfaceSunken`, `radius-md`, `space-4` padding, announced to screen readers |
 | Tabs | ✅ | — | Text tabs on a hairline; the active tab is `ink` + semibold with a 2px `accent` underline. Arrow keys move between tabs |
 | Card | ✅ | ✅ | `radius-lg`, `shadow-sm`, `space-6` padding |
-| Table | ✅ | — | Columns share the width equally unless a column sets its own `width`, hairline row dividers, uppercase caption headers, optional column alignment, optional clickable rows (`onRowClick`) |
+| Table | ✅ | — | Columns share the width equally unless a column sets its own `width`, hairline row dividers, uppercase caption headers, optional column alignment, optional clickable rows (`onRowClick`). Give columns a `phone` place (`title`, `subtitle`, `aside`, `actions`) and the table turns into cards on a phone and sizes its columns to their content on a tablet |
 | Badge | ✅ | — | Neutral pill + a colored status dot, never a tinted background |
 | Modal | ✅ | ✅ | `radius-xl`, `shadow-lg`, `space-8` padding |
 | Sheet | ✅ | — | Right-edge side panel for add/edit tasks. `radius-xl` on its inner corners, `shadow-lg`, `space-8` padding, 440px wide, light scrim, Esc or scrim click closes. `title` adds the heading and a close button; optional `footer` stays pinned at the bottom while the content scrolls |
