@@ -2,7 +2,7 @@ import { UserFacingError } from "../../shared/errors";
 import type { CapabilityActor } from "@zenzoo/types";
 import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
-import { recordOpeningStock } from "../stocks/openingStock";
+import { assertBatchUnitCost, recordOpeningStock } from "../stocks/openingStock";
 import { variantGstData, type VariantGstInput } from "./gst";
 import { descriptionData } from "./description";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "./sku";
@@ -38,9 +38,7 @@ export async function addVariant<T>(
   if (input.basePrice < 0) throw new UserFacingError("Price can't be negative.");
   if (input.openingQuantity) {
     if (input.openingQuantity < 0) throw new UserFacingError("Opening stock can't be negative.");
-    if (input.openingUnitCost == null || input.openingUnitCost < 0) {
-      throw new UserFacingError("Give the opening stock a cost per unit.");
-    }
+    assertBatchUnitCost(input.openingUnitCost);
   }
 
   const gst = variantGstData(input);

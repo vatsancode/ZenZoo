@@ -3,7 +3,7 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { STOCK_MOVEMENT_SELECT, toStockMovementDto, type StockMovementDto } from "../stock/dto";
-import { recordOpeningStock } from "../stocks/openingStock";
+import { assertBatchUnitCost, recordOpeningStock } from "../stocks/openingStock";
 import { closeShortfallsByCount, fillShortfalls, lockItems } from "../sales/stock";
 import { assertQuantity, subtractQuantity, toQuantity } from "../../shared/quantity";
 
@@ -56,9 +56,7 @@ export const recordStockMovement = defineCapability<
       if (input.batchId === null) {
         if (input.action !== "add")
           throw new UserFacingError("Only adding stock can start a new batch.");
-        if (input.unitCost == null || input.unitCost < 0) {
-          throw new UserFacingError("Give the new batch a cost per unit.");
-        }
+        assertBatchUnitCost(input.unitCost);
 
         // A batch with no purchase or return behind it is only legal when
         // its very first movement is OPENING_STOCK (trg_fn_inventory_batches_
@@ -112,12 +110,7 @@ export const recordStockMovement = defineCapability<
         quantity = input.quantity;
       } else {
         const delta = subtractQuantity(input.quantity, available);
-        const closed = await closeShortfallsByCount(
-          tx,
-          actor,
-          variant.store_id,
-          input.variantId,
-        );
+        const closed = await closeShortfallsByCount(tx, actor, variant.store_id, input.variantId);
         if (delta === 0) {
           if (closed > 0) return null;
           throw new UserFacingError(

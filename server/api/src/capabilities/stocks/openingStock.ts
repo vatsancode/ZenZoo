@@ -3,6 +3,27 @@ import type { TenantTx } from "../../shared/tenantContext";
 import { generateBarcode } from "../purchases/barcode";
 import { assertVariantQuantities } from "../../shared/quantity";
 import { fillShortfalls } from "../sales/stock";
+import { UserFacingError } from "../../shared/errors";
+
+/** The least a batch started by hand may cost per unit. Nothing is free; ₹0 would hide the real cost. */
+export const MIN_BATCH_UNIT_COST = 1;
+
+/**
+ * Every batch started by hand (opening stock on a new product or variant, or Add stock as a new
+ * batch) needs a real cost per unit, at least ₹1, so stock value and profit aren't overstated.
+ */
+export function assertBatchUnitCost(unitCost: unknown): asserts unitCost is number {
+  if (
+    typeof unitCost !== "number" ||
+    !Number.isFinite(unitCost) ||
+    unitCost < MIN_BATCH_UNIT_COST
+  ) {
+    throw new UserFacingError("Enter the cost per unit, at least ₹1.");
+  }
+  if (Number(unitCost.toFixed(2)) !== unitCost) {
+    throw new UserFacingError("Use at most 2 decimal places for the cost, like 49.50.");
+  }
+}
 
 export interface RecordOpeningStockInput {
   storeId: string;
@@ -36,6 +57,8 @@ export async function recordOpeningStock(
   actor: CapabilityActor,
   input: RecordOpeningStockInput,
 ): Promise<RecordedOpeningStock> {
+  // Checked here too, so no future caller can start a batch at ₹0.
+  assertBatchUnitCost(input.unitCost);
   await assertVariantQuantities(tx, [{ variantId: input.variantId, quantity: input.quantity }]);
   // A bare date would read as midnight UTC (5:30 AM in India), sorting it ahead of the
   // day's real changes. Right now when no date is given; midday India time for a past day.

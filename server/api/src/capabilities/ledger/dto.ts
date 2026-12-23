@@ -14,6 +14,7 @@ export const LEDGER_KINDS = [
   "expense_reversal",
   "transfer_in",
   "transfer_out",
+  "money_in",
   "other",
 ] as const;
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
@@ -46,7 +47,10 @@ export interface LedgerRowDto {
 }
 
 export interface LedgerPageDto {
-  rows: LedgerRowDto[];
+  /** Each row also says whether its account is shared by every store. */
+  rows: (LedgerRowDto & { shared: boolean })[];
+  /** The page sent. */
+  page: number;
   /** Rows matching the filters, across every page. */
   total: number;
   /** Sums across every page of the filtered rows. */
@@ -107,6 +111,13 @@ export async function describeLedgerRows(
   const purchasePaymentIds = idsOf(rows, ["purchase_payment"]);
   const expenseIds = idsOf(rows, ["expense_payment", "expense_reversal"]);
   const transferIds = idsOf(rows, ["transfer_in", "transfer_out"]);
+  const depositIds = idsOf(rows, ["money_in"]);
+  const deposits = depositIds.length
+    ? await tx.account_deposits.findMany({
+        where: { tenant_id: tenantId, id: { in: depositIds } },
+        select: { id: true, reason: true },
+      })
+    : [];
   const userIds = [
     ...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id)),
   ];
@@ -209,6 +220,7 @@ export async function describeLedgerRows(
   const purchasePaymentMap = byId(purchasePayments);
   const expenseMap = byId(expenses);
   const transferMap = byId(transfers);
+  const depositMap = byId(deposits);
   const userMap = byId(users);
   const saleMap = byId(sales);
   const purchaseMap = byId(purchases);
@@ -289,6 +301,11 @@ export async function describeLedgerRows(
           kind === "transfer_in"
             ? `Transfer from ${transfer ? account(transfer.from_account_id) : "another account"}${note}`
             : `Transfer to ${transfer ? account(transfer.to_account_id) : "another account"}${note}`;
+        break;
+      }
+      case "money_in": {
+        const reason = depositMap.get(source)?.reason;
+        description = reason ? `Money added · ${reason}` : "Money added";
         break;
       }
       default:

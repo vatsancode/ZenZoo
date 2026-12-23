@@ -21,13 +21,13 @@ export const deleteExpenseCategory = defineCapability<DeleteExpenseCategoryInput
       if (existing.is_catch_all)
         throw new UserFacingError(`"Other" is the catch-all and can't be deleted.`);
 
-      // expense_lines_category_fk (ON DELETE RESTRICT) backs this up at the database level.
-      const used = await tx.expense_lines.count({
+      // expenses_category_fk (ON DELETE RESTRICT) backs this up at the database level.
+      const used = await tx.expenses.count({
         where: { tenant_id: actor.tenantId, expense_category_id: input.id },
       });
       if (used > 0) {
         throw new UserFacingError(
-          `${used} ${used === 1 ? "item is" : "items are"} filed under this category. Rename it instead.`,
+          `${used} ${used === 1 ? "bill is" : "bills are"} filed under this category. Rename it instead.`,
         );
       }
 

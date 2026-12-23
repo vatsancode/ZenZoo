@@ -8,6 +8,7 @@ import {
   addDays,
   categoryBreakdown,
   dailySeries,
+  dailySpending,
   LOW_STOCK_AT,
   lowStock,
   previousRange,
@@ -44,6 +45,12 @@ export interface DashboardDto {
   /** The same figures for the stretch of equal length just before, to compare against. */
   previous: Totals;
   series: DayPoint[];
+  /** The same daily figures for the stretch just before, day for day, to lay over `series`. */
+  previousSeries: DayPoint[];
+  /** Spending day by day, shaped like `series`: `revenue` is the amount spent, `orders` the bills. */
+  spendingSeries: DayPoint[];
+  /** The same for the stretch just before, day for day. */
+  previousSpendingSeries: DayPoint[];
   categories: CategoryRow[];
   topProducts: TopProduct[];
   spending: SpendingRow[];
@@ -266,21 +273,17 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
         select: {
           expense_date: true,
           total: true,
-          expense_lines: {
-            select: { amount: true, expense_categories: { select: { name: true } } },
-          },
+          expense_categories: { select: { name: true } },
         },
       });
       const expenses: DashboardExpense[] = expenseRows.map((expense) => ({
         day: expense.expense_date.toISOString().slice(0, 10),
         total: num(expense.total),
-        lines: expense.expense_lines.map((line) => ({
-          category: line.expense_categories.name,
-          amount: num(line.amount),
-        })),
+        // A bill has one category, so the whole bill counts under it.
+        lines: [{ category: expense.expense_categories.name, amount: num(expense.total) }],
       }));
 
-      // Stock on hand per variant, as listCurrentStock reads it (a variant with no batches has none).
+      // Stock on hand per variant, as listStockPage adds it up (a variant with no batches has none).
       const [products, onHandRows] = await Promise.all([
         tx.sellables.findMany({
           where: { tenant_id, store_id, kind: "product", status: "active" },
@@ -360,6 +363,18 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
         series: dailySeries(
           sales.filter((sale) => sale.day >= range.from && sale.day <= range.to),
           range,
+        ),
+        previousSeries: dailySeries(
+          sales.filter((sale) => sale.day >= before.from && sale.day <= before.to),
+          before,
+        ),
+        spendingSeries: dailySpending(
+          expenses.filter((e) => e.day >= range.from && e.day <= range.to),
+          range,
+        ),
+        previousSpendingSeries: dailySpending(
+          expenses.filter((e) => e.day >= before.from && e.day <= before.to),
+          before,
         ),
         categories: categoryBreakdown(sales, range),
         topProducts: topProducts(sales, range),

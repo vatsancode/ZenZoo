@@ -1,3 +1,4 @@
+import { NEGATIVE_BALANCE_MESSAGE } from "../../shared/negativeBalance";
 import { UserFacingError } from "../../shared/errors";
 import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
@@ -65,7 +66,7 @@ export const createPurchasePayment = defineCapability<
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (/not enough balance/i.test(message)) {
-        throw new UserFacingError("That account doesn't have enough balance for this payment.");
+        throw new UserFacingError(NEGATIVE_BALANCE_MESSAGE);
       }
       if (/can only be recorded against an ordered or received purchase/i.test(message)) {
         throw new UserFacingError("Place the order before recording a payment.");

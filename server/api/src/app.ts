@@ -22,6 +22,7 @@ import { registerCustomerSync } from "./pos/customerSync";
 import { registerPaymentMethodSync } from "./pos/paymentMethodSync";
 import { registerSalesUpload } from "./pos/salesUpload";
 import { signIn } from "./auth/signIn";
+import { negativeBalanceAllowed } from "./shared/negativeBalance";
 import { SESSION_COOKIE_NAME } from "./auth/session";
 import { listTenants } from "./modules/platform/listTenants";
 import { provisionTenant, type ProvisionTenantInput } from "./modules/platform/provisionTenant";
@@ -37,7 +38,10 @@ import {
 } from "./capabilities/reads/lookups";
 import { getDashboard } from "./capabilities/reads/getDashboard";
 import { getGstReport } from "./capabilities/reads/getGstReport";
-import { listCustomerSales } from "./capabilities/reads/listCustomerSales";
+import {
+  getCustomerSalesInsights,
+  listCustomerSales,
+} from "./capabilities/reads/listCustomerSales";
 import { lookupPurchasableProducts } from "./capabilities/reads/lookupPurchasableProducts";
 import { createPurchaseVariant } from "./capabilities/actions/createPurchaseVariant";
 import { listRoles } from "./capabilities/reads/listRoles";
@@ -69,14 +73,18 @@ import { createSupplier } from "./capabilities/actions/createSupplier";
 import { updateSupplier } from "./capabilities/actions/updateSupplier";
 import { setSupplierStatus } from "./capabilities/actions/setSupplierStatus";
 import { listPurchases } from "./capabilities/reads/listPurchases";
+import { getVariantStockSummary } from "./capabilities/reads/getVariantStockSummary";
+import { listStockPage } from "./capabilities/reads/listStockPage";
+import { getProductStock } from "./capabilities/reads/getProductStock";
+import { listStockMovementsPage } from "./capabilities/reads/listStockMovementsPage";
+import { getPurchasesSummary } from "./capabilities/reads/getPurchasesSummary";
+import { getPurchase } from "./capabilities/reads/getPurchase";
 import { createPurchase } from "./capabilities/actions/createPurchase";
 import { recordReceivedPurchase } from "./capabilities/actions/recordReceivedPurchase";
 import { updatePurchase } from "./capabilities/actions/updatePurchase";
 import { setPurchaseStatus } from "./capabilities/actions/setPurchaseStatus";
 import { receivePurchase } from "./capabilities/actions/receivePurchase";
-import { listCurrentStock } from "./capabilities/reads/listCurrentStock";
 import { listInventoryBatches } from "./capabilities/reads/listInventoryBatches";
-import { listStockMovements } from "./capabilities/reads/listStockMovements";
 import { recordStockMovement } from "./capabilities/actions/recordStockMovement";
 import { listAccounts } from "./capabilities/reads/listAccounts";
 import { createAccount } from "./capabilities/actions/createAccount";
@@ -97,6 +105,7 @@ import { updateAccount } from "./capabilities/actions/updateAccount";
 import { setAccountStatus } from "./capabilities/actions/setAccountStatus";
 import { listTransfers } from "./capabilities/reads/listTransfers";
 import { createTransfer } from "./capabilities/actions/createTransfer";
+import { addMoneyIn } from "./capabilities/actions/addMoneyIn";
 import { listPaymentMethods } from "./capabilities/reads/listPaymentMethods";
 import { createPaymentMethod } from "./capabilities/actions/createPaymentMethod";
 import { setPaymentMethodStatus } from "./capabilities/actions/setPaymentMethodStatus";
@@ -118,7 +127,8 @@ import { listExpenseCategories } from "./capabilities/reads/listExpenseCategorie
 import { createExpenseCategory } from "./capabilities/actions/createExpenseCategory";
 import { renameExpenseCategory } from "./capabilities/actions/renameExpenseCategory";
 import { deleteExpenseCategory } from "./capabilities/actions/deleteExpenseCategory";
-import { listExpenses } from "./capabilities/reads/listExpenses";
+import { getExpensesSummary, listExpenses } from "./capabilities/reads/listExpenses";
+import type { ExpenseFilterInput } from "./capabilities/expenses/expenseFilter";
 import { createExpense } from "./capabilities/actions/createExpense";
 import { updateExpense } from "./capabilities/actions/updateExpense";
 import { payExpense } from "./capabilities/actions/payExpense";
@@ -129,7 +139,8 @@ import { previewSale } from "./capabilities/reads/previewSale";
 import { createSale } from "./capabilities/actions/createSale";
 import { createSaleReturn } from "./capabilities/actions/createSaleReturn";
 import { voidSale } from "./capabilities/actions/voidSale";
-import { listSales } from "./capabilities/reads/listSales";
+import { getSalesSummary, listSales } from "./capabilities/reads/listSales";
+import type { SalesFilterInput } from "./capabilities/sales/salesFilter";
 import { getSale } from "./capabilities/reads/getSale";
 import {
   checkSaleFlag,
@@ -211,6 +222,46 @@ const REQUIRED_FIELDS: (keyof ProvisionTenantInput)[] = [
   "storeCode",
 ];
 
+/** The Sales list's filter from a query string; methods and accounts come comma-separated. */
+function salesFilterFrom(query: Request["query"], storeId: string): SalesFilterInput {
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+  const list = (value: unknown) =>
+    (text(value) ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+  return {
+    storeId,
+    q: text(query.q),
+    from: text(query.from),
+    to: text(query.to),
+    methods: list(query.methods),
+    accounts: list(query.accounts),
+    includeVoided: query.includeVoided === "true",
+    timeZone: text(query.timeZone),
+  };
+}
+
+/** The Expenses page's filters from the address: comma lists for categories and accounts. */
+function expenseFilterFrom(query: Request["query"], storeId: string): ExpenseFilterInput {
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+  const list = (value: unknown) =>
+    (text(value) ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+  return {
+    storeId,
+    q: text(query.q),
+    status: text(query.status) as ExpenseFilterInput["status"],
+    from: text(query.from),
+    to: text(query.to),
+    categories: list(query.categories),
+    accounts: list(query.accounts),
+    timeZone: text(query.timeZone),
+  };
+}
+
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? "http://localhost:3000";
 
 export function createApp(): Express {
@@ -235,6 +286,11 @@ export function createApp(): Express {
   // Before express.json(): an upload needs a larger limit, and only after the till is checked.
   registerSalesUpload(app);
   app.use(express.json());
+  // Admin only: the till's routes never carry the confirmation.
+  app.use((req, _res, next) => {
+    const allowed = !req.path.startsWith("/pos/") && req.get("x-allow-negative") === "1";
+    negativeBalanceAllowed.run(allowed, next);
+  });
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
@@ -671,8 +727,26 @@ export function createApp(): Express {
       res.status(400).json({ error: "Choose a shop first." });
       return;
     }
-    const customerId = req.query.customerId as string | undefined;
-    const result = await listCustomerSales.execute(getActor(req), { storeId, customerId });
+    // One page of one customer's purchase history.
+    const result = await listCustomerSales.execute(getActor(req), {
+      storeId,
+      customerId: (req.query.customerId as string | undefined) ?? "",
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+    });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/customers/sales/insights", requireTenantUser, async (req, res) => {
+    const storeId = req.query.storeId as string | undefined;
+    if (!storeId) {
+      res.status(400).json({ error: "Choose a shop first." });
+      return;
+    }
+    const result = await getCustomerSalesInsights.execute(getActor(req), {
+      storeId,
+      customerId: (req.query.customerId as string | undefined) ?? "",
+    });
     sendCapabilityResult(res, result);
   });
 
@@ -694,8 +768,17 @@ export function createApp(): Express {
   });
 
   app.get("/customers/:id/statement", requireTenantUser, async (req, res) => {
-    const customerId = req.params.id as string;
-    const result = await listCustomerStatement.execute(getActor(req), { customerId });
+    const text = (value: unknown) =>
+      typeof value === "string" && value !== "" ? value : undefined;
+    // One page of the statement for a range of days, with that range's balances and totals.
+    const result = await listCustomerStatement.execute(getActor(req), {
+      customerId: req.params.id as string,
+      from: text(req.query.from),
+      to: text(req.query.to),
+      timeZone: text(req.query.timeZone),
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+    });
     sendCapabilityResult(res, result);
   });
 
@@ -743,15 +826,11 @@ export function createApp(): Express {
       res.status(400).json({ error: "Choose a shop first." });
       return;
     }
-    const text = (value: unknown) =>
-      typeof value === "string" && value !== "" ? value : undefined;
+    // One page of the store's sales; the totals over all of them come from /sales/summary.
     const result = await listSales.execute(getActor(req), {
-      storeId,
-      from: text(req.query.from),
-      to: text(req.query.to),
-      customerId: text(req.query.customerId),
-      includeVoided: req.query.includeVoided === "true",
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
+      ...salesFilterFrom(req.query, storeId),
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
     });
     sendCapabilityResult(res, result);
   });
@@ -778,6 +857,19 @@ export function createApp(): Express {
     }
     return storeId;
   };
+  app.get("/sales/summary", requireTenantUser, async (req, res) => {
+    const storeId = req.query.storeId as string | undefined;
+    if (!storeId) {
+      res.status(400).json({ error: "Choose a shop first." });
+      return;
+    }
+    const result = await getSalesSummary.execute(
+      getActor(req),
+      salesFilterFrom(req.query, storeId),
+    );
+    sendCapabilityResult(res, result);
+  });
+
   app.get("/sales/attention", requireTenantUser, async (req, res) => {
     const storeId = storeOf(req, res);
     if (!storeId) return;
@@ -1062,6 +1154,11 @@ export function createApp(): Express {
     sendCapabilityResult(res, result);
   });
 
+  app.post("/account-deposits", requireTenantUser, async (req, res) => {
+    const result = await addMoneyIn.execute(getActor(req), req.body);
+    sendCapabilityResult(res, result);
+  });
+
   app.post("/account-transfers", requireTenantUser, async (req, res) => {
     const result = await createTransfer.execute(getActor(req), req.body);
     sendCapabilityResult(res, result, 201);
@@ -1173,7 +1270,24 @@ export function createApp(): Express {
       res.status(400).json({ error: "Choose a shop first." });
       return;
     }
-    const result = await listExpenses.execute(getActor(req), { storeId });
+    const result = await listExpenses.execute(getActor(req), {
+      ...expenseFilterFrom(req.query, storeId),
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+    });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/expenses/summary", requireTenantUser, async (req, res) => {
+    const storeId = req.query.storeId as string | undefined;
+    if (!storeId) {
+      res.status(400).json({ error: "Choose a shop first." });
+      return;
+    }
+    const result = await getExpensesSummary.execute(
+      getActor(req),
+      expenseFilterFrom(req.query, storeId),
+    );
     sendCapabilityResult(res, result);
   });
 
@@ -1206,7 +1320,17 @@ export function createApp(): Express {
       res.status(400).json({ error: "Choose a shop first." });
       return;
     }
-    const result = await listPurchases.execute(getActor(req), { storeId });
+    const text = (value: unknown) =>
+      typeof value === "string" && value !== "" ? value : undefined;
+    const result = await listPurchases.execute(getActor(req), {
+      storeId,
+      q: text(req.query.q),
+      supplierId: text(req.query.supplierId),
+      variantId: text(req.query.variantId),
+      boughtOnly: req.query.boughtOnly === "true",
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+    });
     sendCapabilityResult(res, result);
   });
 
@@ -1238,6 +1362,27 @@ export function createApp(): Express {
     sendCapabilityResult(res, result);
   });
 
+  app.get("/purchases/summary", requireTenantUser, async (req, res) => {
+    const storeId = req.query.storeId as string | undefined;
+    if (!storeId) {
+      res.status(400).json({ error: "Choose a shop first." });
+      return;
+    }
+    const text = (value: unknown) =>
+      typeof value === "string" && value !== "" ? value : undefined;
+    const result = await getPurchasesSummary.execute(getActor(req), {
+      storeId,
+      supplierId: text(req.query.supplierId),
+      variantId: text(req.query.variantId),
+    });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/purchases/:id", requireTenantUser, async (req, res) => {
+    const result = await getPurchase.execute(getActor(req), { id: req.params.id as string });
+    sendCapabilityResult(res, result);
+  });
+
   app.get("/purchases/:id/payments", requireTenantUser, async (req, res) => {
     const purchaseId = req.params.id as string;
     const result = await listPurchasePayments.execute(getActor(req), { purchaseId });
@@ -1250,19 +1395,39 @@ export function createApp(): Express {
     sendCapabilityResult(res, result, 201);
   });
 
-  app.get("/stock/current", requireTenantUser, async (req, res) => {
+  // docs/stock-chunks.md, chunk 5: the stock list, one page at a time.
+  app.get("/stock/list", requireTenantUser, async (req, res) => {
     const storeId = req.query.storeId as string | undefined;
     if (!storeId) {
       res.status(400).json({ error: "Choose a shop first." });
       return;
     }
-    const result = await listCurrentStock.execute(getActor(req), { storeId });
+    const result = await listStockPage.execute(getActor(req), {
+      storeId,
+      q: typeof req.query.q === "string" ? req.query.q : undefined,
+      page: req.query.page === undefined ? undefined : Number(req.query.page),
+      pageSize: req.query.pageSize === undefined ? undefined : Number(req.query.pageSize),
+    });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/stock/products/:id", requireTenantUser, async (req, res) => {
+    const result = await getProductStock.execute(getActor(req), {
+      productId: req.params.id as string,
+    });
     sendCapabilityResult(res, result);
   });
 
   app.get("/variants/:id/batches", requireTenantUser, async (req, res) => {
     const variantId = req.params.id as string;
     const result = await listInventoryBatches.execute(getActor(req), { variantId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.get("/variants/:id/stock", requireTenantUser, async (req, res) => {
+    const result = await getVariantStockSummary.execute(getActor(req), {
+      variantId: req.params.id as string,
+    });
     sendCapabilityResult(res, result);
   });
 
@@ -1273,9 +1438,15 @@ export function createApp(): Express {
     sendCapabilityResult(res, result);
   });
 
-  app.get("/variants/:id/movements", requireTenantUser, async (req, res) => {
-    const variantId = req.params.id as string;
-    const result = await listStockMovements.execute(getActor(req), { variantId });
+  // docs/stock-chunks.md, chunk 8: one page of movements, with totals over the whole history.
+  app.get("/variants/:id/movements/page", requireTenantUser, async (req, res) => {
+    const q = req.query;
+    const result = await listStockMovementsPage.execute(getActor(req), {
+      variantId: req.params.id as string,
+      kind: typeof q.kind === "string" && q.kind ? (q.kind as never) : undefined,
+      page: q.page === undefined ? undefined : Number(q.page),
+      pageSize: q.pageSize === undefined ? undefined : Number(q.pageSize),
+    });
     sendCapabilityResult(res, result);
   });
 

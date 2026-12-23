@@ -4,6 +4,7 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { PURCHASE_SELECT, toPurchaseDto, type PurchaseDto } from "../purchases/dto";
+import { receiveLines } from "../purchases/receiveLines";
 import { computeTotals, type PurchaseLineInput } from "../purchases/totals";
 import { assertVariantQuantities } from "../../shared/quantity";
 
@@ -16,9 +17,16 @@ export interface UpdatePurchaseInput {
   /** One tax amount for the whole bill - spread across the lines, see computeTotals. */
   taxAmount?: number;
   items: PurchaseLineInput[];
+  /** The goods are already here: after saving, place the order and receive every line in full. */
+  alreadyReceived?: boolean;
 }
 
-/** Replaces the header and every line wholesale - only while still draft, matching the admin UI's own restriction. */
+/**
+ * Replaces the header and every line wholesale - only while still draft, matching the admin UI's
+ * own restriction. With `alreadyReceived` the saved draft goes on through ordered to received in
+ * the same transaction, the way recordReceivedPurchase does for a new purchase: either all of it
+ * happens or the draft stays as it was.
+ */
 export const updatePurchase = defineCapability<UpdatePurchaseInput, PurchaseDto>({
   name: "updatePurchase",
   kind: "action",
@@ -92,16 +100,28 @@ export const updatePurchase = defineCapability<UpdatePurchaseInput, PurchaseDto>
           })),
         });
 
-        const row = await tx.purchases.findUniqueOrThrow({
-          where: { id: input.id },
-          select: PURCHASE_SELECT,
+        const read = async () =>
+          toPurchaseDto(
+            await tx.purchases.findUniqueOrThrow({
+              where: { id: input.id },
+              select: PURCHASE_SELECT,
+            }),
+          );
+        const saved = await read();
+        if (input.alreadyReceived !== true) return saved;
+
+        await tx.purchases.update({ where: { id: input.id }, data: { status: "ordered" } });
+        await receiveLines(tx, actor, {
+          purchaseId: input.id,
+          deliveryDate: input.purchaseDate,
+          lines: saved.items.map((item) => ({ purchaseItemId: item.id, quantity: item.quantity })),
         });
-        return toPurchaseDto(row);
+        return read();
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new UserFacingError(
-          "This supplier already has a purchase with that reference number.",
+          "This vendor already has a purchase with that invoice number.",
         );
       }
       throw error;

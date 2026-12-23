@@ -30,6 +30,8 @@ export interface PurchaseDto {
   id: string;
   storeId: string;
   supplierId: string;
+  /** The vendor's name, so a screen needs no second lookup. */
+  supplierName: string;
   referenceNumber: string | null;
   purchaseDate: string;
   status: "draft" | "ordered" | "received" | "cancelled";
@@ -69,6 +71,7 @@ interface PurchaseRow {
   id: string;
   store_id: string;
   supplier_id: string;
+  suppliers: { name: string };
   reference_number: string | null;
   purchase_date: Date;
   status: string;
@@ -114,6 +117,7 @@ export function toPurchaseDto(row: PurchaseRow): PurchaseDto {
     id: row.id,
     storeId: row.store_id,
     supplierId: row.supplier_id,
+    supplierName: row.suppliers.name,
     referenceNumber: row.reference_number,
     purchaseDate: row.purchase_date.toISOString(),
     status,
@@ -151,6 +155,7 @@ export const PURCHASE_SELECT = {
   id: true,
   store_id: true,
   supplier_id: true,
+  suppliers: { select: { name: true } },
   reference_number: true,
   purchase_date: true,
   status: true,

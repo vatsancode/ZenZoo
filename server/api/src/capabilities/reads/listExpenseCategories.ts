@@ -23,24 +23,23 @@ export const listExpenseCategories = defineCapability<void, ExpenseCategoryDto[]
         orderBy: { created_at: "asc" },
         select: EXPENSE_CATEGORY_SELECT,
       });
-      const lines = await tx.expense_lines.findMany({
+      // A bill has one category, so every bill and all its items count under it.
+      const bills = await tx.expenses.findMany({
         where: { tenant_id: actor.tenantId },
-        select: { expense_category_id: true, expense_id: true, amount: true },
+        select: {
+          expense_category_id: true,
+          total: true,
+          _count: { select: { expense_lines: true } },
+        },
       });
 
-      const usage = new Map<string, ExpenseCategoryUsage & { billIds: Set<string> }>();
-      for (const line of lines) {
-        const entry = usage.get(line.expense_category_id) ?? {
-          items: 0,
-          bills: 0,
-          spent: 0,
-          billIds: new Set<string>(),
-        };
-        entry.items += 1;
-        entry.spent += Number(line.amount);
-        entry.billIds.add(line.expense_id);
-        entry.bills = entry.billIds.size;
-        usage.set(line.expense_category_id, entry);
+      const usage = new Map<string, ExpenseCategoryUsage>();
+      for (const bill of bills) {
+        const entry = usage.get(bill.expense_category_id) ?? { items: 0, bills: 0, spent: 0 };
+        entry.items += bill._count.expense_lines;
+        entry.bills += 1;
+        entry.spent += Number(bill.total);
+        usage.set(bill.expense_category_id, entry);
       }
 
       const ordered = [

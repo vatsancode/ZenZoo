@@ -3,7 +3,7 @@ import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { EXPENSE_SELECT, toExpenseDto, type ExpenseDto } from "../expenses/dto";
-import { friendlyExpenseError } from "../expenses/input";
+import { assertPaidNotFuture, friendlyExpenseError } from "../expenses/input";
 
 export interface PayExpenseInput {
   id: string;
@@ -22,6 +22,7 @@ export const payExpense = defineCapability<PayExpenseInput, ExpenseDto>({
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidDate ?? "")) {
       throw new UserFacingError("Choose the date it was paid.");
     }
+    assertPaidNotFuture(input.paidDate);
 
     try {
       return await runInTenantContext(actor, async (tx) => {

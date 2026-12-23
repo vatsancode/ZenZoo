@@ -1,3 +1,4 @@
+import { NEGATIVE_BALANCE_MESSAGE } from "../../shared/negativeBalance";
 import { UserFacingError } from "../../shared/errors";
 import { defineCapability } from "../capability";
 import { runInTenantContext } from "../../shared/tenantContext";
@@ -16,7 +17,7 @@ export interface CreateTransferInput {
 }
 
 /**
- * The actual balance math and the overdraft block both happen in the
+ * The actual balance math and the below-zero refusal (lifted once confirmed) both happen in the
  * database (trg_account_transfers_apply_balances) - this capability only
  * does the checks that are cheap to do upfront (same account twice, a
  * non-positive amount) and translates the trigger's own rejection into a
@@ -70,7 +71,7 @@ export const createTransfer = defineCapability<CreateTransferInput, TransferDto>
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (/not enough balance/i.test(message)) {
-        throw new UserFacingError("That account doesn't have enough balance for this transfer.");
+        throw new UserFacingError(NEGATIVE_BALANCE_MESSAGE);
       }
       throw error;
     }

@@ -34,13 +34,13 @@ export const createExpense = defineCapability<CreateExpenseInput, ExpenseDto>({
             due_date: bill.dueDate,
             paid_date: bill.paidDate,
             payment_account_id: bill.accountId,
+            expense_category_id: bill.categoryId,
             total: bill.total,
             created_by: actor.userId,
             expense_lines: {
               create: bill.lines.map((line, position) => ({
                 position,
                 description: line.description,
-                expense_category_id: line.categoryId,
                 amount: line.amount,
               })),
             },

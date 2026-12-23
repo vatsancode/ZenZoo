@@ -1,7 +1,6 @@
+/** One line of a bill. Its category is the bill's. */
 export interface ExpenseLineDto {
   description: string;
-  categoryId: string;
-  category: string;
   amount: string;
 }
 
@@ -20,6 +19,9 @@ export interface ExpenseDto {
   paidDate: string | null;
   /** The account it was paid from; null while pending. */
   accountId: string | null;
+  /** The bill's one category: every line sits under it. */
+  categoryId: string;
+  category: string;
   total: string;
   lines: ExpenseLineDto[];
 }
@@ -35,12 +37,12 @@ interface ExpenseRow {
   due_date: Date | null;
   paid_date: Date | null;
   payment_account_id: string | null;
+  expense_category_id: string;
+  expense_categories: { name: string };
   total: { toString(): string };
   expense_lines: {
     description: string;
-    expense_category_id: string;
     amount: { toString(): string };
-    expense_categories: { name: string };
   }[];
 }
 
@@ -58,11 +60,11 @@ export function toExpenseDto(row: ExpenseRow): ExpenseDto {
     dueDate: row.due_date ? day(row.due_date) : null,
     paidDate: row.paid_date ? day(row.paid_date) : null,
     accountId: row.payment_account_id,
+    categoryId: row.expense_category_id,
+    category: row.expense_categories.name,
     total: row.total.toString(),
     lines: row.expense_lines.map((line) => ({
       description: line.description,
-      categoryId: line.expense_category_id,
-      category: line.expense_categories.name,
       amount: line.amount.toString(),
     })),
   };
@@ -79,14 +81,11 @@ export const EXPENSE_SELECT = {
   due_date: true,
   paid_date: true,
   payment_account_id: true,
+  expense_category_id: true,
+  expense_categories: { select: { name: true } },
   total: true,
   expense_lines: {
     orderBy: { position: "asc" },
-    select: {
-      description: true,
-      expense_category_id: true,
-      amount: true,
-      expense_categories: { select: { name: true } },
-    },
+    select: { description: true, amount: true },
   },
 } as const;

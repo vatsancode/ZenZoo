@@ -35,7 +35,7 @@ export interface TillItemDto {
 /**
  * The till's item list: the catalogue (is_sellable, active), one row per
  * active variant. Stock comes from inventory_batches.available_quantity,
- * the same trigger-maintained number listCurrentStock reads.
+ * the same trigger-maintained number listStockPage adds up.
  */
 export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>({
   name: "listTillItems",

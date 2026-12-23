@@ -18,6 +18,8 @@ export interface StockMovementDto {
   id: string;
   movementType: string;
   quantity: number;
+  /** What one unit of the batch it moved in or out of cost. */
+  unitCost: string;
   batchId: string;
   referenceType: string | null;
   reason: string | null;
@@ -38,6 +40,7 @@ interface StockMovementRow {
   movement_type: string;
   quantity: { toString(): string };
   batch_id: string;
+  inventory_batches: { unit_cost: { toString(): string } };
   reference_type: string | null;
   reason: string | null;
   occurred_at: Date;
@@ -59,6 +62,7 @@ export function toStockMovementDto(row: StockMovementRow): StockMovementDto {
     id: row.id,
     movementType: row.movement_type,
     quantity: toQuantity(row.quantity),
+    unitCost: row.inventory_batches.unit_cost.toString(),
     batchId: row.batch_id,
     referenceType: row.reference_type,
     reason: row.reason,
@@ -80,6 +84,7 @@ export const STOCK_MOVEMENT_SELECT = {
   movement_type: true,
   quantity: true,
   batch_id: true,
+  inventory_batches: { select: { unit_cost: true } },
   reference_type: true,
   reason: true,
   occurred_at: true,

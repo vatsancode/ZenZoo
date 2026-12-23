@@ -12,7 +12,7 @@ export const listProducts = defineCapability<ListProductsInput, ProductDto[]>({
   name: "listProducts",
   kind: "read",
   description:
-    'List the products sold at one store, by name, each with its variants (id, name, sku, unit and basePrice), its category id, its status, and its lowest variant price. The variant ids here are the ones listCurrentStock uses, so this is how to find a stock row\'s product name. Get storeId from listStores. Prices are decimal text in rupees, such as "2300" (the decimals can vary).',
+    'List the products sold at one store, by name, each with its variants (id, name, sku, unit and basePrice), its category id, its status, and its lowest variant price. For how much of each is in stock, use listStockPage (many products) or getProductStock (one). Get storeId from listStores. Prices are decimal text in rupees, such as "2300" (the decimals can vary).',
   input: z.object({
     storeId: z.string().describe("The store's id, from listStores."),
   }),

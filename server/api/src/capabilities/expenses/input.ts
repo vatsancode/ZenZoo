@@ -1,13 +1,15 @@
+import { NEGATIVE_BALANCE_MESSAGE } from "../../shared/negativeBalance";
 import { UserFacingError } from "../../shared/errors";
 export interface ExpenseLineInput {
   description?: string;
-  categoryId: string;
   amount: number;
 }
 
 export interface ExpenseInput {
   /** The bill's date, YYYY-MM-DD. */
   date: string;
+  /** The bill's one category: every line sits under it. */
+  categoryId: string;
   payee?: string;
   reference?: string;
   note?: string;
@@ -29,8 +31,9 @@ export interface CleanExpense {
   dueDate: Date | null;
   paidDate: Date | null;
   accountId: string | null;
+  categoryId: string;
   total: number;
-  lines: { description: string; categoryId: string; amount: number }[];
+  lines: { description: string; amount: number }[];
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -43,6 +46,16 @@ function toDay(value: string | undefined, message: string): Date | null {
   return new Date(value);
 }
 
+/**
+ * A paid date can't be in the future. The server doesn't know the shop's time zone, so "today" is
+ * the latest date anywhere on earth (UTC+14): a shop is never refused its own today, and nothing
+ * later than that gets through.
+ */
+export function assertPaidNotFuture(day: string, now = new Date()): void {
+  const latestToday = new Date(now.getTime() + 14 * 3600_000).toISOString().slice(0, 10);
+  if (day > latestToday) throw new UserFacingError("The paid date can't be in the future.");
+}
+
 /** The rules every saved bill follows, as friendly sentences. The database repeats them as constraints. */
 export function cleanExpense(input: ExpenseInput): CleanExpense {
   const date = toDay(input.date, "Choose the date.");
@@ -51,11 +64,12 @@ export function cleanExpense(input: ExpenseInput): CleanExpense {
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new UserFacingError("Add at least one item.");
   }
+  // One category per bill: every line sits under it.
+  if (!input.categoryId) throw new UserFacingError("Choose a category.");
   const lines = input.lines.map((line) => {
     const amount = round(Number(line.amount));
-    if (!line.categoryId) throw new UserFacingError("Every item needs a category.");
     if (!(amount > 0)) throw new UserFacingError("Every item needs an amount more than zero.");
-    return { description: (line.description ?? "").trim(), categoryId: line.categoryId, amount };
+    return { description: (line.description ?? "").trim(), amount };
   });
   const total = round(lines.reduce((sum, line) => sum + line.amount, 0));
 
@@ -70,6 +84,7 @@ export function cleanExpense(input: ExpenseInput): CleanExpense {
     if (!input.accountId) throw new UserFacingError("Choose the account it was paid from.");
     accountId = input.accountId;
     paidDate = toDay(input.paidDate, "Choose the date it was paid.") ?? date;
+    assertPaidNotFuture(paidDate.toISOString().slice(0, 10));
   } else {
     dueDate = toDay(input.dueDate, "Choose a valid due date.");
   }
@@ -83,6 +98,7 @@ export function cleanExpense(input: ExpenseInput): CleanExpense {
     dueDate,
     paidDate,
     accountId,
+    categoryId: input.categoryId,
     total,
     lines,
   };
@@ -95,10 +111,10 @@ export function cleanExpense(input: ExpenseInput): CleanExpense {
 export function friendlyExpenseError(error: unknown): Error {
   const message = error instanceof Error ? error.message : "";
   if (/not enough balance/i.test(message)) {
-    return new UserFacingError("That account doesn't have enough balance to pay this bill.");
+    return new UserFacingError(NEGATIVE_BALANCE_MESSAGE);
   }
-  if (/expense_lines_category_fk/i.test(message)) {
-    return new UserFacingError("One of the categories doesn't exist.");
+  if (/expenses_category_fk/i.test(message)) {
+    return new UserFacingError("That category doesn't exist.");
   }
   if (/expenses_account_fk/i.test(message)) {
     return new UserFacingError("That account doesn't exist.");

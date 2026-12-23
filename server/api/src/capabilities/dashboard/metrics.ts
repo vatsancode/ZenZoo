@@ -130,6 +130,25 @@ export function dailySeries(sales: DashboardSale[], range: DateRange): DayPoint[
   return [...byDate.values()];
 }
 
+/**
+ * What was spent each day of the range, one point per day (zero days included), in the same
+ * shape as the revenue series: `revenue` carries the amount and `orders` the number of bills.
+ */
+export function dailySpending(expenses: DashboardExpense[], range: DateRange): DayPoint[] {
+  const byDate = new Map<string, DayPoint>();
+  for (let date = range.from; date <= range.to; date = addDays(date, 1)) {
+    byDate.set(date, { date, revenue: 0, orders: 0 });
+  }
+  for (const expense of expenses) {
+    const point = byDate.get(expense.day);
+    if (point) {
+      point.revenue = round(point.revenue + expense.total);
+      point.orders += 1;
+    }
+  }
+  return [...byDate.values()];
+}
+
 export interface TopProduct {
   label: string;
   value: number;
@@ -160,7 +179,7 @@ export interface SpendingRow {
   value: number;
 }
 
-/** Spending by category, counting each item on a bill, biggest first. */
+/** Spending by category (a bill has one category), biggest first. */
 export function spendingByCategory(
   expenses: DashboardExpense[],
   range: DateRange,

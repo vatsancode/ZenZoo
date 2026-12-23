@@ -1,3 +1,4 @@
+import { NEGATIVE_BALANCE_MESSAGE } from "../../shared/negativeBalance";
 import { UserFacingError } from "../../shared/errors";
 import { PricingError, quantityIssue, returnValue, toPaise, type Paise } from "@zenzoo/pricing";
 import type { CapabilityActor } from "@zenzoo/types";
@@ -44,9 +45,7 @@ export async function lockSale(tx: TenantTx, saleId: string) {
 export function friendlyDatabaseError(error: unknown): never {
   const message = error instanceof Error ? error.message : "";
   if (/not enough balance/i.test(message)) {
-    throw new ConflictError(
-      "That account doesn't have enough money in it for this. Move money into it first (Settings > Accounts > Transfers), then try again.",
-    );
+    throw new ConflictError(NEGATIVE_BALANCE_MESSAGE);
   }
   throw error;
 }

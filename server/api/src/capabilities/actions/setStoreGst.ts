@@ -37,7 +37,7 @@ export const setStoreGst = defineCapability<SetStoreGstInput, GstDetails>({
       enabled: input.enabled,
       gstin: input.gstin.trim().toUpperCase(),
       businessName: cleanName(input.businessName),
-      address: input.address.replace(/\u0000/g, "").trim(),
+      address: input.address.replaceAll("\u0000", "").trim(),
       addressSame: input.addressSame,
     };
 

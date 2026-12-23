@@ -1,84 +1,146 @@
-import { UserFacingError } from "../../shared/errors";
 import type { CapabilityActor } from "@zenzoo/types";
 import { z } from "zod";
 import { defineCapability } from "../capability";
 import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
+import { UserFacingError } from "../../shared/errors";
 import { SALE_SELECT, toSaleDto, type SaleDto } from "../sales/dto";
+import {
+  SALES_ORDER,
+  SalesSummer,
+  salesWhere,
+  type SalesFilterInput,
+  type SalesSummaryDto,
+} from "../sales/salesFilter";
 
-export interface ListSalesInput {
-  storeId: string;
-  /** Sold on or after this date (YYYY-MM-DD, the shop's day). */
-  from?: string;
-  /** Sold on or before this date (YYYY-MM-DD). */
-  to?: string;
-  customerId?: string;
-  /** Cancelled sales too - for the Sales list, which shows them struck out. Everything else leaves them out. */
-  includeVoided?: boolean;
-  /** Newest first, capped - default 1000, at most 5000. */
-  limit?: number;
+export const MAX_PAGE_SIZE = 50;
+
+export interface ListSalesPageInput extends SalesFilterInput {
+  /** 1 for the first page. */
+  page?: number;
+  /** Sales per page, 1 to 50. Default 10. */
+  pageSize?: number;
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const DEFAULT_LIMIT = 1000;
-const MAX_LIMIT = 5000;
+export interface SalesPageDto {
+  items: SaleDto[];
+  /** How many sales match, across every page. */
+  total: number;
+  /** The page sent: asking past the last page gets the last one. */
+  page: number;
+  pageSize: number;
+}
 
-/** The list's query, against an open transaction (so it can be tested without committing). */
-export async function listSalesInTx(
+const filterShape = {
+  storeId: z.string().describe("The store's id, from listStores."),
+  q: z.string().optional().describe("Invoice number, customer name, or an item's name or code."),
+  from: z.string().optional().describe("Sold on or after this day, YYYY-MM-DD."),
+  to: z.string().optional().describe("Sold on or before this day, YYYY-MM-DD."),
+  methods: z.array(z.string()).optional().describe("Payment method codes, such as CASH or UPI."),
+  accounts: z.array(z.string()).optional().describe("Account ids money was received into."),
+  includeVoided: z.boolean().optional().describe("Include cancelled sales."),
+  timeZone: z.string().optional().describe("The shop's time zone, such as Asia/Kolkata."),
+};
+
+function wholeNumber(value: unknown, name: string, fallback: number): number {
+  if (value === undefined || value === null || value === "") return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1)
+    throw new UserFacingError(`"${name}" must be a whole number from 1.`);
+  return n;
+}
+
+/** One page of the list, against an open transaction (so it can be tested without committing). */
+export async function listSalesPageInTx(
   tx: TenantTx,
   actor: CapabilityActor,
-  input: ListSalesInput,
-): Promise<SaleDto[]> {
-  for (const [name, value] of [
-    ["from", input.from],
-    ["to", input.to],
-  ] as const) {
-    if (value !== undefined && !DAY.test(value))
-      throw new UserFacingError(`"${name}" must be a date like 2026-10-15.`);
-  }
-  const limit = Math.min(Math.max(Math.floor(Number(input.limit) || DEFAULT_LIMIT), 1), MAX_LIMIT);
-
-  const rows = await tx.sales.findMany({
-    where: {
-      tenant_id: actor.tenantId,
-      store_id: input.storeId,
-      status: input.includeVoided ? { in: ["completed", "voided"] } : "completed",
-      ...(input.customerId ? { customer_id: input.customerId } : {}),
-      ...(input.from || input.to
-        ? {
-            sold_at: {
-              ...(input.from ? { gte: new Date(`${input.from}T00:00:00.000Z`) } : {}),
-              // Up to the end of the "to" day.
-              ...(input.to
-                ? { lt: new Date(new Date(`${input.to}T00:00:00.000Z`).getTime() + 86_400_000) }
-                : {}),
-            },
-          }
-        : {}),
-    },
-    orderBy: [{ sold_at: "desc" }, { id: "desc" }],
-    take: limit,
-    select: SALE_SELECT,
-  });
-  return rows.map(toSaleDto);
+  input: ListSalesPageInput,
+): Promise<SalesPageDto> {
+  const pageSize = wholeNumber(input.pageSize, "pageSize", 10);
+  if (pageSize > MAX_PAGE_SIZE)
+    throw new UserFacingError(`"pageSize" can be at most ${MAX_PAGE_SIZE}.`);
+  const asked = wholeNumber(input.page, "page", 1);
+  const where = salesWhere(actor.tenantId, input);
+  const total = await tx.sales.count({ where });
+  const page = Math.min(asked, Math.max(1, Math.ceil(total / pageSize)));
+  const rows =
+    total === 0
+      ? []
+      : await tx.sales.findMany({
+          where,
+          orderBy: SALES_ORDER,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: SALE_SELECT,
+        });
+  return { items: rows.map(toSaleDto), total, page, pageSize };
 }
 
-export const listSales = defineCapability<ListSalesInput, SaleDto[]>({
+const BATCH = 500;
+
+/** Every matching sale, newest first, read in batches so a big shop never loads all at once. */
+export async function eachMatchingSale(
+  tx: TenantTx,
+  actor: CapabilityActor,
+  input: SalesFilterInput,
+  visit: (sale: SaleDto) => void,
+): Promise<void> {
+  const where = salesWhere(actor.tenantId, input);
+  let cursor: string | undefined;
+  for (;;) {
+    const rows = await tx.sales.findMany({
+      where,
+      orderBy: SALES_ORDER,
+      take: BATCH,
+      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+      select: SALE_SELECT,
+    });
+    for (const row of rows) visit(toSaleDto(row));
+    if (rows.length < BATCH) break;
+    cursor = rows[rows.length - 1]!.id;
+  }
+}
+
+/** The figures over every matching sale. */
+export async function getSalesSummaryInTx(
+  tx: TenantTx,
+  actor: CapabilityActor,
+  input: SalesFilterInput,
+): Promise<SalesSummaryDto> {
+  const summer = new SalesSummer();
+  await eachMatchingSale(tx, actor, input, (sale) => summer.add(sale));
+  return summer.result();
+}
+
+export const listSales = defineCapability<ListSalesPageInput, SalesPageDto>({
   name: "listSales",
   kind: "read",
   description:
-    "List sales for one store, newest first, each with its lines, payments and returns. Get storeId from listStores. Dates are the shop's own days (YYYY-MM-DD): for today's sales pass today's date as both from and to. Money amounts are decimal text in rupees, such as \"250.00\". Cancelled sales are left out unless includeVoided is true. Returns at most 1000 sales unless limit is set (maximum 5000).",
+    "One page of a store's sales, newest first, each with its lines, payments and returns, plus `total` - how many sales match in all. Pages hold up to 50 (pageSize, default 10); while page x pageSize is below total there are more, so ask for the next page. For totals over many sales (revenue, profit, refunds, units) use getSalesSummary instead of adding up pages. Get storeId from listStores. Narrow by search text (invoice number, customer name, item name or code), shop days (YYYY-MM-DD, pass timeZone such as Asia/Kolkata, or days are UTC), payment method codes (CASH, UPI, STORE_CREDIT, ON_ACCOUNT...) and account ids. Cancelled sales are left out unless includeVoided is true. Money amounts are decimal text in rupees.",
   input: z.object({
-    storeId: z.string().describe("The store's id, from listStores."),
-    from: z.string().optional().describe("Sold on or after this day, YYYY-MM-DD."),
-    to: z.string().optional().describe("Sold on or before this day, YYYY-MM-DD."),
-    customerId: z.string().optional().describe("Only this customer's sales."),
-    includeVoided: z.boolean().optional().describe("Include cancelled sales."),
-    limit: z.number().int().min(1).max(5000).optional().describe("How many sales at most."),
+    ...filterShape,
+    page: z.number().int().min(1).optional().describe("Page number, from 1."),
+    pageSize: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe("Sales per page."),
   }),
   requiredPermission: "sales:view",
   async handler(actor, input) {
     await assertStoreAccess(actor, input.storeId);
-    return runInTenantContext(actor, (tx) => listSalesInTx(tx, actor, input));
+    return runInTenantContext(actor, (tx) => listSalesPageInTx(tx, actor, input));
+  },
+});
+
+export const getSalesSummary = defineCapability<SalesFilterInput, SalesSummaryDto>({
+  name: "getSalesSummary",
+  kind: "read",
+  description:
+    "Totals over every one of a store's sales that match the same filters as listSales (no page limit): how many, revenue after refunds, refunds, discounts, profit and units. Cancelled sales are counted but add nothing. Money is decimal text in rupees.",
+  input: z.object(filterShape),
+  requiredPermission: "sales:view",
+  async handler(actor, input) {
+    await assertStoreAccess(actor, input.storeId);
+    // A big shop's year can take longer than the usual 5 seconds to add up.
+    return runInTenantContext(actor, (tx) => getSalesSummaryInTx(tx, actor, input), {
+      timeout: 30_000,
+    });
   },
 });

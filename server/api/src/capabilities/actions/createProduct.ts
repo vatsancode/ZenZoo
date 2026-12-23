@@ -5,7 +5,7 @@ import { assertStoreAccess } from "../../shared/storeAccess";
 import { PRODUCT_SELECT, toProductDto, type ProductDto } from "../products/dto";
 import { GENERATED_SKU_ATTEMPTS, generateSku, isSkuClash } from "../products/sku";
 import { descriptionData } from "../products/description";
-import { recordOpeningStock } from "../stocks/openingStock";
+import { assertBatchUnitCost, recordOpeningStock } from "../stocks/openingStock";
 import { hsnData, variantGstData, type VariantGstInput } from "../products/gst";
 
 export interface CreateProductVariantInput extends VariantGstInput {
@@ -55,9 +55,7 @@ export const createProduct = defineCapability<CreateProductInput, ProductDto>({
       if (variant.openingQuantity) {
         if (variant.openingQuantity < 0)
           throw new UserFacingError("Opening stock can't be negative.");
-        if (variant.openingUnitCost == null || variant.openingUnitCost < 0) {
-          throw new UserFacingError("Give the opening stock a cost per unit.");
-        }
+        assertBatchUnitCost(variant.openingUnitCost);
       }
     }
     const openingStockDate = input.openingStockDate;

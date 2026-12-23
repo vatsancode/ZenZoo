@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { negativeBalanceAllowed } from "./negativeBalance";
 
 /**
  * Runs `fn` inside a transaction with app.current_tenant_id/app.current_user_id
@@ -21,6 +22,9 @@ export async function runInTenantContext<T>(
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_tenant_id', ${actor.tenantId}, true)`;
     await tx.$executeRaw`SELECT set_config('app.current_user_id', ${actor.userId}, true)`;
+    if (negativeBalanceAllowed.getStore()) {
+      await tx.$executeRaw`SELECT set_config('app.allow_negative_balance', 'on', true)`;
+    }
     return fn(tx);
   }, options);
 }

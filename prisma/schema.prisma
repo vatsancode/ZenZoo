@@ -135,6 +135,7 @@ model membership_store_access {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model payment_accounts {
+  account_deposits                                                                         account_deposits[]
   id                                                                                       String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenant_id                                                                                String              @db.Uuid
   /// Filled for a local (one-store) account, empty for a global (business-wide) one. scope says which; a CHECK keeps the two in step.
@@ -366,29 +367,29 @@ model sale_item_batches {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sale_items {
-  id                  String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id           String              @db.Uuid
-  store_id            String              @db.Uuid
-  sale_id             String              @db.Uuid
-  variant_id          String              @db.Uuid
-  quantity            Decimal             @db.Decimal(12, 3)
-  unit_price          Decimal             @db.Decimal(12, 2)
-  discount_amount     Decimal             @default(0) @db.Decimal(12, 2)
-  tax_amount          Decimal             @default(0) @db.Decimal(12, 2)
-  line_discount_type  String?             @db.VarChar(10)
-  line_discount_value Decimal?            @db.Decimal(12, 2)
-  bill_discount_share Decimal             @default(0) @db.Decimal(12, 2)
-  line_total          Decimal             @db.Decimal(14, 2)
-  gst_rate            Decimal             @default(0) @db.Decimal(5, 2)
-  gst_included        Boolean             @default(false)
-  hsn_code            String?             @db.VarChar(8)
-  created_at          DateTime            @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime            @default(now()) @db.Timestamptz(6)
-  sale_item_batches   sale_item_batches[]
-  sales               sales               @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_items_sale_fk")
-  tenants             tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  variants            variants            @relation(fields: [tenant_id, variant_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_items_variant_fk")
-  sale_return_items   sale_return_items[]
+  id                   String                 @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id            String                 @db.Uuid
+  store_id             String                 @db.Uuid
+  sale_id              String                 @db.Uuid
+  variant_id           String                 @db.Uuid
+  quantity             Decimal                @db.Decimal(12, 3)
+  unit_price           Decimal                @db.Decimal(12, 2)
+  discount_amount      Decimal                @default(0) @db.Decimal(12, 2)
+  tax_amount           Decimal                @default(0) @db.Decimal(12, 2)
+  line_discount_type   String?                @db.VarChar(10)
+  line_discount_value  Decimal?               @db.Decimal(12, 2)
+  bill_discount_share  Decimal                @default(0) @db.Decimal(12, 2)
+  line_total           Decimal                @db.Decimal(14, 2)
+  gst_rate             Decimal                @default(0) @db.Decimal(5, 2)
+  gst_included         Boolean                @default(false)
+  hsn_code             String?                @db.VarChar(8)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  sale_item_batches    sale_item_batches[]
+  sales                sales                  @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_items_sale_fk")
+  tenants              tenants                @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variants             variants               @relation(fields: [tenant_id, variant_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_items_variant_fk")
+  sale_return_items    sale_return_items[]
   sale_item_shortfalls sale_item_shortfalls[]
 
   @@unique([tenant_id, store_id, id, variant_id], map: "sale_items_batch_target_unique")
@@ -537,24 +538,24 @@ model sales {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model sellables {
-  id           String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id    String     @db.Uuid
-  store_id     String     @db.Uuid
-  name         String     @db.VarChar(200)
-  kind         String     @db.VarChar(20)
-  status       String     @default("active") @db.VarChar(20)
-  created_at   DateTime   @default(now()) @db.Timestamptz(6)
-  updated_at   DateTime   @default(now()) @db.Timestamptz(6)
-  category_id  String     @db.Uuid
-  is_sellable  Boolean    @default(false)
+  id                String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id         String     @db.Uuid
+  store_id          String     @db.Uuid
+  name              String     @db.VarChar(200)
+  kind              String     @db.VarChar(20)
+  status            String     @default("active") @db.VarChar(20)
+  created_at        DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime   @default(now()) @db.Timestamptz(6)
+  category_id       String     @db.Uuid
+  is_sellable       Boolean    @default(false)
   /// On or off for sale while staying in the catalogue (separate from status and is_sellable).
-  catalogue_enabled Boolean @default(true)
-  pricing_mode String     @default("fixed") @db.VarChar(10)
-  hsn_code     String?    @db.VarChar(8)
-  categories   categories @relation(fields: [tenant_id, store_id, category_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_category_fk")
-  stores       stores     @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_store_fk")
-  tenants      tenants    @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  variants     variants[]
+  catalogue_enabled Boolean    @default(true)
+  pricing_mode      String     @default("fixed") @db.VarChar(10)
+  hsn_code          String?    @db.VarChar(8)
+  categories        categories @relation(fields: [tenant_id, store_id, category_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_category_fk")
+  stores            stores     @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sellables_store_fk")
+  tenants           tenants    @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variants          variants[]
 
   @@unique([tenant_id, id], map: "sellables_tenant_id_id_unique")
   @@unique([tenant_id, store_id, id], map: "sellables_tenant_store_id_unique")
@@ -592,6 +593,7 @@ model stock_movements {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model stores {
+  account_deposits        account_deposits[]
   id                      String                    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   tenant_id               String                    @db.Uuid
   name                    String                    @db.VarChar(200)
@@ -632,7 +634,7 @@ model stores {
   payment_methods         payment_methods[]
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expenses                expenses[]
-  held_sales held_sales[]
+  held_sales              held_sales[]
 
   @@unique([tenant_id, code], map: "stores_tenant_code_unique")
   @@unique([tenant_id, id], map: "stores_tenant_id_id_unique")
@@ -701,6 +703,7 @@ model tenant_memberships {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model tenants {
+  account_deposits        account_deposits[]
   id                      String                    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   name                    String                    @db.VarChar(200)
   slug                    String                    @unique @db.VarChar(100)
@@ -755,6 +758,7 @@ model tenants {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model users {
+  account_deposits       account_deposits[]
   id                     String                   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   email                  String                   @unique @db.VarChar(255)
   phone                  String?                  @db.VarChar(20)
@@ -809,6 +813,25 @@ model variants {
   @@index([tenant_id, sellable_id], map: "idx_variants_sellable")
   @@index([tenant_id, store_id], map: "idx_variants_store")
   @@index([tenant_id, store_id, status], map: "idx_variants_store_status")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model account_deposits {
+  id               String           @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id        String           @db.Uuid
+  store_id         String           @db.Uuid
+  account_id       String           @db.Uuid
+  amount           Decimal          @db.Decimal(14, 2)
+  deposit_date     DateTime         @default(dbgenerated("CURRENT_DATE")) @db.Date
+  reason           String           @db.VarChar(500)
+  created_by       String           @db.Uuid
+  created_at       DateTime         @default(now()) @db.Timestamptz(6)
+  users            users            @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment_accounts payment_accounts @relation(fields: [tenant_id, account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_deposits_account_fk")
+  stores           stores           @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_deposits_store_fk")
+  tenants          tenants          @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([tenant_id, account_id], map: "idx_account_deposits_account")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -896,14 +919,14 @@ model receipt_counters {
 /// The headings expenses are filed under. The case-insensitive name index (expense_categories_tenant_name_unique) and the one-catch-all-per-tenant partial index exist only in the migration, like categories' partial indexes.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model expense_categories {
-  id            String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id     String          @db.Uuid
-  name          String          @db.VarChar(100)
-  is_catch_all  Boolean         @default(false)
-  created_at    DateTime        @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime        @default(now()) @db.Timestamptz(6)
-  tenants       tenants         @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  expense_lines expense_lines[]
+  id           String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id    String     @db.Uuid
+  name         String     @db.VarChar(100)
+  is_catch_all Boolean    @default(false)
+  created_at   DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime   @default(now()) @db.Timestamptz(6)
+  tenants      tenants    @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  expenses     expenses[]
 
   @@unique([tenant_id, id], map: "expense_categories_tenant_id_id_unique")
 }
@@ -912,48 +935,49 @@ model expense_categories {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model expenses {
-  id                 String            @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id          String            @db.Uuid
-  store_id           String            @db.Uuid
-  expense_date       DateTime          @db.Date
-  payee              String?           @db.VarChar(200)
-  reference          String?           @db.VarChar(100)
-  note               String?           @db.VarChar(500)
-  status             String            @default("paid") @db.VarChar(20)
-  due_date           DateTime?         @db.Date
-  paid_date          DateTime?         @db.Date
-  payment_account_id String?           @db.Uuid
-  total              Decimal           @db.Decimal(14, 2)
-  created_by         String            @db.Uuid
-  created_at         DateTime          @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime          @default(now()) @db.Timestamptz(6)
-  users              users             @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  payment_accounts   payment_accounts? @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_account_fk")
-  stores             stores            @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_store_fk")
-  tenants            tenants           @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  expense_lines      expense_lines[]
+  id                  String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id           String             @db.Uuid
+  store_id            String             @db.Uuid
+  expense_date        DateTime           @db.Date
+  payee               String?            @db.VarChar(200)
+  reference           String?            @db.VarChar(100)
+  note                String?            @db.VarChar(500)
+  status              String             @default("paid") @db.VarChar(20)
+  due_date            DateTime?          @db.Date
+  paid_date           DateTime?          @db.Date
+  payment_account_id  String?            @db.Uuid
+  total               Decimal            @db.Decimal(14, 2)
+  /// The bill's one category: every line of the bill sits under it.
+  expense_category_id String             @db.Uuid
+  created_by          String             @db.Uuid
+  created_at          DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime           @default(now()) @db.Timestamptz(6)
+  users               users              @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment_accounts    payment_accounts?  @relation(fields: [tenant_id, payment_account_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_account_fk")
+  expense_categories  expense_categories @relation(fields: [tenant_id, expense_category_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_category_fk")
+  stores              stores             @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expenses_store_fk")
+  tenants             tenants            @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  expense_lines       expense_lines[]
 
   @@unique([tenant_id, id], map: "expenses_tenant_id_id_unique")
   @@index([tenant_id, store_id, expense_date(sort: Desc)], map: "idx_expenses_store_date")
   @@index([tenant_id, store_id, status], map: "idx_expenses_store_status")
+  @@index([tenant_id, store_id, expense_category_id], map: "idx_expenses_category")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model expense_lines {
-  id                  String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id           String             @db.Uuid
-  expense_id          String             @db.Uuid
-  position            Int                @default(0)
-  description         String             @default("") @db.VarChar(300)
-  expense_category_id String             @db.Uuid
-  amount              Decimal            @db.Decimal(14, 2)
-  expenses            expenses           @relation(fields: [tenant_id, expense_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "expense_lines_expense_fk")
-  expense_categories  expense_categories @relation(fields: [tenant_id, expense_category_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "expense_lines_category_fk")
-  tenants             tenants            @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  expense_id  String   @db.Uuid
+  position    Int      @default(0)
+  description String   @default("") @db.VarChar(300)
+  amount      Decimal  @db.Decimal(14, 2)
+  expenses    expenses @relation(fields: [tenant_id, expense_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "expense_lines_expense_fk")
+  tenants     tenants  @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([tenant_id, expense_id], map: "idx_expense_lines_expense")
-  @@index([tenant_id, expense_category_id], map: "idx_expense_lines_category")
 }
 
 /// Every money in and out of a payment account - written only by adjust_account_balance() and by a new account's opening balance; never edited or deleted. See the 20261020060000_account_ledger migration.
@@ -1092,24 +1116,24 @@ model pos_devices {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model pos_device_tokens {
-  id          String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id   String      @db.Uuid
-  device_id   String      @db.Uuid
+  id                  String      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id           String      @db.Uuid
+  device_id           String      @db.Uuid
   /// "access" or "refresh" (CHECK in the database).
-  kind        String      @db.VarChar(10)
-  token_hash  String      @unique(map: "pos_device_tokens_token_hash_unique") @db.VarChar(64)
-  expires_at  DateTime    @db.Timestamptz(6)
-  created_at  DateTime    @default(now()) @db.Timestamptz(6)
-  revoked_at  DateTime?   @db.Timestamptz(6)
-  replaced_at DateTime?   @db.Timestamptz(6)
+  kind                String      @db.VarChar(10)
+  token_hash          String      @unique(map: "pos_device_tokens_token_hash_unique") @db.VarChar(64)
+  expires_at          DateTime    @db.Timestamptz(6)
+  created_at          DateTime    @default(now()) @db.Timestamptz(6)
+  revoked_at          DateTime?   @db.Timestamptz(6)
+  replaced_at         DateTime?   @db.Timestamptz(6)
   /// An access and a refresh token made together share a pair_id. Set by the database functions, never by app code.
-  pair_id     String?     @db.Uuid
+  pair_id             String?     @db.Uuid
   /// When the till first used this token (access: first request; refresh: when it was swapped). Empty = never received.
-  first_used_at DateTime? @db.Timestamptz(6)
+  first_used_at       DateTime?   @db.Timestamptz(6)
   /// On a swapped refresh token: the pair that replaced it. Tells a lost reply from a replayed copy.
-  replaced_by_pair_id String? @db.Uuid
-  pos_devices pos_devices @relation(fields: [tenant_id, device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_device_fk")
-  tenants     tenants     @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_tenant_id_fkey")
+  replaced_by_pair_id String?     @db.Uuid
+  pos_devices         pos_devices @relation(fields: [tenant_id, device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_device_fk")
+  tenants             tenants     @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_device_tokens_tenant_id_fkey")
 
   @@index([device_id], map: "idx_pos_device_tokens_device_id")
   @@index([tenant_id], map: "idx_pos_device_tokens_tenant_id")
@@ -1117,40 +1141,40 @@ model pos_device_tokens {
 
 /// Things about a till sale a manager should look at.
 model sale_flags {
-  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenant_id   String    @db.Uuid
-  store_id    String    @db.Uuid
-  sale_id     String    @db.Uuid
-  kind        String    @db.VarChar(30)
-  details     Json      @default("{}")
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  resolved_at DateTime? @db.Timestamptz(6)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenant_id       String    @db.Uuid
+  store_id        String    @db.Uuid
+  sale_id         String    @db.Uuid
+  kind            String    @db.VarChar(30)
+  details         Json      @default("{}")
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  resolved_at     DateTime? @db.Timestamptz(6)
   /// Who marked it as checked; empty when it closed by itself (stock settled).
-  resolved_by     String? @db.Uuid
+  resolved_by     String?   @db.Uuid
   resolution_note String?
-  sales       sales     @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_flags_sale_fk")
+  sales           sales     @relation(fields: [tenant_id, store_id, sale_id], references: [tenant_id, store_id, id], onDelete: NoAction, onUpdate: NoAction, map: "sale_flags_sale_fk")
 
   @@unique([tenant_id, sale_id, kind], map: "sale_flags_sale_kind_unique")
 }
 
 /// A sale that happened but couldn't be saved as one. Moves no stock and no money.
 model held_sales {
-  tenant_id     String      @db.Uuid
-  id            String      @db.Uuid
-  store_id      String      @db.Uuid
-  pos_device_id String      @db.Uuid
-  reason        String
-  payload       Json
-  received_at   DateTime    @default(now()) @db.Timestamptz(6)
-  resolved_at   DateTime?   @db.Timestamptz(6)
-  resolved_by     String?   @db.Uuid
+  tenant_id          String      @db.Uuid
+  id                 String      @db.Uuid
+  store_id           String      @db.Uuid
+  pos_device_id      String      @db.Uuid
+  reason             String
+  payload            Json
+  received_at        DateTime    @default(now()) @db.Timestamptz(6)
+  resolved_at        DateTime?   @db.Timestamptz(6)
+  resolved_by        String?     @db.Uuid
   /// "saved" (a retry made it a sale) or "settled" (dealt with by hand, with a note).
-  resolution      String?   @db.VarChar(10)
-  resolution_note String?
+  resolution         String?     @db.VarChar(10)
+  resolution_note    String?
   /// On a retry with stand-ins: { items: [{ from, to }], methods: [{ from, to }] }, each { id, name }.
   resolution_details Json?
-  stores        stores      @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_store_fk")
-  pos_devices   pos_devices @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_device_fk")
+  stores             stores      @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_store_fk")
+  pos_devices        pos_devices @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "held_sales_device_fk")
 
   @@id([tenant_id, id])
 }
@@ -1169,4 +1193,3 @@ model sale_item_shortfalls {
   created_at      DateTime   @default(now()) @db.Timestamptz(6)
   sale_items      sale_items @relation(fields: [tenant_id, store_id, sale_item_id, variant_id], references: [tenant_id, store_id, id, variant_id], onDelete: NoAction, onUpdate: NoAction, map: "sale_item_shortfalls_sale_item_fk")
 }
-

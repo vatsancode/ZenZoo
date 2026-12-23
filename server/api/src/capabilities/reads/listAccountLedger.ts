@@ -41,7 +41,7 @@ export const listAccountLedger = defineCapability<ListAccountLedgerInput, Ledger
   name: "listAccountLedger",
   kind: "read",
   description:
-    "Every money movement in and out of a store's accounts, newest first, one page at a time. Each row has its time, account, kind (such as sale_payment, expense_payment or transfer_in), amount (positive is money in, negative is money out), the balance afterwards, a plain description and who did it. The reply also gives the total number of matching rows and the sums of money in and money out across all pages. Filter by account, direction, kind or a date range (ISO date-times, such as 2026-11-01T00:00:00+05:30). pageSize is at most 100. Get storeId from listStores and accountId from listAccounts. Amounts are decimal text in rupees.",
+    "Every money movement in and out of a store's accounts, newest first, one page at a time. Each row has its time, account, kind (such as sale_payment, expense_payment or transfer_in), amount (positive is money in, negative is money out), the balance afterwards, a plain description and who did it. Rows on an account shared by every store have shared: true, and their balance afterwards includes other stores' money. The reply also gives the page sent (asking past the end gets the last one), the total number of matching rows and the sums of money in and money out across all pages. Filter by account, direction, kind or a date range (ISO date-times, such as 2026-11-01T00:00:00+05:30). pageSize is at most 100. Get storeId from listStores and accountId from listAccounts. Amounts are decimal text in rupees.",
   input: z.object({
     storeId: z.string().describe("The store's id, from listStores."),
     accountId: z.string().optional().describe("Only this account; every account when left out."),
@@ -65,7 +65,7 @@ export const listAccountLedger = defineCapability<ListAccountLedgerInput, Ledger
   async handler(actor, input) {
     await assertStoreAccess(actor, input.storeId);
 
-    const page = Math.max(1, Math.floor(Number(input.page) || 1));
+    const asked = Math.max(1, Math.floor(Number(input.page) || 1));
     const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(Number(input.pageSize) || 25)));
     if (input.kind && !isLedgerKind(input.kind))
       throw new UserFacingError("That isn't a kind of transaction.");
@@ -77,6 +77,8 @@ export const listAccountLedger = defineCapability<ListAccountLedgerInput, Ledger
 
     const where: Prisma.account_ledgerWhereInput = {
       tenant_id: actor.tenantId,
+      // Only this store's movements. Business-wide ones no store caused (an opening balance on a
+      // shared account) are left out here on purpose; they will get a place of their own.
       store_id: input.storeId,
       ...(input.accountId ? { account_id: input.accountId } : {}),
       ...(input.kind ? { kind: input.kind } : {}),
@@ -87,33 +89,42 @@ export const listAccountLedger = defineCapability<ListAccountLedgerInput, Ledger
     };
 
     return runInTenantContext(actor, async (tx) => {
-      const [rows, total, moneyIn, moneyOut, accounts] = await Promise.all([
+      const accounts = await tx.payment_accounts.findMany({
+        where: { tenant_id: actor.tenantId, ...usableByStore(input.storeId) },
+        select: { id: true, name: true, scope: true },
+      });
+      const sharedIds = accounts.filter((a) => a.scope === "global").map((a) => a.id);
+      const filter = where;
+      const total = await tx.account_ledger.count({ where: filter });
+      // Asking past the last page gets the last one.
+      const page = Math.min(asked, Math.max(1, Math.ceil(total / pageSize)));
+      const [rows, moneyIn, moneyOut] = await Promise.all([
         tx.account_ledger.findMany({
-          where,
+          where: filter,
           orderBy: [{ created_at: "desc" }, { id: "desc" }],
           skip: (page - 1) * pageSize,
           take: pageSize,
           select: LEDGER_SELECT,
         }),
-        tx.account_ledger.count({ where }),
         tx.account_ledger.aggregate({
-          where: { AND: [where, { amount: { gt: 0 } }] },
+          where: { AND: [filter, { amount: { gt: 0 } }] },
           _sum: { amount: true },
         }),
         tx.account_ledger.aggregate({
-          where: { AND: [where, { amount: { lt: 0 } }] },
+          where: { AND: [filter, { amount: { lt: 0 } }] },
           _sum: { amount: true },
-        }),
-        tx.payment_accounts.findMany({
-          where: { tenant_id: actor.tenantId, ...usableByStore(input.storeId) },
-          select: { id: true, name: true },
         }),
       ]);
 
       const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+      const shared = new Set(sharedIds);
+      const described = await describeLedgerRows(tx, actor.tenantId, rows, accountNames);
       return {
-        rows: await describeLedgerRows(tx, actor.tenantId, rows, accountNames),
+        // A shared account's balance moves with every store's money, so this store's rows alone
+        // can't show it adding up: the screen shows a lock instead.
+        rows: described.map((row) => ({ ...row, shared: shared.has(row.accountId) })),
         total,
+        page,
         moneyIn: (moneyIn._sum.amount ?? 0).toString(),
         // Shown as a positive "out" figure; the rows themselves keep their sign.
         moneyOut: (moneyOut._sum.amount ?? 0).toString().replace(/^-/, ""),

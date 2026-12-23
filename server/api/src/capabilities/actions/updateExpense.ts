@@ -45,12 +45,12 @@ export const updateExpense = defineCapability<UpdateExpenseInput, ExpenseDto>({
             due_date: bill.dueDate,
             paid_date: bill.paidDate,
             payment_account_id: bill.accountId,
+            expense_category_id: bill.categoryId,
             total: bill.total,
             expense_lines: {
               create: bill.lines.map((line, position) => ({
                 position,
                 description: line.description,
-                expense_category_id: line.categoryId,
                 amount: line.amount,
               })),
             },

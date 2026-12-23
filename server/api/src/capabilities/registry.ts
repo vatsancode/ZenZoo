@@ -10,20 +10,24 @@ import { listAccounts } from "./reads/listAccounts";
 import { listCatalogue } from "./reads/listCatalogue";
 import { listCatalogueCandidates } from "./reads/listCatalogueCandidates";
 import { listCategories } from "./reads/listCategories";
-import { listCurrentStock } from "./reads/listCurrentStock";
 import { listCustomerPayments } from "./reads/listCustomerPayments";
-import { listCustomerSales } from "./reads/listCustomerSales";
+import { getCustomerSalesInsights, listCustomerSales } from "./reads/listCustomerSales";
 import { listCustomerStatement } from "./reads/listCustomerStatement";
 import { listCustomers } from "./reads/listCustomers";
 import { listExpenseCategories } from "./reads/listExpenseCategories";
-import { listExpenses } from "./reads/listExpenses";
+import { getExpensesSummary, listExpenses } from "./reads/listExpenses";
 import { listInventoryBatches } from "./reads/listInventoryBatches";
+import { getVariantStockSummary } from "./reads/getVariantStockSummary";
+import { listStockPage } from "./reads/listStockPage";
+import { getProductStock } from "./reads/getProductStock";
+import { listStockMovementsPage } from "./reads/listStockMovementsPage";
 import { listPaymentMethods } from "./reads/listPaymentMethods";
 import { listProducts } from "./reads/listProducts";
 import { listPurchasePayments } from "./reads/listPurchasePayments";
 import { listPurchases } from "./reads/listPurchases";
-import { listSales } from "./reads/listSales";
-import { listStockMovements } from "./reads/listStockMovements";
+import { getPurchase } from "./reads/getPurchase";
+import { getPurchasesSummary } from "./reads/getPurchasesSummary";
+import { getSalesSummary, listSales } from "./reads/listSales";
 import { listStores } from "./reads/listStores";
 import { listSuppliers } from "./reads/listSuppliers";
 import { listTillCustomers } from "./reads/listTillCustomers";
@@ -93,14 +97,17 @@ export const capabilityRegistry: readonly RegistryEntry[] = [
   entry("products", lookupCategories),
   entry("products", lookupUnits),
 
-  entry("stock", listCurrentStock),
   entry("stock", listInventoryBatches),
-  entry("stock", listStockMovements),
+  entry("stock", getVariantStockSummary),
+  entry("stock", listStockPage),
+  entry("stock", getProductStock),
+  entry("stock", listStockMovementsPage),
   entry("stock", listTransfers),
 
   entry("sales", getSale),
   entry("sales", getGstReport),
   entry("sales", listSales),
+  entry("sales", getSalesSummary),
   entry("sales", previewSale),
   entry("sales", listTillItems),
   entry("sales", listTillCustomers),
@@ -111,6 +118,7 @@ export const capabilityRegistry: readonly RegistryEntry[] = [
   entry("customers", getCustomer),
   entry("customers", listCustomers),
   entry("customers", listCustomerSales),
+  entry("customers", getCustomerSalesInsights),
   entry("customers", listCustomerPayments),
   entry("customers", listCustomerStatement),
   entry("customers", lookupCustomers),
@@ -119,11 +127,14 @@ export const capabilityRegistry: readonly RegistryEntry[] = [
   entry("suppliers", listSuppliers),
   entry("suppliers", lookupSuppliers),
   entry("suppliers", listPurchases),
+  entry("suppliers", getPurchase),
+  entry("suppliers", getPurchasesSummary),
   entry("suppliers", listPurchasePayments),
 
   entry("finance", listAccounts),
   entry("finance", listAccountLedger),
   entry("finance", listExpenses),
+  entry("finance", getExpensesSummary),
   entry("finance", listExpenseCategories),
   entry("finance", listPaymentMethods),
   entry("finance", lookupAccounts),

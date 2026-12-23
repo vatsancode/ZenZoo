@@ -32,7 +32,7 @@ export const createPurchase = defineCapability<CreatePurchaseInput, PurchaseDto>
       // idx_purchases_supplier_reference_unique
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new UserFacingError(
-          "This supplier already has a purchase with that reference number.",
+          "This vendor already has a purchase with that invoice number.",
         );
       }
       throw error;
