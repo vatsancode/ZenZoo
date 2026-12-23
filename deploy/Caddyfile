@@ -1,0 +1,11 @@
+# Caddy gets and renews the HTTPS certificates by itself. Both names must already point at the
+# server's public address (DNS) before the first start, or the certificates cannot be issued.
+{$ADMIN_DOMAIN} {
+	encode gzip
+	reverse_proxy admin:3000
+}
+
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:4000
+}

@@ -26,6 +26,7 @@ android/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # logs
 *.log

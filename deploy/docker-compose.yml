@@ -1,0 +1,103 @@
+# The production stack: one server running the database, the API, the admin app and the
+# front door (Caddy, which also gets the HTTPS certificate). Lives in /opt/zenzoo on the server.
+# deploy.sh does the real work of a release; read it before running anything here by hand.
+#
+# Needed in /opt/zenzoo/.env (see .env.production.example): IMAGE_PREFIX, IMAGE_TAG (set by
+# deploy.sh), POSTGRES_PASSWORD, APP_ROLE_PASSWORD, JWT_SECRET, ADMIN_DOMAIN, API_DOMAIN.
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: zenzoo
+    # Never published to the internet: only the other containers can reach it.
+    volumes:
+      - pgdata:/var/lib/postgresql
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=60"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zenzoo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Runs the database migrations as the database owner. Started by deploy.sh before the API.
+  migrate:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/zenzoo-api:${IMAGE_TAG:?set IMAGE_TAG}
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/zenzoo
+    working_dir: /app
+    command: ["node_modules/.bin/prisma", "migrate", "deploy", "--schema", "prisma/schema.prisma"]
+
+  api:
+    image: ${IMAGE_PREFIX}/zenzoo-api:${IMAGE_TAG}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      # The API connects as app_role (never the owner), so row-level security applies.
+      DATABASE_URL: postgresql://app_role:${APP_ROLE_PASSWORD:?set APP_ROLE_PASSWORD}@postgres:5432/zenzoo
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      FRONTEND_ORIGIN: https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN}
+      PUBLIC_API_URL: https://${API_DOMAIN:?set API_DOMAIN}
+      POS_ORIGINS: ${POS_ORIGINS:-https://localhost}
+      # One proxy (Caddy) sits in front, so rate limits see each till's own address.
+      TRUST_PROXY_HOPS: "1"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  admin:
+    image: ${IMAGE_PREFIX}/zenzoo-admin:${IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+    healthcheck:
+      # The home page sends signed-out visitors to sign-in, so any answer below 500 is healthy.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+      - admin
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
