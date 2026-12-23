@@ -1,8 +1,9 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
-import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import SideMenu from "../../components/SideMenu";
+import { useScreen } from "../../components/useScreen";
 import CameraScanner from "./CameraScanner";
 import CartPanel from "./CartPanel";
 import MenuPanel from "./MenuPanel";
@@ -13,14 +14,18 @@ import ScanCatcher from "./ScanCatcher";
 import { usePosBills } from "./usePosBills";
 import { useScan } from "./useScan";
 
-// Menu and cart side by side on tablets and desktop; menu with a cart bar on phones.
-const WIDE_BREAKPOINT = 900;
+// Menu and cart side by side on tablets, and on a phone held sideways; menu with a cart bar on a
+// phone held upright.
 const CART_WIDTH = 420;
+const MIN_CART_WIDTH = 300;
 
 export default function BillingScreen() {
   const { colors, spacing, radius } = useTheme();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  const { width, short, sideBySide } = useScreen();
+  // A sideways phone gives the cart a smaller share, so the menu keeps room for its tiles.
+  const cartWidth = short
+    ? Math.max(MIN_CART_WIDTH, Math.min(CART_WIDTH, Math.round(width * 0.4)))
+    : CART_WIDTH;
   const bill = usePosBills();
   const [cartOpen, setCartOpen] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -69,7 +74,7 @@ export default function BillingScreen() {
         onOpenQr={handleOpenQrOrder}
       />
       <MenuPanel
-        width={wide ? width - CART_WIDTH : width}
+        width={sideBySide ? width - cartWidth : width}
         quantityInCart={quantityInCart}
         onAdd={bill.add}
         onCode={(code) => scan(code, { quiet: true })}
@@ -90,11 +95,11 @@ export default function BillingScreen() {
     <PaymentDialog bill={bill} onBack={() => setPaying(false)} onDone={handlePaid} />
   ) : null;
 
-  if (wide) {
+  if (sideBySide) {
     return (
       <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surfaceCanvas }}>
         {left}
-        <View style={{ width: CART_WIDTH, borderLeftWidth: 1, borderLeftColor: colors.inkFaint }}>
+        <View style={{ width: cartWidth, borderLeftWidth: 1, borderLeftColor: colors.inkFaint }}>
           <CartPanel bill={bill} onCharge={handleCharge} />
         </View>
         {dialog}
@@ -129,7 +134,7 @@ export default function BillingScreen() {
           accessibilityRole="button"
           style={{
             margin: spacing[4],
-            height: 72,
+            height: short ? 52 : 72,
             paddingHorizontal: spacing[6],
             borderRadius: radius.md,
             flexDirection: "row",

@@ -1,8 +1,9 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
+import { useScreen } from "../../components/useScreen";
 import type { UnsentSale } from "../../services/local-db/outbox";
 import { formatRupees } from "../billing/money";
 import { formatWhen } from "../receipt/receipt";
@@ -14,6 +15,7 @@ import { useUnsentSales, useUploadActions, useUploadStatus } from "./useUploadSt
  */
 export default function UploadStatus() {
   const { colors, spacing, radius } = useTheme();
+  const { phone, short } = useScreen();
   const status = useUploadStatus();
   const [open, setOpen] = useState(false);
 
@@ -35,8 +37,10 @@ export default function UploadStatus() {
           accessibilityRole="button"
           accessibilityLabel={`Sales not yet uploaded: ${label}`}
           style={({ pressed }) => ({
-            height: 64,
-            paddingHorizontal: spacing[4],
+            height: short ? 48 : phone ? 56 : 64,
+            // On the narrowest phones the words fold, so "+ New bill" beside it stays whole.
+            flexShrink: phone ? 1 : 0,
+            paddingHorizontal: phone || short ? spacing[3] : spacing[4],
             borderRadius: radius.md,
             alignItems: "center",
             justifyContent: "center",
@@ -47,7 +51,11 @@ export default function UploadStatus() {
           <Text
             style={[
               textStyle("callout"),
-              { color: attention > 0 ? colors.warning : colors.ink, fontWeight: "700" },
+              {
+                color: attention > 0 ? colors.warning : colors.ink,
+                fontWeight: "700",
+                textAlign: "center",
+              },
             ]}
           >
             {label}
@@ -70,7 +78,7 @@ function stateOf(sale: UnsentSale, retryAt: number | null): string {
 
 function UploadList({ onClose }: { onClose: () => void }) {
   const { colors, spacing, radius, elevation } = useTheme();
-  const { height } = useWindowDimensions();
+  const { height, short, insets } = useScreen();
   const { sales, retryAt } = useUnsentSales(true);
   const actions = useUploadActions();
   const [sending, setSending] = useState(false);
@@ -95,7 +103,10 @@ function UploadList({ onClose }: { onClose: () => void }) {
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
-          padding: spacing[4],
+          paddingTop: spacing[4] + insets.top,
+          paddingBottom: spacing[4] + insets.bottom,
+          paddingLeft: spacing[4] + insets.left,
+          paddingRight: spacing[4] + insets.right,
           backgroundColor: "rgba(0, 0, 0, 0.4)",
         }}
       >
@@ -116,12 +127,14 @@ function UploadList({ onClose }: { onClose: () => void }) {
               alignItems: "center",
               justifyContent: "space-between",
               paddingHorizontal: spacing[5],
-              paddingVertical: spacing[4],
+              paddingVertical: short ? spacing[2] : spacing[4],
               borderBottomWidth: 1,
               borderBottomColor: colors.inkFaint,
             }}
           >
-            <Text style={[textStyle("title2"), { color: colors.ink }]}>Sales not yet uploaded</Text>
+            <Text style={[textStyle(short ? "title3" : "title2"), { color: colors.ink, flex: 1 }]}>
+              Sales not yet uploaded
+            </Text>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
@@ -206,7 +219,7 @@ function UploadList({ onClose }: { onClose: () => void }) {
 
           {anyWaiting ? (
             <View
-              style={{ padding: spacing[4], borderTopWidth: 1, borderTopColor: colors.inkFaint }}
+              style={{ padding: short ? spacing[2] : spacing[4], borderTopWidth: 1, borderTopColor: colors.inkFaint }}
             >
               <BigButton label="Send now" onPress={() => void sendNow()} loading={sending} />
             </View>

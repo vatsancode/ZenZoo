@@ -2,6 +2,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "./money";
 import { useMenu, type MenuItem, type MenuVariant } from "./menu";
 import VariantPicker from "./VariantPicker";
@@ -20,10 +21,15 @@ interface MenuPanelProps {
 }
 
 const MIN_TILE = 210;
+// A phone held sideways shares its width with the cart, so its tiles are smaller.
+const MIN_TILE_SHORT = 150;
 const DIVIDER_OPACITY = 0.3;
 
 export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCamera }: MenuPanelProps) {
   const { colors, spacing, radius } = useTheme();
+  const { phone, short } = useScreen();
+  const small = phone || short;
+  const boxHeight = short ? 44 : 56;
   const menu = useMenu();
   const [categoryId, setCategoryId] = useState(ALL_ID);
   const [query, setQuery] = useState("");
@@ -41,7 +47,8 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
 
   const gap = spacing[3];
   const inner = width - spacing[4] * 2;
-  const columns = Math.max(2, Math.floor((inner + gap) / (MIN_TILE + gap)));
+  const minTile = short ? MIN_TILE_SHORT : MIN_TILE;
+  const columns = Math.max(2, Math.floor((inner + gap) / (minTile + gap)));
   const tileWidth = Math.floor((inner - gap * (columns - 1)) / columns);
 
   function tapItem(item: MenuItem) {
@@ -60,13 +67,18 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
       <View
         style={{
           height: 1,
-          marginTop: spacing[4],
+          marginTop: short ? spacing[2] : phone ? spacing[3] : spacing[4],
           backgroundColor: colors.inkFaint,
           opacity: DIVIDER_OPACITY,
         }}
       />
 
-      <View style={{ paddingHorizontal: spacing[4], paddingTop: spacing[4] }}>
+      <View
+        style={{
+          paddingHorizontal: spacing[4],
+          paddingTop: short ? spacing[2] : phone ? spacing[3] : spacing[4],
+        }}
+      >
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
           <Input
             placeholder="Search items"
@@ -78,15 +90,15 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
             onSubmitEditing={() => {
               if (onCode(query)) setQuery("");
             }}
-            style={{ flex: 1, height: 56, fontSize: 18, borderRadius: radius.md }}
+            style={{ flex: 1, minWidth: 0, height: boxHeight, fontSize: 18, borderRadius: radius.md }}
           />
           {searching ? (
             <Pressable
               onPress={() => setQuery("")}
               accessibilityRole="button"
               style={{
-                height: 56,
-                paddingHorizontal: spacing[5],
+                height: boxHeight,
+                paddingHorizontal: small ? spacing[4] : spacing[5],
                 borderRadius: radius.md,
                 alignItems: "center",
                 justifyContent: "center",
@@ -101,8 +113,8 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
             accessibilityRole="button"
             accessibilityLabel="Scan a barcode with the camera"
             style={({ pressed }) => ({
-              height: 56,
-              paddingHorizontal: spacing[5],
+              height: boxHeight,
+              paddingHorizontal: small ? spacing[4] : spacing[5],
               borderRadius: radius.md,
               alignItems: "center",
               justifyContent: "center",
@@ -115,7 +127,12 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
         </View>
       </View>
 
-      <View style={{ paddingTop: spacing[4], paddingBottom: spacing[5] }}>
+      <View
+        style={{
+          paddingTop: short ? spacing[2] : phone ? spacing[3] : spacing[4],
+          paddingBottom: short ? spacing[2] : phone ? spacing[3] : spacing[5],
+        }}
+      >
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -130,8 +147,8 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
                 style={{
-                  height: 52,
-                  paddingHorizontal: spacing[6],
+                  height: short ? 40 : phone ? 48 : 52,
+                  paddingHorizontal: small ? spacing[4] : spacing[6],
                   borderRadius: radius.md,
                   alignItems: "center",
                   justifyContent: "center",
@@ -157,11 +174,16 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: spacing[4] }}
+        contentContainerStyle={{
+          paddingHorizontal: spacing[4],
+          paddingVertical: short ? spacing[3] : spacing[4],
+        }}
       >
         {items.length === 0 ? (
           <Text style={[textStyle("body"), { color: colors.inkMuted, paddingVertical: spacing[8] }]}>
-            No items match "{query.trim()}".
+            {searching && menu.all.length > 0
+              ? `No items match "${query.trim()}".`
+              : "Nothing here yet. Items are added in Admin and appear here after the next sync."}
           </Text>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap }}>
@@ -181,8 +203,9 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
                   }
                   style={({ pressed }) => ({
                     width: tileWidth,
-                    minHeight: 144,
-                    padding: spacing[5],
+                    minHeight: short ? 96 : phone ? 128 : 144,
+                    padding: short ? spacing[3] : phone ? spacing[4] : spacing[5],
+                    gap: small ? spacing[2] : 0,
                     borderRadius: radius.md,
                     justifyContent: "space-between",
                     backgroundColor: colors.surfaceSunken,
@@ -192,7 +215,12 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
                   })}
                 >
                   <View style={{ gap: spacing[1] }}>
-                    <Text style={[textStyle("title3"), { color: colors.ink, fontWeight: "600" }]}>
+                    <Text
+                      style={[
+                        textStyle(small ? "headline" : "title3"),
+                        { color: colors.ink, fontWeight: "600" },
+                      ]}
+                    >
                       {item.name}
                     </Text>
                     {item.disabled ? (

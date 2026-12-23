@@ -2,6 +2,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { Text, View } from "react-native";
 import Toggle from "../../components/Toggle";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "../billing/money";
 import { KIND_LABEL, type CatalogueItem } from "./catalogueData";
 
@@ -53,14 +54,19 @@ export default function CatalogueTable({
   onToggle,
 }: CatalogueTableProps) {
   const { colors, spacing, radius } = useTheme();
+  const { width, phone } = useScreen();
 
+  // Cards: one to a line on an upright phone, two where there is room.
   if (!wide) {
+    const room = width - spacing[4] * 2;
+    const cardWidth = phone ? room : Math.floor((room - spacing[3]) / 2);
     return (
-      <View style={{ gap: spacing[3] }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[3] }}>
         {rows.map((item) => (
           <View
             key={item.id}
             style={{
+              width: cardWidth,
               gap: spacing[2],
               padding: spacing[4],
               borderRadius: radius.md,

@@ -8,10 +8,11 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   Text,
   View,
-  useWindowDimensions,
 } from "react-native";
+import { useScreen } from "./useScreen";
 
 export type MenuTarget = "billing" | "sales" | "catalogue" | "settings";
 
@@ -36,9 +37,9 @@ interface SideMenuProps {
 /** The sidebar behind the hamburger icon: slides in from the left edge. */
 export default function SideMenu({ open, onClose, current }: SideMenuProps) {
   const { colors, spacing, radius, elevation } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: screenWidth, short, insets } = useScreen();
   const router = useRouter();
-  const drawerWidth = Math.min(DRAWER_WIDTH, windowWidth * 0.85);
+  const drawerWidth = Math.min(DRAWER_WIDTH, screenWidth * 0.85) + insets.left;
 
   // The Modal stays on screen until the slide-out has finished.
   const [mounted, setMounted] = useState(open);
@@ -86,8 +87,11 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
           style={{
             width: drawerWidth,
             backgroundColor: colors.surfaceRaised,
-            padding: spacing[5],
-            gap: spacing[6],
+            paddingTop: (short ? spacing[3] : spacing[5]) + insets.top,
+            paddingBottom: (short ? spacing[3] : spacing[5]) + insets.bottom,
+            paddingLeft: spacing[5] + insets.left,
+            paddingRight: spacing[5],
+            gap: short ? spacing[3] : spacing[6],
             transform: [
               {
                 translateX: progress.interpolate({
@@ -104,7 +108,10 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
             <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>Counter 1</Text>
           </View>
 
-          <View style={{ gap: spacing[2] }}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ gap: spacing[2] }}
+          >
             {ITEMS.map((item) => {
               const active = item.id === current;
               return (
@@ -114,7 +121,7 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                   style={({ pressed }) => ({
-                    height: 64,
+                    height: short ? 52 : 64,
                     paddingHorizontal: spacing[5],
                     borderRadius: radius.md,
                     justifyContent: "center",
@@ -133,7 +140,7 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>

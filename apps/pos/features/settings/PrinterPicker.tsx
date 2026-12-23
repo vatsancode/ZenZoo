@@ -1,8 +1,9 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Button, Input, Modal, textStyle } from "@zenzoo/ui-native";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import Chips from "../../components/Chips";
+import { useScreen } from "../../components/useScreen";
 import {
   CONNECTION_LABEL,
   DEFAULT_PORT,
@@ -30,6 +31,7 @@ interface PrinterPickerProps {
 /** A popup that looks for printers by itself and lets the person tap the one they use. */
 export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
   const { colors, spacing, radius } = useTheme();
+  const { phone, short } = useScreen();
   const settings = usePrinterSettings();
 
   const [connection, setConnection] = useState<Connection>(settings.connection);
@@ -125,9 +127,17 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
 
   return (
     <Modal open={open} onClose={onClose}>
-      <View style={{ width: 480, maxWidth: "100%", gap: spacing[5] }}>
+      <View
+        style={{ width: 480, maxWidth: "100%", flexShrink: 1, gap: short ? spacing[3] : spacing[5] }}
+      >
         <Text style={[textStyle("title3"), { color: colors.ink }]}>Choose your printer</Text>
 
+        {/* Scrolls when the screen is short or many printers are found; the buttons stay put. */}
+        <ScrollView
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: spacing[5] }}
+        >
         <View style={{ gap: spacing[3] }}>
           {caption("CONNECTED BY")}
           <Chips
@@ -249,11 +259,13 @@ export default function PrinterPicker({ open, onClose }: PrinterPickerProps) {
           </View>
         )}
 
+        </ScrollView>
+
         <View style={{ flexDirection: "row", gap: spacing[3] }}>
-          <View style={{ flex: 1 }}>
+          <View style={phone ? { flexGrow: 1 } : { flex: 1 }}>
             <Button label="Cancel" variant="secondary" onPress={onClose} />
           </View>
-          <View style={{ flex: 2 }}>
+          <View style={phone ? { flexGrow: 2 } : { flex: 2 }}>
             <Button label="Use this printer" disabled={!canUse} onPress={use} />
           </View>
         </View>

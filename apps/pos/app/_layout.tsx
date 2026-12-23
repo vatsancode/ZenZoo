@@ -19,6 +19,7 @@ import { onPairingEnded } from "../services/api/client";
 import { startSalesUpload } from "../services/sync/salesUpload";
 import { prepareHistory } from "../services/local-db/salesHistory";
 import { refreshCatalogueState } from "../services/catalogue/catalogueRepo";
+import ScreenArea from "../components/ScreenArea";
 import { PosToastProvider } from "../components/Toast";
 import { loadPrinterSettings } from "../features/printer/printerStore";
 
@@ -65,7 +66,9 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <PosToastProvider>
-        <Stack />
+        <ScreenArea>
+          <Stack />
+        </ScreenArea>
       </PosToastProvider>
     </ThemeProvider>
   );

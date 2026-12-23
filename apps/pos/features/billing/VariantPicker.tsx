@@ -1,6 +1,7 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Modal, textStyle } from "@zenzoo/ui-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "./money";
 import type { MenuItem, MenuVariant } from "./menu";
 
@@ -16,6 +17,7 @@ interface VariantPickerProps {
 /** Shown when an item with several variants is tapped: pick which one goes on the bill. */
 export default function VariantPicker({ item, quantityInCart, onPick, onClose }: VariantPickerProps) {
   const { colors, spacing, radius } = useTheme();
+  const { width, short } = useScreen();
   // Switched-off variants stay visible but last, like switched-off items on the grid.
   const variants = item
     ? [...item.variants.filter((v) => !v.disabled), ...item.variants.filter((v) => v.disabled)]
@@ -23,10 +25,20 @@ export default function VariantPicker({ item, quantityInCart, onPick, onClose }:
 
   return (
     <Modal open={item !== null} onClose={onClose} animated={false}>
-      <View style={{ minWidth: 320, gap: spacing[3] }}>
+      {/* On an upright phone the popup takes the width there is, less its own margins. */}
+      <View
+        style={{
+          minWidth: Math.min(320, width - spacing[4] * 2 - spacing[5] * 2),
+          flexShrink: 1,
+          gap: spacing[3],
+        }}
+      >
         <Text style={[textStyle("title3"), { color: colors.ink }]}>{item?.name}</Text>
         <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>Tap to add, as many as you need</Text>
-        <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: spacing[2] }}>
+        <ScrollView
+          style={{ maxHeight: 360, flexShrink: 1 }}
+          contentContainerStyle={{ gap: spacing[2] }}
+        >
           {variants.map((variant) => {
             const inCart = quantityInCart(variant.id);
             return (
@@ -42,7 +54,7 @@ export default function VariantPicker({ item, quantityInCart, onPick, onClose }:
                 }
                 accessibilityState={{ disabled: variant.disabled }}
                 style={({ pressed }) => ({
-                  minHeight: 64,
+                  minHeight: short ? 52 : 64,
                   paddingHorizontal: spacing[4],
                   borderRadius: radius.md,
                   borderWidth: 2,
@@ -51,10 +63,11 @@ export default function VariantPicker({ item, quantityInCart, onPick, onClose }:
                   flexDirection: "row",
                   alignItems: "center",
                   justifyContent: "space-between",
+                  gap: spacing[3],
                   opacity: variant.disabled ? 0.5 : pressed ? 0.7 : 1,
                 })}
               >
-                <View>
+                <View style={{ flexShrink: 1 }}>
                   <Text style={[textStyle("headline"), { color: colors.ink }]}>{variant.name}</Text>
                   {variant.disabled ? (
                     <Text style={[textStyle("footnote"), { color: colors.inkMuted }]}>Disabled</Text>
@@ -74,7 +87,7 @@ export default function VariantPicker({ item, quantityInCart, onPick, onClose }:
         <Pressable
           onPress={onClose}
           accessibilityRole="button"
-          style={{ height: 52, alignItems: "center", justifyContent: "center" }}
+          style={{ height: short ? 44 : 52, alignItems: "center", justifyContent: "center" }}
         >
           <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
             Close

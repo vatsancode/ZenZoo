@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "ZenZoo POS",
-    "slug": "zenzoo-pos",
+    "slug": "zenzoobilling",
     "scheme": "zenzoopos",
     "version": "0.1.0",
     "orientation": "landscape",
@@ -52,6 +52,15 @@
     },
     "web": {
       "bundler": "metro"
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "6eb81130-da7d-47cf-ad6d-6913f5c6e53c"
+      }
+    },
+    "owner": "zenzoo.india"
   }
 }

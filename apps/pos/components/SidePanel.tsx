@@ -1,17 +1,8 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Animated,
-  Easing,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Animated, Easing, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { useScreen } from "./useScreen";
 
 // Quick enough to feel instant, slow enough to see where the panel came from.
 const SLIDE_MS = 200;
@@ -36,8 +27,9 @@ export default function SidePanel({
   children,
 }: SidePanelProps) {
   const { colors, spacing, radius, elevation } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
-  const panelWidth = Math.min(width, windowWidth);
+  const { width: screenWidth, short, insets } = useScreen();
+  const panelWidth = Math.min(width, screenWidth) + insets.right;
+  const bar = short ? spacing[3] : spacing[5];
 
   // The Modal stays on screen until the slide-out has finished.
   const [mounted, setMounted] = useState(open);
@@ -83,6 +75,7 @@ export default function SidePanel({
         <Animated.View
           style={{
             width: panelWidth,
+            paddingRight: insets.right,
             backgroundColor: colors.surfaceRaised,
             transform: [
               {
@@ -100,7 +93,9 @@ export default function SidePanel({
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              padding: spacing[5],
+              paddingHorizontal: spacing[5],
+              paddingTop: bar + insets.top,
+              paddingBottom: bar,
               borderBottomWidth: 1,
               borderBottomColor: colors.inkFaint,
             }}
@@ -136,7 +131,9 @@ export default function SidePanel({
           {footer ? (
             <View
               style={{
-                padding: spacing[5],
+                paddingHorizontal: spacing[5],
+                paddingTop: bar,
+                paddingBottom: bar + insets.bottom,
                 borderTopWidth: 1,
                 borderTopColor: colors.inkFaint,
               }}

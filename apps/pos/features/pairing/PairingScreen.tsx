@@ -1,9 +1,10 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle } from "@zenzoo/ui-native";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
+import { useScreen } from "../../components/useScreen";
 import { takePairingEndedNotice } from "../../services/api/client";
 import {
   PAIRING_CODE_LENGTH,
@@ -12,14 +13,11 @@ import {
   type PairedTill,
 } from "./pairingService";
 
-// Side-by-side (scan | code) on tablets and desktop, stacked on phones.
-const WIDE_BREAKPOINT = 900;
-
 export default function PairingScreen() {
   const { colors, spacing, radius } = useTheme();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  // Side by side (scan | code) on tablets and sideways phones, stacked on upright phones.
+  const { sideBySide: wide, short } = useScreen();
 
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
@@ -47,12 +45,14 @@ export default function PairingScreen() {
       contentContainerStyle={{
         flexGrow: 1,
         justifyContent: "center",
-        padding: wide ? spacing[10] : spacing[6],
+        padding: short ? spacing[4] : wide ? spacing[10] : spacing[6],
       }}
     >
-      <View style={{ width: "100%", maxWidth: 1100, alignSelf: "center", gap: spacing[8] }}>
+      {/* A sideways phone needs the height for the code box and its button. */}
+      <Stack.Screen options={{ headerShown: !short }} />
+      <View style={{ width: "100%", maxWidth: 1100, alignSelf: "center", gap: short ? spacing[4] : spacing[8] }}>
         {till ? (
-          <View style={{ gap: spacing[8], maxWidth: 640, width: "100%", alignSelf: "center" }}>
+          <View style={{ gap: short ? spacing[4] : spacing[8], maxWidth: 640, width: "100%", alignSelf: "center" }}>
             <View style={{ gap: spacing[2] }}>
               <Text style={[textStyle("title1"), { color: colors.ink }]}>Till paired</Text>
               <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
@@ -87,7 +87,7 @@ export default function PairingScreen() {
               <View
                 style={{
                   flex: wide ? 1 : undefined,
-                  minHeight: wide ? 360 : 200,
+                  minHeight: short ? 160 : wide ? 360 : 200,
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: radius.lg,
@@ -104,7 +104,7 @@ export default function PairingScreen() {
 
               <OrDivider vertical={wide} />
 
-              <View style={{ flex: wide ? 1 : undefined, gap: spacing[5], justifyContent: "center" }}>
+              <View style={{ flex: wide ? 1 : undefined, gap: short ? spacing[3] : spacing[5], justifyContent: "center" }}>
                 <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>
                   ENTER THE CODE
                 </Text>
@@ -123,7 +123,7 @@ export default function PairingScreen() {
                   maxLength={PAIRING_CODE_LENGTH}
                   onSubmitEditing={handlePair}
                   style={{
-                    height: 72,
+                    height: short ? 56 : 72,
                     fontSize: 28,
                     letterSpacing: 6,
                     textAlign: "center",

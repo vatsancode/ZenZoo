@@ -1,6 +1,7 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { ActivityIndicator, Pressable, Text } from "react-native";
+import { useScreen } from "./useScreen";
 
 interface BigButtonProps {
   label: string;
@@ -20,6 +21,7 @@ export default function BigButton({
   variant = "primary",
 }: BigButtonProps) {
   const { colors, radius } = useTheme();
+  const { short } = useScreen();
   const isDisabled = disabled || loading;
   const primary = variant === "primary";
 
@@ -29,7 +31,7 @@ export default function BigButton({
       disabled={isDisabled}
       accessibilityRole="button"
       style={({ pressed }) => ({
-        height: 72,
+        height: short ? 52 : 72,
         borderRadius: radius.full,
         alignItems: "center",
         justifyContent: "center",

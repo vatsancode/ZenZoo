@@ -2,11 +2,12 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Button, Input, textStyle } from "@zenzoo/ui-native";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import Badge from "../../components/Badge";
 import MenuIcon from "../../components/MenuIcon";
 import SideMenu from "../../components/SideMenu";
 import StatTile, { StatRow } from "../../components/StatTile";
+import { useScreen } from "../../components/useScreen";
 import type { HistoryRow } from "../../services/local-db/salesHistory";
 import { formatRupees } from "../billing/money";
 import { WALK_IN_NAME } from "../payment/customers";
@@ -15,7 +16,6 @@ import SalesFilterPanel, { NO_FILTERS, todayFilters, type SalesFilters } from ".
 import { UPLOAD_LABEL, uploadTone } from "./uploadState";
 import { useSalesHistory } from "./useSalesHistory";
 
-const WIDE_BREAKPOINT = 900;
 const PAGE_SIZES = [10, 25, 50];
 
 const UPLOAD_PILL: Record<Exclude<SalesFilters["upload"], "all">, string> = {
@@ -30,8 +30,7 @@ const UPLOAD_PILL: Record<Exclude<SalesFilters["upload"], "all">, string> = {
  */
 export default function SalesScreen() {
   const { colors, spacing, radius } = useTheme();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  const { wide, short } = useScreen();
   const router = useRouter();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -85,7 +84,10 @@ export default function SalesScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: wide ? spacing[8] : spacing[4], gap: spacing[5] }}
+        contentContainerStyle={{
+          padding: wide && !short ? spacing[8] : spacing[4],
+          gap: short ? spacing[3] : spacing[5],
+        }}
       >
         {/* Header: hamburger and title */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[4] }}>

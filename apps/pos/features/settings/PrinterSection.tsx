@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import Badge from "../../components/Badge";
 import Chips from "../../components/Chips";
 import Toggle from "../../components/Toggle";
+import { useScreen } from "../../components/useScreen";
 import {
   AREA_STEP,
   CONNECTION_LABEL,
@@ -47,6 +48,7 @@ export default function PrinterSection() {
   const settings = usePrinterSettings();
   const template = useReceiptTemplate();
   const toast = useToast();
+  const { phone } = useScreen();
   const [picking, setPicking] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestState>("untested");
@@ -122,7 +124,7 @@ export default function PrinterSection() {
   );
 
   return (
-    <Card style={{ gap: spacing[6] }}>
+    <Card style={{ gap: spacing[6], padding: phone ? spacing[4] : spacing[6] }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing[3] }}>
         <View style={{ flex: 1, gap: spacing[1] }}>
           <Text style={[textStyle("title3"), { color: colors.ink }]}>Receipt printer</Text>
@@ -137,8 +139,8 @@ export default function PrinterSection() {
         {caption("PRINTER")}
         <View
           style={{
-            flexDirection: "row",
-            alignItems: "center",
+            flexDirection: phone ? "column" : "row",
+            alignItems: phone ? "stretch" : "center",
             gap: spacing[4],
             minHeight: 72,
             padding: spacing[4],
@@ -146,7 +148,7 @@ export default function PrinterSection() {
             backgroundColor: colors.surfaceSunken,
           }}
         >
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: phone ? undefined : 1 }}>
             <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "600" }]}>
               {settings.configured ? settings.deviceName || settings.host : "No printer chosen yet"}
             </Text>

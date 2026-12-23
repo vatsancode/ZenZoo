@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
+import { useScreen } from "../../components/useScreen";
 import type { LineIssue } from "./lineCheck";
 import { formatRupees } from "./money";
 import { type Bill, type DiscountKind } from "./usePosBills";
@@ -18,6 +19,8 @@ interface CartPanelProps {
 
 export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   const { colors, spacing, radius } = useTheme();
+  // On a sideways phone only the total and Charge stay pinned; the discount scrolls with the items.
+  const { short } = useScreen();
   const [noteOpenId, setNoteOpenId] = useState<string | null>(null);
   const [confirmingVoid, setConfirmingVoid] = useState(false);
   const [voidReason, setVoidReason] = useState("");
@@ -50,7 +53,8 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: spacing[4],
+          paddingHorizontal: spacing[4],
+          paddingVertical: short ? spacing[2] : spacing[4],
         }}
       >
         <Text style={[textStyle("title3"), { color: colors.ink }]}>{bill.active.label}</Text>
@@ -70,10 +74,10 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
       {confirmingVoid ? (
         <View
           style={{
-            gap: spacing[3],
+            gap: short ? spacing[2] : spacing[3],
             marginHorizontal: spacing[4],
-            marginBottom: spacing[3],
-            padding: spacing[4],
+            marginBottom: short ? spacing[2] : spacing[3],
+            padding: short ? spacing[3] : spacing[4],
             borderRadius: radius.lg,
             borderWidth: 2,
             borderColor: colors.danger,
@@ -89,7 +93,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             placeholder="Reason (optional)"
             value={voidReason}
             onChangeText={setVoidReason}
-            style={{ height: 52 }}
+            style={{ height: short ? 44 : 52 }}
           />
           <View style={{ flexDirection: "row", gap: spacing[3] }}>
             <View style={{ flex: 1 }}>
@@ -100,7 +104,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
                 onPress={confirmVoid}
                 accessibilityRole="button"
                 style={({ pressed }) => ({
-                  height: 72,
+                  height: short ? 52 : 72,
                   borderRadius: radius.full,
                   alignItems: "center",
                   justifyContent: "center",
@@ -159,7 +163,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
               key={line.id}
               style={{
                 gap: spacing[3],
-                padding: spacing[4],
+                padding: short ? spacing[3] : spacing[4],
                 borderRadius: radius.md,
                 backgroundColor: colors.surfaceSunken,
               }}
@@ -234,13 +238,23 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             </View>
           ))
         )}
+        {short ? <DiscountRow bill={bill} /> : null}
       </ScrollView>
 
-      <View style={{ padding: spacing[4], gap: spacing[3] }}>
-        <DiscountRow bill={bill} />
+      <View
+        style={{
+          paddingHorizontal: spacing[4],
+          paddingVertical: short ? spacing[2] : spacing[4],
+          gap: short ? spacing[2] : spacing[3],
+        }}
+      >
+        {short ? null : <DiscountRow bill={bill} />}
 
         <View style={{ gap: spacing[1] }}>
-          <TotalRow label="Subtotal" value={formatRupees(bill.priced.subtotal)} />
+          {/* With no discount the subtotal repeats "To pay", so a short screen leaves it out. */}
+          {short && bill.priced.lineDiscounts + bill.priced.billDiscount === 0 ? null : (
+            <TotalRow label="Subtotal" value={formatRupees(bill.priced.subtotal)} />
+          )}
           {bill.priced.lineDiscounts + bill.priced.billDiscount > 0 ? (
             <TotalRow
               label="Discount"
@@ -305,6 +319,7 @@ function StepButton({
   onPress: () => void;
 }) {
   const { colors, radius } = useTheme();
+  const { short } = useScreen();
   return (
     <Pressable
       onPress={onPress}
@@ -312,8 +327,8 @@ function StepButton({
       accessibilityRole="button"
       accessibilityLabel={description}
       style={({ pressed }) => ({
-        width: 56,
-        height: 56,
+        width: short ? 44 : 56,
+        height: short ? 44 : 56,
         borderRadius: radius.md,
         alignItems: "center",
         justifyContent: "center",
@@ -368,7 +383,7 @@ function DiscountRow({ bill }: { bill: Bill }) {
           // Anything else is ignored whole, so a pasted "12.5" can't turn into 125.
           if (DISCOUNT_TEXT.test(text)) bill.setDiscountText(text);
         }}
-        style={{ flex: 1, height: 52 }}
+        style={{ flex: 1, minWidth: 0, height: 52 }}
       />
       {kinds.map(({ kind, label }) => {
         const active = bill.discountKind === kind;

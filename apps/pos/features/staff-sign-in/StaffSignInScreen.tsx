@@ -1,14 +1,16 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { useScreen } from "../../components/useScreen";
 import PinPad from "./PinPad";
 import { PIN_LENGTH, signInWithPin } from "./staffService";
 
 /** Sign in with a PIN alone - the PIN says who is billing. The server counts the wrong tries. */
 export default function StaffSignInScreen() {
   const { colors, spacing } = useTheme();
+  const { short } = useScreen();
   const router = useRouter();
   const [pin, setPin] = useState("");
   const [checking, setChecking] = useState(false);
@@ -53,47 +55,51 @@ export default function StaffSignInScreen() {
   }
 
   return (
-    <View
-      style={{
-        flex: 1,
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}
+      contentContainerStyle={{
+        flexGrow: 1,
         alignItems: "center",
         justifyContent: "center",
-        padding: spacing[6],
-        backgroundColor: colors.surfaceCanvas,
+        paddingHorizontal: spacing[6],
+        paddingVertical: short ? spacing[4] : spacing[6],
       }}
     >
-      <View style={{ gap: spacing[6], alignItems: "center", width: "100%", maxWidth: 720 }}>
-        <View style={{ gap: spacing[1], alignItems: "center" }}>
-          <Text style={[textStyle("title1"), { color: colors.ink }]}>Sign in</Text>
-          <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
-            Enter your {PIN_LENGTH}-digit PIN.
-          </Text>
-        </View>
-
-        <PinPad
-          length={PIN_LENGTH}
-          value={pin}
-          invalid={!!error}
-          disabled={checking || locked}
-          onChange={handleChange}
-        />
-
-        {locked ? (
-          <Text
-            style={[textStyle("callout"), { color: colors.danger, textAlign: "center" }]}
-            accessibilityRole="alert"
-          >
-            Too many wrong tries. Try again in {lockedFor} {lockedFor === 1 ? "second" : "seconds"}.
-          </Text>
-        ) : error ? (
-          <Text
-            style={[textStyle("callout"), { color: colors.danger, textAlign: "center" }]}
-            accessibilityRole="alert"
-          >
-            {error}
-          </Text>
-        ) : null}
-      </View>
-    </View>
+      {/* A sideways phone needs the whole height for the keys. */}
+      <Stack.Screen options={{ headerShown: !short }} />
+      <PinPad
+        length={PIN_LENGTH}
+        value={pin}
+        invalid={!!error}
+        disabled={checking || locked}
+        onChange={handleChange}
+        heading={
+          <View style={{ gap: spacing[1], alignItems: "center" }}>
+            <Text style={[textStyle("title1"), { color: colors.ink }]}>Sign in</Text>
+            <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+              Enter your {PIN_LENGTH}-digit PIN.
+            </Text>
+          </View>
+        }
+        message={
+          locked ? (
+            <Text
+              style={[textStyle("callout"), { color: colors.danger, textAlign: "center" }]}
+              accessibilityRole="alert"
+            >
+              Too many wrong tries. Try again in {lockedFor}{" "}
+              {lockedFor === 1 ? "second" : "seconds"}.
+            </Text>
+          ) : error ? (
+            <Text
+              style={[textStyle("callout"), { color: colors.danger, textAlign: "center" }]}
+              accessibilityRole="alert"
+            >
+              {error}
+            </Text>
+          ) : null
+        }
+      />
+    </ScrollView>
   );
 }

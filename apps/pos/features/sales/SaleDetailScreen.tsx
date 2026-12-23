@@ -2,9 +2,10 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Button, Card, textStyle } from "@zenzoo/ui-native";
 import { useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import Badge from "../../components/Badge";
 import StatTile, { StatRow } from "../../components/StatTile";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "../billing/money";
 import { WALK_IN_NAME } from "../payment/customers";
 import { receiptFromRecord } from "../receipt/buildReceipt";
@@ -13,8 +14,6 @@ import { formatDateTime } from "./dates";
 import type { SaleRecord } from "./saleRecord";
 import { flagText, UPLOAD_LABEL, uploadTone } from "./uploadState";
 import { useHistorySale } from "./useSalesHistory";
-
-const WIDE_BREAKPOINT = 900;
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   const { colors, spacing } = useTheme();
@@ -66,8 +65,7 @@ function readable(value: unknown): value is SaleRecord {
 /** One sale made on this till, from its saved copy: what was sold, how it was paid, and where it is. */
 export default function SaleDetailScreen({ saleId }: { saleId: string }) {
   const { colors, spacing, radius } = useTheme();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  const { wide, phone, short } = useScreen();
   const router = useRouter();
   const found = useHistorySale(saleId);
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -152,14 +150,18 @@ export default function SaleDetailScreen({ saleId }: { saleId: string }) {
     <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: wide ? spacing[8] : spacing[4], gap: spacing[5] }}
+        contentContainerStyle={{
+          padding: wide && !short ? spacing[8] : spacing[4],
+          gap: short ? spacing[3] : spacing[5],
+        }}
       >
         {/* Header: back, title and the one action */}
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing[4] }}
         >
           {backButton}
-          <View style={{ flex: 1, minWidth: 220, gap: spacing[1] }}>
+          {/* On an upright phone the title gets a line to itself. */}
+          <View style={{ flex: 1, minWidth: phone ? "100%" : 220, gap: spacing[1] }}>
             <Text style={[textStyle("title1"), { color: colors.ink }]}>
               Sale {sale.receiptNumber}
             </Text>

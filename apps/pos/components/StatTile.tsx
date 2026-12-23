@@ -1,6 +1,7 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { Text, View, type ViewProps } from "react-native";
+import { useScreen } from "./useScreen";
 
 interface StatTileProps {
   label: string;
@@ -11,13 +12,16 @@ interface StatTileProps {
 /** One headline figure with a small caption (the admin's StatTile). */
 export default function StatTile({ label, value, hint }: StatTileProps) {
   const { colors, spacing, radius } = useTheme();
+  const { wide, short } = useScreen();
+  // Narrow enough that a phone fits two to a line, and a sideways phone or small tablet all four.
+  const small = !wide || short;
   return (
     <View
       style={{
         flexGrow: 1,
-        flexBasis: 200,
+        flexBasis: small ? 130 : 200,
         gap: spacing[1],
-        padding: spacing[5],
+        padding: small ? spacing[4] : spacing[5],
         borderRadius: radius.lg,
         backgroundColor: colors.surfaceRaised,
         borderWidth: 1,
@@ -42,8 +46,14 @@ export default function StatTile({ label, value, hint }: StatTileProps) {
 /** Lays tiles side by side, wrapping on a narrow screen. */
 export function StatRow({ children, style }: ViewProps) {
   const { spacing } = useTheme();
+  const { phone } = useScreen();
   return (
-    <View style={[{ flexDirection: "row", flexWrap: "wrap", gap: spacing[4] }, style]}>
+    <View
+      style={[
+        { flexDirection: "row", flexWrap: "wrap", gap: phone ? spacing[3] : spacing[4] },
+        style,
+      ]}
+    >
       {children}
     </View>
   );

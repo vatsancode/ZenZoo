@@ -1,6 +1,7 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle } from "@zenzoo/ui-native";
 import { Pressable, Text, View } from "react-native";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "../billing/money";
 import { MONEY_TEXT, typedPaise } from "./payLines";
 import type { Payment } from "./usePayment";
@@ -22,6 +23,7 @@ function Chip({
   onPress: () => void;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const { phone, short } = useScreen();
   return (
     <Pressable
       onPress={onPress}
@@ -29,7 +31,7 @@ function Chip({
       accessibilityState={{ selected }}
       style={({ pressed }) => ({
         minHeight: 48,
-        paddingHorizontal: spacing[5],
+        paddingHorizontal: phone || short ? spacing[4] : spacing[5],
         borderRadius: radius.md,
         alignItems: "center",
         justifyContent: "center",
@@ -55,6 +57,7 @@ function Chip({
  */
 export default function PaymentLineCard({ index, payment }: PaymentLineCardProps) {
   const { colors, spacing, radius } = useTheme();
+  const { short } = useScreen();
   const line = payment.pay[index]!;
   const amount = payment.amounts[index] ?? 0;
   const split = payment.pay.length > 1;
@@ -114,7 +117,7 @@ export default function PaymentLineCard({ index, payment }: PaymentLineCardProps
               if (MONEY_TEXT.test(text)) payment.setLineAmount(index, text);
             }}
             style={{
-              height: 64,
+              height: short ? 52 : 64,
               fontSize: 26,
               textAlign: "right",
               borderRadius: radius.md,
@@ -140,7 +143,7 @@ export default function PaymentLineCard({ index, payment }: PaymentLineCardProps
             }}
             invalid={given !== null && given < amount}
             style={{
-              height: 64,
+              height: short ? 52 : 64,
               fontSize: 26,
               textAlign: "right",
               borderRadius: radius.md,

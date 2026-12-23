@@ -3,6 +3,7 @@ import { Button, Modal, textStyle } from "@zenzoo/ui-native";
 import { CameraView, useCameraPermissions, type CameraViewProps } from "expo-camera";
 import type { ComponentType } from "react";
 import { Text, View } from "react-native";
+import { useScreen } from "../../components/useScreen";
 
 // expo-camera's class type is built against another copy of the React types (same mismatch as
 // ThemeProvider's TS2786), so it is used through a plain component type.
@@ -20,14 +21,15 @@ const BARCODE_TYPES = ["ean13", "ean8", "upc_a", "upc_e", "code128", "code39", "
 /** Scanning with the tablet's camera, for shops without a scanner. Stays open for several items. */
 export default function CameraScanner({ open, onClose, onCode }: CameraScannerProps) {
   const { colors, spacing, radius } = useTheme();
+  const { short } = useScreen();
   const [permission, requestPermission] = useCameraPermissions();
 
   return (
     <Modal open={open} onClose={onClose}>
-      <View style={{ width: 520, maxWidth: "100%", gap: spacing[5] }}>
+      <View style={{ width: 520, maxWidth: "100%", flexShrink: 1, gap: short ? spacing[3] : spacing[5] }}>
         <Text style={[textStyle("title3"), { color: colors.ink }]}>Scan with the camera</Text>
         {!permission ? null : permission.granted ? (
-          <View style={{ height: 300, borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.surfaceSunken }}>
+          <View style={{ height: 300, flexShrink: 1, borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.surfaceSunken }}>
             {open ? (
               <Camera
                 style={{ flex: 1 }}

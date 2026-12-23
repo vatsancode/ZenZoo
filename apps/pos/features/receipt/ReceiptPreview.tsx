@@ -1,5 +1,6 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
+import { useState } from "react";
 import { Text, View } from "react-native";
 
 // Width of one character of the monospace font at the size used below.
@@ -21,29 +22,44 @@ export default function ReceiptPreview({ lines, columns, areaColumns }: ReceiptP
   const area = areaColumns ?? columns;
   // Bigger text means fewer characters across the same paper, so each one is drawn larger.
   const scale = area / columns;
+  const paper = Math.ceil(area * CHAR_WIDTH) + PAPER_PADDING * 2 + 6;
+  // Where the paper is wider than the space for it (a phone), it is drawn smaller: squeezing it
+  // would break every line in two.
+  const [space, setSpace] = useState(paper);
+  const fit = Math.min(1, space / paper);
   return (
     <View
-      accessibilityLabel="Receipt preview"
-      style={{
-        alignSelf: "center",
-        maxWidth: "100%",
-        width: Math.ceil(area * CHAR_WIDTH) + PAPER_PADDING * 2 + 6,
-        paddingHorizontal: PAPER_PADDING,
-        paddingVertical: PAPER_PADDING + 4,
-        borderRadius: radius.sm,
-        // Paper stays white in dark mode too: it is what comes out of the printer.
-        backgroundColor: "#ffffff",
-        ...elevation.sm.native,
-      }}
+      style={{ alignSelf: "stretch" }}
+      onLayout={(event) => setSpace(event.nativeEvent.layout.width)}
     >
-      <Text
-        style={[
-          textStyle("dataSmall"),
-          { color: "#111111", fontSize: 13 * scale, lineHeight: 18 * scale, letterSpacing: 0 },
-        ]}
+      <View
+        accessibilityLabel="Receipt preview"
+        style={{
+          alignSelf: "center",
+          maxWidth: "100%",
+          width: paper * fit,
+          paddingHorizontal: PAPER_PADDING * fit,
+          paddingVertical: (PAPER_PADDING + 4) * fit,
+          borderRadius: radius.sm,
+          // Paper stays white in dark mode too: it is what comes out of the printer.
+          backgroundColor: "#ffffff",
+          ...elevation.sm.native,
+        }}
       >
-        {lines.join("\n")}
-      </Text>
+        <Text
+          style={[
+            textStyle("dataSmall"),
+            {
+              color: "#111111",
+              fontSize: 13 * scale * fit,
+              lineHeight: 18 * scale * fit,
+              letterSpacing: 0,
+            },
+          ]}
+        >
+          {lines.join("\n")}
+        </Text>
+      </View>
     </View>
   );
 }

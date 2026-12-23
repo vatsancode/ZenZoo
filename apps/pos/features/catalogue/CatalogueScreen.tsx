@@ -1,15 +1,15 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle, useToast } from "@zenzoo/ui-native";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import SelectField from "../../components/SelectField";
 import SideMenu from "../../components/SideMenu";
+import { useScreen } from "../../components/useScreen";
 import { KIND_LABEL, type CatalogueKind } from "./catalogueData";
 import CatalogueTable from "./CatalogueTable";
 import { useCatalogue } from "./useCatalogue";
 
-const WIDE_BREAKPOINT = 900;
 const ALL = "";
 const PAGE_SIZES = [10, 25, 50];
 
@@ -21,8 +21,7 @@ type KindTab = "all" | CatalogueKind;
  */
 export default function CatalogueScreen() {
   const { colors, spacing, radius } = useTheme();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  const { wide, phone, short } = useScreen();
   const catalogue = useCatalogue();
   const toast = useToast();
 
@@ -80,7 +79,10 @@ export default function CatalogueScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: wide ? spacing[8] : spacing[4], gap: spacing[5] }}
+        contentContainerStyle={{
+          padding: wide && !short ? spacing[8] : spacing[4],
+          gap: short ? spacing[3] : spacing[5],
+        }}
       >
         {/* Header: hamburger and title */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[4] }}>
@@ -152,11 +154,11 @@ export default function CatalogueScreen() {
           <View
             style={{
               flex: wide ? 1 : undefined,
-              flexDirection: wide ? "row" : "column",
+              flexDirection: phone ? "column" : "row",
               gap: spacing[3],
             }}
           >
-            <View style={{ flex: wide ? 1 : undefined, maxWidth: wide ? 380 : undefined }}>
+            <View style={{ flex: phone ? undefined : 1, maxWidth: wide ? 380 : undefined }}>
               <Input
                 placeholder="Search name, category..."
                 value={query}
@@ -168,7 +170,7 @@ export default function CatalogueScreen() {
                 style={{ height: 56, fontSize: 18, borderRadius: radius.md }}
               />
             </View>
-            <View style={{ width: wide ? 240 : undefined }}>
+            <View style={{ width: phone ? undefined : 240 }}>
               <SelectField
                 accessibilityLabel="Filter by category"
                 options={categoryOptions}

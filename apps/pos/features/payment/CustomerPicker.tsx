@@ -3,6 +3,7 @@ import { textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import SelectField from "../../components/SelectField";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "../billing/money";
 import { WALK_IN_ID, WALK_IN_NAME, type PosCustomer } from "./customers";
 import { useCustomerSearch } from "./useCustomers";
@@ -19,6 +20,7 @@ interface CustomerPickerProps {
  */
 export default function CustomerPicker({ customer, onPick }: CustomerPickerProps) {
   const { colors, spacing } = useTheme();
+  const { short } = useScreen();
   const [query, setQuery] = useState("");
   const { matches, more, loading } = useCustomerSearch(query);
   const note = loading
@@ -33,6 +35,7 @@ export default function CustomerPicker({ customer, onPick }: CustomerPickerProps
     <View style={{ gap: spacing[2] }}>
       <SelectField
         accessibilityLabel="Customer"
+        height={short ? 48 : 56}
         searchPlaceholder="Search name or phone"
         value={customer?.id ?? WALK_IN_ID}
         chosenLabel={customer?.name ?? WALK_IN_NAME}

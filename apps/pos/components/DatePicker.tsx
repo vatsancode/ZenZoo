@@ -2,6 +2,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
+import { useScreen } from "./useScreen";
 
 const MONTHS = [
   "January",
@@ -61,6 +62,9 @@ export default function DatePicker({
   invalid,
 }: DatePickerProps) {
   const { colors, spacing, radius, elevation } = useTheme();
+  const { height, short } = useScreen();
+  // On a sideways phone the calendar's buttons share one line and the days shrink, so six weeks fit.
+  const dayHeight = short ? Math.max(30, Math.min(48, Math.floor((height - 124) / 6))) : 48;
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ year: 0, month: 0 });
 
@@ -97,8 +101,8 @@ export default function DatePicker({
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => ({
-        width: 48,
-        height: 48,
+        width: short ? 40 : 48,
+        height: short ? 40 : 48,
         borderRadius: radius.md,
         alignItems: "center",
         justifyContent: "center",
@@ -107,6 +111,37 @@ export default function DatePicker({
       })}
     >
       <Text style={[textStyle("title3"), { color: colors.ink }]}>{glyph}</Text>
+    </Pressable>
+  );
+
+  const clearButton = (
+    <Pressable
+      onPress={() => {
+        onChange("");
+        setOpen(false);
+      }}
+      accessibilityRole="button"
+      style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: spacing[2] }}
+    >
+      <Text style={[textStyle("callout"), { color: colors.inkMuted, fontWeight: "700" }]}>
+        Clear
+      </Text>
+    </Pressable>
+  );
+  const todayButton = (
+    <Pressable
+      onPress={() => {
+        const outOfRange = (min !== undefined && today < min) || (max !== undefined && today > max);
+        if (outOfRange) return;
+        onChange(today);
+        setOpen(false);
+      }}
+      accessibilityRole="button"
+      style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: spacing[2] }}
+    >
+      <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
+        Today
+      </Text>
     </Pressable>
   );
 
@@ -136,7 +171,7 @@ export default function DatePicker({
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing[4] }}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: short ? spacing[2] : spacing[4] }}>
           <Pressable
             style={{
               position: "absolute",
@@ -153,19 +188,21 @@ export default function DatePicker({
             style={{
               width: 380,
               maxWidth: "100%",
-              gap: spacing[4],
-              padding: spacing[5],
+              gap: short ? spacing[2] : spacing[4],
+              padding: short ? spacing[3] : spacing[5],
               borderRadius: radius.lg,
               backgroundColor: colors.surfaceRaised,
               ...elevation.lg.native,
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              {short ? clearButton : null}
               {navButton("‹", "Previous month", () => shift(-1))}
               <Text style={[textStyle("headline"), { color: colors.ink }]}>
                 {MONTHS[view.month]} {view.year}
               </Text>
               {navButton("›", "Next month", () => shift(1))}
+              {short ? todayButton : null}
             </View>
 
             <View style={{ flexDirection: "row" }}>
@@ -184,12 +221,12 @@ export default function DatePicker({
 
             <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
               {cells.map((day, index) => {
-                if (day === null) return <View key={`blank-${index}`} style={{ width: `${100 / 7}%`, height: 48 }} />;
+                if (day === null) return <View key={`blank-${index}`} style={{ width: `${100 / 7}%`, height: dayHeight }} />;
                 const date = iso(view.year, view.month, day);
                 const disabled = (min !== undefined && date < min) || (max !== undefined && date > max);
                 const selected = date === value;
                 return (
-                  <View key={date} style={{ width: `${100 / 7}%`, height: 48, padding: 2 }}>
+                  <View key={date} style={{ width: `${100 / 7}%`, height: dayHeight, padding: 2 }}>
                     <Pressable
                       onPress={() => pick(day)}
                       disabled={disabled}
@@ -221,34 +258,12 @@ export default function DatePicker({
               })}
             </View>
 
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <Pressable
-                onPress={() => {
-                  onChange("");
-                  setOpen(false);
-                }}
-                accessibilityRole="button"
-                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: spacing[2] }}
-              >
-                <Text style={[textStyle("callout"), { color: colors.inkMuted, fontWeight: "700" }]}>
-                  Clear
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  const outOfRange = (min !== undefined && today < min) || (max !== undefined && today > max);
-                  if (outOfRange) return;
-                  onChange(today);
-                  setOpen(false);
-                }}
-                accessibilityRole="button"
-                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: spacing[2] }}
-              >
-                <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "700" }]}>
-                  Today
-                </Text>
-              </Pressable>
-            </View>
+            {short ? null : (
+              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                {clearButton}
+                {todayButton}
+              </View>
+            )}
           </View>
         </View>
       </Modal>

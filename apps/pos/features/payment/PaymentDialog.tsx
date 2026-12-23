@@ -7,10 +7,10 @@ import {
   ScrollView,
   Text,
   View,
-  useWindowDimensions,
   type ViewStyle,
 } from "react-native";
 import BigButton from "../../components/BigButton";
+import { useScreen } from "../../components/useScreen";
 import { formatRupees } from "../billing/money";
 import type { Bill } from "../billing/usePosBills";
 import { receiptFromRecord } from "../receipt/buildReceipt";
@@ -23,8 +23,6 @@ import { WALK_IN_NAME } from "./customers";
 import { useCompleteSale } from "./useCompleteSale";
 import { usePayment } from "./usePayment";
 
-// Bill summary beside the payment form on tablets and desktop; stacked on phones.
-const WIDE_BREAKPOINT = 900;
 // How long the "Sale complete" confirmation stays before the till moves on by itself.
 const CONFIRMATION_SECONDS = 3;
 
@@ -47,8 +45,8 @@ interface CompletedSale {
 
 export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogProps) {
   const { colors, spacing, radius } = useTheme();
-  const { width } = useWindowDimensions();
-  const wide = width >= WIDE_BREAKPOINT;
+  // Side by side on a tablet, and on a phone held sideways (where everything is also tighter).
+  const { sideBySide: wide, short, phone } = useScreen();
   const payment = usePayment(bill.toPay);
   const sale = useCompleteSale(bill.lines.length);
   const [done, setDone] = useState<CompletedSale | null>(null);
@@ -109,7 +107,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   if (done) {
     const receiptLines = receiptPrint.linesFor(done.receipt);
     const confirmation = (
-      <View style={{ gap: spacing[6] }}>
+      <View style={{ gap: short ? spacing[3] : spacing[6] }}>
         <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
           {done.customerName}
           {done.methods.length ? ` · ${done.methods.join(" + ")}` : ""}
@@ -117,8 +115,8 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
 
         <View
           style={{
-            gap: spacing[4],
-            padding: spacing[6],
+            gap: short ? spacing[2] : spacing[4],
+            padding: short ? spacing[4] : spacing[6],
             borderRadius: radius.md,
             backgroundColor: colors.surfaceSunken,
           }}
@@ -159,11 +157,17 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
               flex: 1,
               minHeight: 0,
               flexDirection: "row",
-              gap: spacing[8],
-              padding: spacing[6],
+              gap: short ? spacing[5] : spacing[8],
+              padding: short ? spacing[4] : spacing[6],
             }}
           >
-            <View style={{ flex: 1, justifyContent: "center" }}>{confirmation}</View>
+            <ScrollView
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
+            >
+              {confirmation}
+            </ScrollView>
             <ScrollView
               style={{ flex: 1 }}
               showsVerticalScrollIndicator={false}
@@ -186,7 +190,10 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   }
 
   const itemRows = bill.lines.map((line, index) => (
-    <View key={line.id} style={{ flexDirection: "row", justifyContent: "space-between" }}>
+    <View
+      key={line.id}
+      style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing[3] }}
+    >
       <Text style={[textStyle("body"), { color: colors.ink, flex: 1 }]}>
         {line.quantity} x {line.name}
       </Text>
@@ -199,14 +206,17 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   // On a wide popup only this list scrolls; the totals under it stay in view.
   const summary = (
     <View style={{ flex: wide ? 1 : undefined, minHeight: 0, gap: spacing[3] }}>
-      <Text style={[textStyle("title2"), { color: colors.ink }]}>{bill.active.label}</Text>
+      {/* A short screen names the bill in the popup's title instead. */}
+      {short ? null : (
+        <Text style={[textStyle("title2"), { color: colors.ink }]}>{bill.active.label}</Text>
+      )}
 
       <View
         style={{
           flex: wide ? 1 : undefined,
           minHeight: 0,
-          gap: spacing[3],
-          padding: spacing[5],
+          gap: short ? spacing[2] : spacing[3],
+          padding: short ? spacing[3] : spacing[5],
           borderRadius: radius.md,
           backgroundColor: colors.surfaceSunken,
         }}
@@ -238,9 +248,17 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   );
 
   const formTop = (
-    <View style={{ gap: spacing[4] }}>
+    // A phone puts the payment method, which every sale needs, above the optional customer.
+    <View
+      style={{
+        flexDirection: short || phone ? "column-reverse" : "column",
+        gap: short ? spacing[3] : spacing[4],
+      }}
+    >
       <View style={{ gap: spacing[2] }}>
-        <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>CUSTOMER</Text>
+        {short ? null : (
+          <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>CUSTOMER</Text>
+        )}
         <CustomerPicker customer={payment.customer} onPick={payment.pickCustomer} />
         {payment.removedName ? (
           <Text style={[textStyle("callout"), { color: colors.warning }]}>
@@ -329,7 +347,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
         <Text
           style={[
             textStyle("callout"),
-            { color: colors.inkMuted, textAlign: "center", minHeight: 22 },
+            { color: colors.inkMuted, textAlign: "center", minHeight: wide && !short ? 22 : 0 },
           ]}
         >
           {bill.needsReview
@@ -340,13 +358,13 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     </View>
   );
 
-  // Wide: the button stays pinned under the payment details. A scroll is only a safety net for
-  // a very short screen; at normal tablet height everything fits and nothing scrolls.
+  // Side by side: the button stays pinned under the payment details. At normal tablet height
+  // everything fits; on a short screen the details scroll above the button.
   const form = wide ? (
     <View style={{ flex: 1, minHeight: 0, gap: spacing[3] }}>
       <ScrollView
         style={{ flex: 1 }}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={short}
         keyboardShouldPersistTaps="handled"
       >
         {formTop}
@@ -354,16 +372,13 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
       {formBottom}
     </View>
   ) : (
-    <View style={{ gap: spacing[5] }}>
-      {formTop}
-      {formBottom}
-    </View>
+    formTop
   );
 
   // Closing is ignored while the sale is being saved.
   return (
     <DialogShell
-      title="Payment"
+      title={short ? `Payment · ${bill.active.label}` : "Payment"}
       closeLabel="Close"
       onClose={() => {
         if (!sale.saving) onBack();
@@ -375,22 +390,36 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
             flex: 1,
             minHeight: 0,
             flexDirection: "row",
-            gap: spacing[8],
-            padding: spacing[6],
+            gap: short ? spacing[5] : spacing[8],
+            padding: short ? spacing[3] : spacing[6],
           }}
         >
           {summary}
           {form}
         </View>
       ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: spacing[5], gap: spacing[5] }}
-        >
-          {summary}
-          {form}
-        </ScrollView>
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <ScrollView
+            style={{ flex: 1 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: spacing[5], gap: spacing[5] }}
+          >
+            {summary}
+            {form}
+          </ScrollView>
+          {/* Pinned, so completing the sale never needs a scroll. */}
+          <View
+            style={{
+              paddingHorizontal: spacing[5],
+              paddingVertical: spacing[3],
+              borderTopWidth: 1,
+              borderTopColor: colors.inkFaint,
+            }}
+          >
+            {formBottom}
+          </View>
+        </View>
       )}
     </DialogShell>
   );
@@ -412,13 +441,15 @@ function DialogShell({
   children: ReactNode;
 }) {
   const { colors, spacing, radius, elevation } = useTheme();
-  const { width, height } = useWindowDimensions();
-  const inset = width >= WIDE_BREAKPOINT ? spacing[6] : spacing[3];
+  const { height, wide, short, insets } = useScreen();
+  const inset = short ? spacing[2] : wide ? spacing[6] : spacing[3];
   const frame: ViewStyle = {
     width: "100%",
     maxWidth: 1040,
     // A fixed height, so the popup never grows or shrinks as the payment changes.
     height: Math.min(height - inset * 2, 780),
+    // Shrinks to what is left when an on-screen keyboard takes part of the screen.
+    maxHeight: "100%",
     borderRadius: radius.md,
     overflow: "hidden",
     backgroundColor: colors.surfaceRaised,
@@ -432,7 +463,10 @@ function DialogShell({
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
-          padding: inset,
+          paddingTop: inset + insets.top,
+          paddingBottom: inset + insets.bottom,
+          paddingLeft: inset + insets.left,
+          paddingRight: inset + insets.right,
           backgroundColor: "rgba(0, 0, 0, 0.4)",
         }}
       >
@@ -442,18 +476,18 @@ function DialogShell({
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              paddingHorizontal: spacing[6],
-              paddingVertical: spacing[4],
+              paddingHorizontal: short ? spacing[4] : spacing[6],
+              paddingVertical: short ? spacing[2] : spacing[4],
               borderBottomWidth: 1,
               borderBottomColor: colors.inkFaint,
             }}
           >
-            <Text style={[textStyle("title2"), { color: colors.ink }]}>{title}</Text>
+            <Text style={[textStyle(short ? "title3" : "title2"), { color: colors.ink }]}>{title}</Text>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
               style={({ pressed }) => ({
-                minHeight: 48,
+                minHeight: short ? 40 : 48,
                 paddingHorizontal: spacing[5],
                 borderRadius: radius.md,
                 justifyContent: "center",
