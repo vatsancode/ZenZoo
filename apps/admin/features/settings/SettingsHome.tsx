@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { listAccounts } from "./accounts";
 import { listCategories } from "../../lib/catalogue";
-import { listAuditEntries } from "../../lib/audit";
 import { listPaymentMethods } from "./paymentMethods";
 import { listPosDevices } from "./posDevices";
 import { listStores } from "./stores";
@@ -33,7 +32,6 @@ export default function SettingsHome() {
   const { preference } = useThemePreference();
   const { me, canOpen } = useAccess();
   const [hovered, setHovered] = useState<string | null>(null);
-  const [auditCount, setAuditCount] = useState(0);
   const [counts, setCounts] = useState({
     stores: 0,
     posDevices: 0,
@@ -42,7 +40,7 @@ export default function SettingsHome() {
     units: 0,
     expenseCategories: 0,
     accounts: 0,
-    total: 0,
+    total: 0, belowZero: 0,
     users: 0,
     roles: 0,
     methodsOn: 0,
@@ -73,6 +71,7 @@ export default function SettingsHome() {
       add({
         accounts: accounts.length,
         total: accounts.reduce((sum, account) => sum + account.balance, 0),
+        belowZero: accounts.filter((account) => account.balance < 0).length,
       }),
     );
     when("/settings/users", listUsers, (users) => add({ users: users.length }));
@@ -80,7 +79,6 @@ export default function SettingsHome() {
     when("/settings/payment-methods", listPaymentMethods, (methods) =>
       add({ methodsOn: methods.filter((method) => method.status === "active").length }),
     );
-    when("/settings/audit-log", listAuditEntries, (list) => setAuditCount(list.length));
   }, [me, canOpen]);
 
   const tiles: Tile[] = [
@@ -146,14 +144,9 @@ export default function SettingsHome() {
       icon: "transfer",
       name: "Transfer",
       description: "See what is in each account and move money between them.",
-      detail: `${formatPrice(counts.total)} across all accounts`,
-    },
-    {
-      href: "/settings/audit-log",
-      icon: "history",
-      name: "Audit log",
-      description: "Every action, who did it, when and from where, and what changed.",
-      detail: `${auditCount} entries`,
+      detail:
+        `${formatPrice(counts.total)} across all accounts` +
+        (counts.belowZero > 0 ? ` · ${counts.belowZero} below ₹0, check entries` : ""),
     },
     {
       href: "/settings/payment-methods",

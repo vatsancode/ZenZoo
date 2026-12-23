@@ -1,11 +1,21 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Chips, Input, Modal, Select, Sheet, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Button,
+  Chips,
+  Input,
+  Modal,
+  NumberInput,
+  Select,
+  Sheet,
+  textStyle,
+} from "@zenzoo/ui-web";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatPrice } from "../../lib/stock-display";
 import { MOVEMENT_ACTIONS, NEW_BATCH_ID, type Batch, type MovementAction } from "./stock-history";
-import { priceProblem, quantityProblem, toPrice } from "./stock-validation";
+import { quantityProblem, toPrice, unitCostProblem } from "./stock-validation";
 import type { Unit } from "./stocks";
 import FormField from "../../components/FormField";
 import { useSingleFlight } from "../../lib/useSingleFlight";
@@ -27,8 +37,8 @@ interface RecordMovementSheetProps {
   /** Every batch of this item, newest first - including ones that have run out. */
   batches: Batch[];
   unit: Unit;
-  /** Cost per unit assumed for a brand-new batch. */
-  newBatchUnitCost: number;
+  /** The cost of the item's most recent batch, to start a new batch's cost with; null when there is none. */
+  newBatchUnitCost: number | null;
   /** Returns an error message to show inline, or null/void on success. */
   onSubmit: (input: MovementInput) => string | null | void | Promise<string | null | void>;
 }
@@ -121,11 +131,11 @@ export default function RecordMovementSheet({
   const batch = newBatchChosen ? undefined : batches.find((row) => row.id === batchId);
   // Where the quantity lands: an existing batch, or a new one that starts empty.
   const before = newBatchChosen ? 0 : batch?.remaining;
-  const purchasePriceError = newBatchChosen ? priceProblem(purchasePrice) : null;
-  // A new batch costs what was typed, or the item's usual purchase price if left blank.
+  // A new batch needs its own cost, at least ₹1: blank would have saved it at ₹0.
+  const purchasePriceError = newBatchChosen ? unitCostProblem(purchasePrice) : null;
   const unitCost = newBatchChosen
-    ? purchasePrice.trim() === ""
-      ? newBatchUnitCost
+    ? purchasePriceError
+      ? undefined
       : toPrice(purchasePrice)
     : batch?.unitCost;
   const quantityNumber = Number(quantity);
@@ -303,7 +313,8 @@ export default function RecordMovementSheet({
                     setAction(next as MovementAction);
                     setBatchId(defaultBatchFor(next as MovementAction));
                     setQuantity("");
-                    setPurchasePrice("");
+                    // Start with the latest batch's cost; it can be changed.
+                    setPurchasePrice(newBatchUnitCost === null ? "" : String(newBatchUnitCost));
                   }}
                 />
                 {actionInfo ? (
@@ -348,6 +359,7 @@ export default function RecordMovementSheet({
                   display: "grid",
                   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                   columnGap: spacing[3],
+                  rowGap: spacing[6],
                   alignItems: "start",
                 }}
               >
@@ -355,20 +367,20 @@ export default function RecordMovementSheet({
                   id="movement-quantity"
                   label={
                     action === "count"
-                      ? `COUNTED NOW (${unit.toUpperCase()})`
+                      ? `COUNTED IN THIS BATCH (${unit.toUpperCase()})`
                       : `HOW MANY (${unit.toUpperCase()})`
                   }
                   span={newBatchChosen ? 1 : 2}
                   error={touched ? quantityError : null}
                 >
-                  <Input
+                  <NumberInput
                     id="movement-quantity"
-                    inputMode="decimal"
+                    decimals={3}
                     autoComplete="off"
                     placeholder={action === "count" && batch ? String(batch.remaining) : "0"}
                     value={quantity}
                     aria-invalid={touched && quantityError ? true : undefined}
-                    onChange={(event) => setQuantity(event.target.value)}
+                    onChange={setQuantity}
                   />
                 </FormField>
 
@@ -379,14 +391,13 @@ export default function RecordMovementSheet({
                     span={1}
                     error={touched ? purchasePriceError : null}
                   >
-                    <Input
+                    <NumberInput
                       id="movement-purchase-price"
-                      inputMode="decimal"
                       autoComplete="off"
-                      placeholder={String(newBatchUnitCost)}
+                      placeholder="At least 1"
                       value={purchasePrice}
                       aria-invalid={touched && purchasePriceError ? true : undefined}
-                      onChange={(event) => setPurchasePrice(event.target.value)}
+                      onChange={setPurchasePrice}
                     />
                   </FormField>
                 ) : null}

@@ -6,6 +6,7 @@ import { rememberPaymentNames } from "../../lib/payment-options";
 import { cartTotals, tillUnits, type CartLine, type Sale, type SellableUnit } from "../sales/sales";
 import { formatPrice } from "../../lib/stock-display";
 import { createSale, type CreateSaleInput } from "../../lib/sales";
+import { newId } from "../../lib/newId";
 import { listTillItems, listTillPaymentOptions, type TillPaymentOptions } from "../../lib/till";
 import {
   creditOf,
@@ -61,6 +62,8 @@ function describeChanges(cart: CartLine[], fresh: SellableUnit[]): string[] {
  */
 export function usePosSale() {
   const [units, setUnits] = useState<SellableUnit[]>([]);
+  // Whether the products have arrived yet, so an empty list isn't mistaken for having none.
+  const [unitsState, setUnitsState] = useState<"loading" | "failed" | "ready">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [paymentOptions, setPaymentOptions] = useState<TillPaymentOptions | null>(null);
   // What changed in the cart when the server said the prices or stock had moved on.
@@ -87,13 +90,15 @@ export function usePosSale() {
   async function loadItems(): Promise<SellableUnit[]> {
     const fresh = tillUnits(await listTillItems());
     setUnits(fresh);
+    setUnitsState("ready");
     return fresh;
   }
 
   useEffect(() => {
-    loadItems().catch((reason: unknown) =>
-      setLoadError(reason instanceof Error ? reason.message : "Couldn't load the catalogue."),
-    );
+    loadItems().catch((reason: unknown) => {
+      setUnitsState("failed");
+      setLoadError(reason instanceof Error ? reason.message : "Couldn't load the catalogue.");
+    });
     listTillPaymentOptions()
       .then((options) => {
         rememberPaymentNames(options.methods, options.accounts);
@@ -189,7 +194,7 @@ export function usePosSale() {
       payments,
     };
     const key = JSON.stringify(order);
-    if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
+    if (attempt.current?.key !== key) attempt.current = { key, id: newId() };
 
     const result = await createSale({ ...order, id: attempt.current.id });
     if (!result.ok) {
@@ -257,6 +262,7 @@ export function usePosSale() {
 
   return {
     units,
+    unitsState,
     loadError,
     paymentOptions,
     changes,

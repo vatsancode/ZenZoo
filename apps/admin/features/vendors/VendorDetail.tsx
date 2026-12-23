@@ -1,10 +1,21 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, LoadError, Notice, Switch, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Button,
+  Card,
+  LoadError,
+  Notice,
+  Switch,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAccess } from "../../lib/access";
+import { formatDate, formatPrice } from "../../lib/stock-display";
 import { useSingleFlight } from "../../lib/useSingleFlight";
+import { getPurchasesSummary, type PurchasesSummary } from "../purchases/purchases";
 import {
   editVendor,
   getVendor,
@@ -21,13 +32,20 @@ import VendorSheet from "./VendorSheet";
 
 export default function VendorDetail({ vendorId }: { vendorId: string }) {
   const { colors, spacing } = useTheme();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
   // undefined while loading, null when there is no such vendor. Opened from the list, it starts
   // from the copy the list already has, so the page shows at once while the fresh copy loads.
   const [vendor, setVendor] = useState<Vendor | null | undefined>(() => lastSeenVendor(vendorId));
   // Every vendor, so editing here warns about a repeated name or GSTIN just as the list does.
   // Only fetched once Edit is opened - just looking at a vendor needs nothing but that vendor.
   const [vendors, setVendors] = useState<Vendor[]>([]);
-  const canEdit = useAccess().can("vendors", "edit");
+  const { can } = useAccess();
+  const canEdit = can("vendors", "edit");
+  // The figures come from Purchases, so only a role that can see those gets them.
+  const canSeePurchases = can("purchases", "view");
+  // undefined while loading, null when they couldn't be loaded.
+  const [purchases, setPurchases] = useState<PurchasesSummary | null | undefined>(undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -51,6 +69,23 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!canSeePurchases) return;
+    let current = true;
+    setPurchases(undefined);
+    // Only this vendor's totals; drafts and cancelled purchases are left out on the server.
+    getPurchasesSummary({ supplierId: vendorId })
+      .then((summary) => {
+        if (current) setPurchases(summary);
+      })
+      .catch(() => {
+        if (current) setPurchases(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [canSeePurchases, vendorId]);
 
   useEffect(() => {
     if (!editOpen) return;
@@ -130,6 +165,14 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
     },
   ];
 
+  const emptyHint =
+    purchases === undefined
+      ? "Loading..."
+      : purchases === null
+        ? "Couldn't load the purchases"
+        : "No purchases yet";
+  const hasBought = (purchases?.purchases ?? 0) > 0;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
       <PageHeader
@@ -137,9 +180,14 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
         subtitle={vendor.status === "active" ? "Active vendor" : "Archived vendor"}
         backHref="/vendors"
         backLabel="Back to vendors"
+        actionBelow
         action={
           canEdit ? (
-            <Button variant="primary" onClick={() => setEditOpen(true)}>
+            <Button
+              variant="primary"
+              onClick={() => setEditOpen(true)}
+              style={isMobile ? { width: "100%" } : undefined}
+            >
               Edit vendor
             </Button>
           ) : undefined
@@ -157,19 +205,33 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
         />
       ) : null}
 
-      {/* No purchases exist yet, so these stay empty until that data does. */}
-      <StatRow>
-        <StatTile label="Total purchases" value="-" hint="No purchases yet" />
-        <StatTile label="Amount spent" value="-" hint="No purchases yet" />
-        <StatTile label="Last purchase" value="-" hint="No purchases yet" />
-      </StatRow>
+      {canSeePurchases ? (
+        <StatRow>
+          <StatTile
+            label="Total purchases"
+            value={hasBought ? purchases!.purchases : "-"}
+            hint={hasBought ? "Without drafts and cancelled" : emptyHint}
+          />
+          <StatTile
+            label="Amount spent"
+            value={hasBought ? formatPrice(purchases!.spent) : "-"}
+            hint={hasBought ? "Purchase totals, paid or not" : emptyHint}
+          />
+          <StatTile
+            label="Last purchase"
+            value={hasBought ? formatDate(purchases!.lastDate!) : "-"}
+            hint={hasBought ? undefined : emptyHint}
+          />
+        </StatRow>
+      ) : null}
 
-      <Card>
+      <Card style={isMobile ? { padding: spacing[4] } : undefined}>
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: spacing[3],
             marginBottom: spacing[6],
           }}
         >
@@ -201,9 +263,14 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            // Four across on desktop and a wide tablet, two on a narrow one, one on a phone.
+            gridTemplateColumns: isMobile
+              ? "minmax(0, 1fr)"
+              : screen === "tablet"
+                ? "repeat(auto-fit, minmax(220px, 1fr))"
+                : "repeat(4, minmax(0, 1fr))",
             columnGap: spacing[6],
-            rowGap: spacing[6],
+            rowGap: isMobile ? spacing[4] : spacing[6],
           }}
         >
           {facts.map((fact) => (
@@ -217,7 +284,14 @@ export default function VendorDetail({ vendorId }: { vendorId: string }) {
               >
                 {fact.label}
               </div>
-              <div style={{ ...textStyle("body"), color: colors.ink, marginTop: spacing[2] }}>
+              <div
+                style={{
+                  ...textStyle("body"),
+                  color: colors.ink,
+                  marginTop: isMobile ? spacing[1] : spacing[2],
+                  overflowWrap: screen === "desktop" ? undefined : "anywhere",
+                }}
+              >
                 {fact.value}
               </div>
             </div>

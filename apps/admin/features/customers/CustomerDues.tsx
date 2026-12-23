@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Card, textStyle } from "@zenzoo/ui-web";
+import { Button, Card, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import type { DueEntry } from "../sales/sales";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 
@@ -18,6 +18,7 @@ export default function CustomerDues({
   onRecord?: () => void;
 }) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
 
   return (
     <Card style={{ display: "flex", flexDirection: "column" }}>
@@ -26,6 +27,7 @@ export default function CustomerDues({
           display: "flex",
           alignItems: "flex-start",
           justifyContent: "space-between",
+          flexWrap: isMobile ? "wrap" : undefined,
           gap: spacing[4],
           marginBottom: spacing[5],
         }}
@@ -37,7 +39,12 @@ export default function CustomerDues({
           </div>
         </div>
         {owed > 0 && onRecord ? (
-          <Button type="button" variant="primary" onClick={onRecord}>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={onRecord}
+            style={isMobile ? { flex: "1 1 auto" } : undefined}
+          >
             Collect payment
           </Button>
         ) : null}
@@ -67,15 +74,22 @@ export default function CustomerDues({
               key={`${entry.kind}-${entry.reference}`}
               style={{
                 display: "grid",
-                gridTemplateColumns: "96px minmax(0, 1fr) auto",
+                gridTemplateColumns: isMobile ? "minmax(0, 1fr) auto" : "96px minmax(0, 1fr) auto",
                 columnGap: spacing[4],
+                ...(isMobile ? { rowGap: spacing[1], paddingBlock: spacing[3] } : null),
                 alignItems: "center",
                 minHeight: 60,
                 borderTop: index === 0 ? `1px solid ${colors.border}` : "none",
                 borderBottom: `1px solid ${colors.border}`,
               }}
             >
-              <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+              <span
+                style={{
+                  ...textStyle("dataSmall"),
+                  color: colors.inkMuted,
+                  gridColumn: isMobile ? "1 / -1" : undefined,
+                }}
+              >
                 {formatDate(entry.date)}
               </span>
               <div style={{ minWidth: 0 }}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, IconButton, Input, Modal, Switch, textStyle } from "@zenzoo/ui-web";
+import { Button, IconButton, Input, Modal, Switch, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import FormSection from "../../components/FormSection";
@@ -62,7 +62,11 @@ export default function ServiceSetupFields({
   }, [picking]);
   // Going back to one price for everyone throws the employees' terms away, so it is asked first.
   const [confirmingReset, setConfirmingReset] = useState(false);
-  const columns = `minmax(0, 1fr) 130px 110px ${REMOVE_WIDTH}px`;
+  // On a phone each employee is a block: the name and the remove button, then price and time.
+  const isMobile = useScreenSize() === "mobile";
+  const columns = isMobile
+    ? "repeat(2, minmax(0, 1fr))"
+    : `minmax(0, 1fr) 130px 110px ${REMOVE_WIDTH}px`;
 
   const added = employees.filter((employee) => value.rows[employee.id]?.on);
   // Only the people not added yet can be picked from the list.
@@ -216,7 +220,7 @@ export default function ServiceSetupFields({
                 <>
                   <div
                     style={{
-                      display: "grid",
+                      display: isMobile ? "none" : "grid",
                       gridTemplateColumns: columns,
                       columnGap: spacing[4],
                       alignItems: "center",
@@ -239,13 +243,22 @@ export default function ServiceSetupFields({
                         style={{
                           display: "grid",
                           gridTemplateColumns: columns,
-                          columnGap: spacing[4],
+                          columnGap: isMobile ? spacing[3] : spacing[4],
+                          rowGap: isMobile ? spacing[2] : undefined,
+                          padding: isMobile ? `${spacing[3]}px 0` : undefined,
                           alignItems: "center",
                           minHeight: 76,
                           borderTop: `1px solid ${colors.border}`,
                         }}
                       >
-                        <span style={{ ...textStyle("body"), color: colors.ink, minWidth: 0 }}>
+                        <span
+                          style={{
+                            ...textStyle("body"),
+                            color: colors.ink,
+                            minWidth: 0,
+                            order: isMobile ? -2 : undefined,
+                          }}
+                        >
                           {employee.name}
                           <span
                             style={{
@@ -257,6 +270,17 @@ export default function ServiceSetupFields({
                             {employee.jobRole}
                           </span>
                         </span>
+                        {isMobile
+                          ? ["PRICE (₹)", "TIME (MIN)"].map((label) => (
+                              <span
+                                key={label}
+                                aria-hidden="true"
+                                style={{ ...textStyle("caption"), color: colors.inkMuted }}
+                              >
+                                {label}
+                              </span>
+                            ))
+                          : null}
                         <Input
                           inputMode="decimal"
                           autoComplete="off"
@@ -286,11 +310,17 @@ export default function ServiceSetupFields({
                               setRow(employee.id, { minutes: event.target.value });
                           }}
                         />
-                        <IconButton
-                          icon="close"
-                          label={`Remove ${employee.name}`}
-                          onClick={() => removeProvider(employee.id)}
-                        />
+                        <span
+                          style={
+                            isMobile ? { order: -1, justifySelf: "end" } : { display: "contents" }
+                          }
+                        >
+                          <IconButton
+                            icon="close"
+                            label={`Remove ${employee.name}`}
+                            onClick={() => removeProvider(employee.id)}
+                          />
+                        </span>
                       </div>
                     );
                   })}
@@ -310,6 +340,7 @@ export default function ServiceSetupFields({
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: spacing[3],
+                    ...(isMobile ? { flexWrap: "wrap", whiteSpace: "nowrap" } : null),
                   }}
                 >
                   {addable.length === 0 ? (

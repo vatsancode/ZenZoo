@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, DatePicker, Icon, textStyle } from "@zenzoo/ui-web";
+import { Button, DatePicker, Icon, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import {
   describeRange,
@@ -19,6 +19,7 @@ interface DateRangePickerProps {
 /** A date range button that opens quick presets on the left and a custom From / To on the right. */
 export default function DateRangePicker({ value, onChange }: DateRangePickerProps) {
   const { colors, radius, spacing, elevation } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(value.from);
   const [to, setTo] = useState(value.to);
@@ -61,7 +62,7 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
           : null;
 
   return (
-    <div ref={rootRef} style={{ position: "relative" }}>
+    <div ref={rootRef} style={{ position: "relative", width: isMobile ? "100%" : undefined }}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -72,6 +73,7 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
           display: "inline-flex",
           alignItems: "center",
           gap: spacing[3],
+          width: isMobile ? "100%" : undefined,
           height: 44,
           paddingInline: spacing[5],
           border: `1px solid ${open ? colors.accent : colors.border}`,
@@ -89,6 +91,7 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
           aria-hidden="true"
           style={{
             display: "inline-flex",
+            marginLeft: isMobile ? "auto" : undefined,
             color: colors.inkMuted,
             transform: open ? "rotate(90deg)" : "rotate(-90deg)",
             transition: "transform 120ms ease",
@@ -107,10 +110,11 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
             top: "calc(100% + 4px)",
             right: 0,
             zIndex: 20,
-            width: 520,
+            width: isMobile ? "100%" : 520,
             maxWidth: "calc(100vw - 32px)",
             display: "grid",
-            gridTemplateColumns: "190px minmax(0, 1fr)",
+            // On a phone the presets sit above the custom dates.
+            gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "190px minmax(0, 1fr)",
             backgroundColor: colors.surfaceRaised,
             borderRadius: radius.lg,
             boxShadow: elevation.md.web,
@@ -119,11 +123,19 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
         >
           <div
             style={{
-              display: "flex",
-              flexDirection: "column",
+              ...(isMobile
+                ? {
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    borderBottom: `1px solid ${colors.border}`,
+                  }
+                : {
+                    display: "flex",
+                    flexDirection: "column",
+                    borderRight: `1px solid ${colors.border}`,
+                  }),
               gap: spacing[1],
               padding: spacing[3],
-              borderRight: `1px solid ${colors.border}`,
             }}
           >
             {presets.map((preset) => {
@@ -162,8 +174,8 @@ export default function DateRangePicker({ value, onChange }: DateRangePickerProp
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: spacing[5],
-              padding: spacing[5],
+              gap: isMobile ? spacing[4] : spacing[5],
+              padding: isMobile ? spacing[4] : spacing[5],
             }}
           >
             <div style={{ ...textStyle("headline"), color: colors.ink }}>Custom range</div>

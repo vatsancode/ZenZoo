@@ -1,7 +1,17 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Card, Chips, IconButton, Input, Select, Switch, textStyle } from "@zenzoo/ui-web";
+import {
+  Button,
+  Card,
+  Chips,
+  IconButton,
+  Input,
+  Select,
+  Switch,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAccess } from "../../lib/access";
 import { ON_ACCOUNT } from "../../lib/payment-options";
@@ -102,6 +112,11 @@ export default function PosCheckout({
 }: PosCheckoutProps) {
   const { colors, radius, spacing } = useTheme();
   const canSell = useAccess().can("pos", "edit");
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isMobile = screen === "mobile";
+  // dvh leaves out a phone or tablet browser's own bars, which 100vh would hide the button behind.
+  const screenHeight = isDesktop ? "100vh" : "100dvh";
   const [customerId, setCustomerId] = useState(WALK_IN);
   // What was typed into "Add new customer" while the quick-add popup is open; null when closed.
   const [newCustomer, setNewCustomer] = useState<string | null>(null);
@@ -137,6 +152,9 @@ export default function PosCheckout({
       : 0;
   const payNow = money(totals.total - creditUsed);
   const coveredByCredit = hasLines && creditUsed > 0 && payNow === 0;
+  // A bill that comes to nothing (say a 100% discount) has no payment to choose or send.
+  const freeBill = hasLines && totals.total === 0;
+  const noPayment = freeBill || coveredByCredit;
 
   // What each line is for: a typed amount, or on the last line whatever is still left.
   const typedOthers = (index: number) =>
@@ -176,7 +194,7 @@ export default function PosCheckout({
 
   // The first thing still wrong with the payment, in the order the panel reads.
   function problemWithPayment(): string | null {
-    if (coveredByCredit) return null;
+    if (noPayment) return null;
     // One balance means owing and holding credit cancel out, so anything put on account would
     // quietly use the credit up. Make the cashier use it first so the bill says what happened.
     if (onAccount > 0 && money(balance - creditUsed) > 0) {
@@ -263,7 +281,7 @@ export default function PosCheckout({
       const failure = await onComplete({
         customerId: customer?.id,
         customerName: customer?.name ?? "Walk-in customer",
-        payments: coveredByCredit
+        payments: noPayment
           ? []
           : money_.map(({ line, amount }) => ({
               method: line.method,
@@ -276,8 +294,8 @@ export default function PosCheckout({
                   ? typed(line.tendered)!
                   : undefined,
             })),
-        dueAmount: coveredByCredit ? 0 : onAccount,
-        changeGiven: coveredByCredit ? 0 : changeGiven,
+        dueAmount: noPayment ? 0 : onAccount,
+        changeGiven: noPayment ? 0 : changeGiven,
         billValue,
         billType,
         creditUsed,
@@ -358,7 +376,7 @@ export default function PosCheckout({
               display: "flex",
               flexDirection: "column",
               gap: spacing[4],
-              padding: spacing[5],
+              padding: isDesktop ? spacing[5] : spacing[4],
               backgroundColor: colors.surfaceSunken,
               borderRadius: radius.lg,
             }}
@@ -374,6 +392,7 @@ export default function PosCheckout({
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: spacing[3],
+                flexWrap: isDesktop ? undefined : "wrap",
               }}
             >
               <label
@@ -382,7 +401,14 @@ export default function PosCheckout({
               >
                 Bill discount
               </label>
-              <div style={{ display: "flex", alignItems: "center", gap: spacing[2] }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: spacing[2],
+                  marginLeft: isDesktop ? undefined : "auto",
+                }}
+              >
                 {totals.billDiscount > 0 ? (
                   <span style={{ ...textStyle("footnote"), color: colors.success }}>
                     - {formatPrice(totals.billDiscount)}
@@ -516,9 +542,9 @@ export default function PosCheckout({
         </div>
       ) : null}
 
-      {coveredByCredit ? (
+      {noPayment ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-          Paid in full with store credit. No money to take.
+          {freeBill ? "Nothing to pay." : "Paid in full with store credit. No money to take."}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
@@ -705,7 +731,7 @@ export default function PosCheckout({
           ? "Saving the sale..."
           : coveredByCredit
             ? "Complete sale · paid by store credit"
-            : onAccount > 0 && takenNow === 0
+            : !noPayment && onAccount > 0 && takenNow === 0
               ? `Complete sale · ${formatPrice(onAccount)} on account`
               : `Complete sale · ${formatPrice(payNow)}`}
       </Button>
@@ -725,7 +751,7 @@ export default function PosCheckout({
           </span>
         ) : missing && hasLines ? (
           missing
-        ) : onAccount > 0 && takenNow > 0 ? (
+        ) : !noPayment && onAccount > 0 && takenNow > 0 ? (
           `${formatPrice(takenNow)} now, ${formatPrice(onAccount)} on account`
         ) : (
           ""
@@ -742,6 +768,37 @@ export default function PosCheckout({
     overflowY: "auto",
   } as const;
 
+  // On a phone the page itself scrolls, and the button rests along the bottom of the screen.
+  if (isMobile && !bill) {
+    return (
+      <>
+        <Card
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: spacing[6],
+            padding: spacing[4],
+          }}
+        >
+          {content}
+        </Card>
+        <div
+          style={{
+            position: "sticky",
+            bottom: 0,
+            zIndex: 5,
+            margin: "0 calc(-1 * var(--page-padding)) calc(-1 * var(--page-padding))",
+            padding: `${spacing[3]}px var(--page-padding)`,
+            borderTop: `1px solid ${colors.border}`,
+            backgroundColor: colors.surfaceRaised,
+          }}
+        >
+          {footer}
+        </div>
+      </>
+    );
+  }
+
   return bill ? (
     // In the popup: the screen less the popup's padding and heading.
     <div
@@ -749,7 +806,7 @@ export default function PosCheckout({
         display: "flex",
         flexDirection: "column",
         gap: spacing[6],
-        maxHeight: `calc(100vh - ${spacing[8] * 4 + 64}px)`,
+        maxHeight: `calc(${screenHeight} - ${spacing[8] * 4 + 64}px)`,
       }}
     >
       <div style={{ ...scrollArea, gap: spacing[6], padding: spacing[1] }}>{content}</div>
@@ -764,7 +821,7 @@ export default function PosCheckout({
         position: "sticky",
         top: spacing[6],
         // The screen less the page's padding and heading, so the button shows before any scrolling.
-        maxHeight: `calc(100vh - ${spacing[10] * 2 + spacing[6] + 40}px)`,
+        maxHeight: `calc(${screenHeight} - ${spacing[10] * 2 + spacing[6] + 40}px)`,
       }}
     >
       <div style={{ ...scrollArea, gap: spacing[8], padding: spacing[6] }}>{content}</div>

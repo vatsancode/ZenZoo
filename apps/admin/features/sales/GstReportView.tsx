@@ -1,7 +1,16 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Card, LoadError, Select, Skeleton, Table, textStyle } from "@zenzoo/ui-web";
+import {
+  Button,
+  Card,
+  LoadError,
+  Select,
+  Skeleton,
+  Table,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageHeader from "../../components/PageHeader";
 import StatTile, { StatRow } from "../../components/StatTile";
@@ -25,9 +34,24 @@ function recentMonths(): { value: string; label: string }[] {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   const { colors, spacing } = useTheme();
+  // On a phone the rows bring their own side space, so the card around them adds none.
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const padding = isMobile
+    ? `${spacing[4]}px 0 0`
+    : screen === "tablet"
+      ? `${spacing[5]}px ${spacing[2]}px`
+      : undefined;
   return (
-    <Card>
-      <div style={{ ...textStyle("headline"), color: colors.ink, marginBottom: spacing[4] }}>
+    <Card style={padding ? { padding } : undefined}>
+      <div
+        style={{
+          ...textStyle("headline"),
+          color: colors.ink,
+          marginBottom: isMobile ? 0 : spacing[4],
+          paddingInline: isMobile ? spacing[4] : screen === "tablet" ? spacing[3] : undefined,
+        }}
+      >
         {title}
       </div>
       {children}
@@ -38,6 +62,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /** A store's GST for one month: totals, by rate, by HSN, and every bill and return. */
 export default function GstReportView() {
   const { colors, spacing } = useTheme();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isTablet = screen === "tablet";
   const months = useMemo(recentMonths, []);
   const [month, setMonth] = useState(months[0]!.value);
   const [report, setReport] = useState<GstReport | null>(null);
@@ -73,9 +100,10 @@ export default function GstReportView() {
         }
         backHref="/sales"
         backLabel="Back to sales"
+        actionBelow
         action={
           <div style={{ display: "flex", gap: spacing[3], alignItems: "center" }}>
-            <div style={{ width: 200 }}>
+            <div style={isMobile ? { flex: 1, minWidth: 0 } : { width: 200 }}>
               <Select
                 id="gst-month"
                 options={months}
@@ -123,7 +151,12 @@ export default function GstReportView() {
                   rows={report.rates}
                   getRowKey={(row) => String(row.rate)}
                   columns={[
-                    { key: "rate", header: "Rate", render: (row) => `${row.rate}%` },
+                    {
+                      key: "rate",
+                      header: "Rate",
+                      phone: "title",
+                      render: (row) => `${row.rate}%`,
+                    },
                     {
                       key: "sold",
                       header: "Sold (taxable)",
@@ -165,7 +198,12 @@ export default function GstReportView() {
                   rows={report.hsn}
                   getRowKey={(row) => row.hsn ?? "none"}
                   columns={[
-                    { key: "hsn", header: "HSN", render: (row) => row.hsn ?? "No HSN" },
+                    {
+                      key: "hsn",
+                      header: "HSN",
+                      phone: "title",
+                      render: (row) => row.hsn ?? "No HSN",
+                    },
                     {
                       key: "qty",
                       header: "Quantity",
@@ -188,16 +226,49 @@ export default function GstReportView() {
                   rows={report.bills}
                   getRowKey={(row) => `${row.kind}:${row.number ?? ""}:${row.day}`}
                   columns={[
-                    { key: "day", header: "Date", render: (row) => formatDate(row.day) },
+                    // On a tablet the date sits under the number, so every column fits.
+                    ...(isTablet
+                      ? []
+                      : [
+                          {
+                            key: "day",
+                            header: "Date",
+                            render: (row: GstReport["bills"][number]) => formatDate(row.day),
+                          },
+                        ]),
                     {
                       key: "number",
                       header: "Number",
-                      render: (row) =>
-                        row.kind === "return"
-                          ? `${row.number ?? "Return"} (for ${row.saleNumber ?? "a sale"})`
-                          : (row.number ?? "Sale"),
+                      phone: "title",
+                      render: (row) => {
+                        const number =
+                          row.kind === "return"
+                            ? `${row.number ?? "Return"} (for ${row.saleNumber ?? "a sale"})`
+                            : (row.number ?? "Sale");
+                        if (!isTablet) return number;
+                        return (
+                          <>
+                            {number}
+                            <span
+                              style={{
+                                ...textStyle("footnote"),
+                                color: colors.inkMuted,
+                                display: "block",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {formatDate(row.day)}
+                            </span>
+                          </>
+                        );
+                      },
                     },
-                    { key: "customer", header: "Customer", render: (row) => row.customer },
+                    {
+                      key: "customer",
+                      header: "Customer",
+                      phone: "subtitle",
+                      render: (row) => row.customer,
+                    },
                     {
                       key: "taxable",
                       header: "Taxable",
@@ -219,6 +290,7 @@ export default function GstReportView() {
                     {
                       key: "total",
                       header: "Total",
+                      phone: "aside",
                       align: "right",
                       render: (row) => money(row.total),
                     },

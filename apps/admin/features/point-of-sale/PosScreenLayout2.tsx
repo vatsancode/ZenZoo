@@ -1,13 +1,14 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { IconButton, Modal, textStyle } from "@zenzoo/ui-web";
+import { IconButton, Modal, Sheet, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import type { DiscountType } from "../sales/sales";
 import PosBillBar from "./PosBillBar";
 import PosCartPanel from "./PosCartPanel";
 import PosCheckout from "./PosCheckout";
 import PosNotices from "./PosNotices";
+import PosPhoneBar from "./PosPhoneBar";
 import PosProductGrid from "./PosProductGrid";
 import PosSaleComplete from "./PosSaleComplete";
 import { usePosSale } from "./usePosSale";
@@ -15,7 +16,8 @@ import { usePosSale } from "./usePosSale";
 /**
  * The point of sale, layout 2: the whole catalogue as tiles to tap, narrowed by chips, the cart
  * beside it, and a bar along the bottom with the bill. "Complete sale" opens the customer and
- * payment step, where a bill can be paid one way or split across several.
+ * payment step, where a bill can be paid one way or split across several. On a phone the tiles take
+ * the whole width, and the cart and its bill open from the bar.
  */
 export default function PosScreenLayout2() {
   const { colors, spacing } = useTheme();
@@ -23,6 +25,10 @@ export default function PosScreenLayout2() {
   const [billValue, setBillValue] = useState("");
   const [billType, setBillType] = useState<DiscountType>("amount");
   const [checkingOut, setCheckingOut] = useState(false);
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  // Phone only: the cart is open over the tiles.
+  const [cartOpen, setCartOpen] = useState(false);
 
   // Once the sale is saved the receipt takes over, and the next sale starts without a discount.
   useEffect(() => {
@@ -36,14 +42,36 @@ export default function PosScreenLayout2() {
     }
   }, [sale.lines.length]);
 
+  function checkout() {
+    setCartOpen(false);
+    setCheckingOut(true);
+  }
+
+  const cart = {
+    billValue,
+    billType,
+    lines: sale.lines,
+    onLineChange: sale.changeLine,
+    onRemove: sale.removeLine,
+    onClear: sale.clearLines,
+  };
+  const billBar = {
+    lines: sale.lines,
+    billValue,
+    billType,
+    onBillValueChange: setBillValue,
+    onBillTypeChange: setBillType,
+    onCheckout: checkout,
+  };
+
   return (
     <div
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: spacing[6],
+        gap: isMobile ? spacing[4] : spacing[6],
         // Fill the screen, so the bill bar rests at the bottom even when there are few products.
-        minHeight: `calc(100vh - ${spacing[10] * 2}px)`,
+        minHeight: `calc(${screen === "desktop" ? "100vh" : "100dvh"} - 2 * var(--page-padding) - var(--app-top-bar))`,
       }}
     >
       <h1 style={{ ...textStyle("title1"), margin: 0 }}>Point of Sale</h1>
@@ -51,7 +79,12 @@ export default function PosScreenLayout2() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(0, 1fr) 400px",
+          gridTemplateColumns:
+            screen === "desktop"
+              ? "minmax(0, 1fr) 400px"
+              : isMobile
+                ? "minmax(0, 1fr)"
+                : "minmax(0, 1fr) clamp(320px, 36%, 400px)",
           gap: spacing[6],
           alignItems: "start",
         }}
@@ -67,32 +100,53 @@ export default function PosScreenLayout2() {
             change={sale.change}
             onDismiss={sale.dismissFinished}
           />
-          <PosProductGrid units={sale.units} inCart={sale.inCart} onAdd={sale.addToCart} />
-        </div>
-
-        <div style={{ position: "sticky", top: spacing[6] }}>
-          <PosCartPanel
-            billValue={billValue}
-            billType={billType}
-            lines={sale.lines}
-            onLineChange={sale.changeLine}
-            onRemove={sale.removeLine}
-            onClear={sale.clearLines}
+          <PosProductGrid
+            units={sale.units}
+            loadState={sale.unitsState}
+            inCart={sale.inCart}
+            onAdd={sale.addToCart}
           />
         </div>
+
+        {isMobile ? null : (
+          <div style={{ position: "sticky", top: spacing[6] }}>
+            <PosCartPanel {...cart} />
+          </div>
+        )}
       </div>
 
       {/* Sticky here, not on the bar: a wrapper only as tall as the bar leaves it no room to stick. */}
-      <div style={{ marginTop: "auto", position: "sticky", bottom: spacing[6], zIndex: 5 }}>
-        <PosBillBar
-          lines={sale.lines}
-          billValue={billValue}
-          billType={billType}
-          onBillValueChange={setBillValue}
-          onBillTypeChange={setBillType}
-          onCheckout={() => setCheckingOut(true)}
-        />
-      </div>
+      {isMobile ? (
+        <div
+          style={{
+            position: "sticky",
+            bottom: 0,
+            zIndex: 5,
+            margin: "auto calc(-1 * var(--page-padding)) calc(-1 * var(--page-padding))",
+          }}
+        >
+          <PosPhoneBar
+            lines={sale.lines}
+            billValue={billValue}
+            billType={billType}
+            onOpenCart={() => setCartOpen(true)}
+            onCheckout={checkout}
+          />
+        </div>
+      ) : (
+        <div style={{ marginTop: "auto", position: "sticky", bottom: spacing[6], zIndex: 5 }}>
+          <PosBillBar {...billBar} />
+        </div>
+      )}
+
+      <Sheet
+        open={isMobile && cartOpen}
+        onClose={() => setCartOpen(false)}
+        title="Cart"
+        footer={sale.lines.length > 0 ? <PosBillBar {...billBar} stacked /> : undefined}
+      >
+        <PosCartPanel {...cart} plain />
+      </Sheet>
 
       <Modal open={checkingOut} onClose={() => setCheckingOut(false)}>
         <div style={{ width: 480, maxWidth: "100%" }}>

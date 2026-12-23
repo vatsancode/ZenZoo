@@ -46,7 +46,8 @@ export interface CartLine {
 }
 
 export type { Customer } from "../../lib/customers";
-export { getSale, listSales } from "../../lib/sales";
+export { getSale, getSalesSummary, listSalesPage } from "../../lib/sales";
+export type { SalesPage, SalesQuery, SalesSummary } from "../../lib/sales";
 export { listCollections } from "../../lib/customers";
 
 export interface SaleLine {
@@ -489,20 +490,8 @@ export interface DueEntry {
   amount: number;
 }
 
-/** What a customer owes: every credit sale, less every payment they have made since. Newest first. */
-export function dueEntries(
-  customerSales: Sale[],
-  customerCollections: DueCollection[],
-): DueEntry[] {
-  const owed: DueEntry[] = customerSales
-    .filter((sale) => (sale.dueAmount ?? 0) > 0)
-    .map((sale) => ({
-      date: sale.date,
-      kind: "credit_sale" as const,
-      reference: sale.number,
-      detail: "Left on account",
-      amount: sale.dueAmount ?? 0,
-    }));
+/** What a customer owes: every sale left on account, less every payment they have made since. Newest first. */
+export function dueEntries(owed: DueEntry[], customerCollections: DueCollection[]): DueEntry[] {
   const paid: DueEntry[] = customerCollections.map((collection) => ({
     date: collection.date,
     kind: "payment" as const,

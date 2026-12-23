@@ -1,19 +1,26 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { DatePicker, Pagination, Select, Table, textStyle, type TableColumn } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import {
+  DatePicker,
+  Pagination,
+  Select,
+  Table,
+  textStyle,
+  useScreenSize,
+  type TableColumn,
+} from "@zenzoo/ui-web";
+import { useNavigate } from "../../lib/useNavigate";
+import { useEffect, useState } from "react";
 import { useAccess } from "../../lib/access";
-import { listCustomerStatement, type StatementEntry } from "../../lib/customers";
-import { datePresets, isoDate } from "../../lib/date-ranges";
+import {
+  getCustomerStatementPage,
+  type StatementEntry,
+  type StatementPage,
+} from "../../lib/customers";
+import { datePresets } from "../../lib/date-ranges";
 import { formatPrice } from "../../lib/stock-display";
 import StatTile, { StatRow } from "../../components/StatTile";
-
-const money = (value: number) => Math.round(value * 100) / 100;
-
-/** The shop's own calendar day an entry was made, as YYYY-MM-DD - what the timeline filter compares. */
-const dayOf = (entry: StatementEntry) => isoDate(new Date(entry.at));
 
 const CUSTOM = "custom";
 
@@ -118,54 +125,55 @@ export default function CustomerStatement({
   refreshKey?: number;
 }) {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
   const { can } = useAccess();
-  const [entries, setEntries] = useState<StatementEntry[] | null>(null);
+  // One page at a time; the server works out the range's balances and totals over every entry.
+  const [result, setResult] = useState<StatementPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   // The timeline: "" means no limit on that side. Both empty is all time.
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-
-  useEffect(() => {
-    setEntries(null);
-    setError(null);
-    listCustomerStatement(customerId)
-      .then(setEntries)
-      .catch((reason: unknown) => {
-        setEntries([]);
-        setError(reason instanceof Error ? reason.message : "Couldn't load the statement.");
-      });
-  }, [customerId, refreshKey]);
-
-  // The server sends oldest first (that is how the balance builds up). Each line's balance is the
-  // real running balance, so it stays right whatever range is showing.
-  const all = useMemo(() => entries ?? [], [entries]);
   const backwards = from !== "" && to !== "" && from > to;
-  const inRange = useMemo(
-    () =>
-      all.filter((entry) => {
-        const day = dayOf(entry);
-        return (from === "" || day >= from) && (to === "" || day <= to);
-      }),
-    [all, from, to],
-  );
-  const newestFirst = useMemo(() => [...inRange].reverse(), [inRange]);
-  const visible = newestFirst.slice((page - 1) * pageSize, page * pageSize);
   const filtering = from !== "" || to !== "";
 
-  // What the account stood at the moment the range starts: the balance after the last entry before it.
-  const before = from === "" ? [] : all.filter((entry) => dayOf(entry) < from);
-  const opening = before.length > 0 ? before[before.length - 1]!.balance : 0;
-  const balance = inRange.length > 0 ? inRange[inRange.length - 1]!.balance : opening;
+  useEffect(() => {
+    setResult(null);
+    setPage(1);
+  }, [customerId]);
 
-  const sumOf = (pick: (entry: StatementEntry) => number) =>
-    money(inRange.reduce((sum, entry) => sum + pick(entry), 0));
-  const cashIn = sumOf((entry) => Math.max(entry.money ?? 0, 0));
-  const cashOut = sumOf((entry) => Math.max(-(entry.money ?? 0), 0));
-  const debits = sumOf((entry) => Math.max(entry.amount, 0));
-  const credits = sumOf((entry) => Math.max(-entry.amount, 0));
+  useEffect(() => {
+    // A start after the end is shown as a message, not asked for.
+    if (backwards) return;
+    let current = true;
+    getCustomerStatementPage(customerId, { from, to }, page, pageSize)
+      .then((next) => {
+        if (!current) return;
+        setResult(next);
+        setError(null);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch((reason: unknown) => {
+        if (current)
+          setError(reason instanceof Error ? reason.message : "Couldn't load the statement.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [customerId, refreshKey, from, to, page, pageSize, backwards]);
+
+  const visible: StatementEntry[] = backwards ? [] : (result?.items ?? []);
+  const total = backwards ? 0 : (result?.total ?? 0);
+  const opening = result?.opening ?? 0;
+  const balance = backwards ? opening : (result?.closing ?? 0);
+  const debits = backwards ? 0 : (result?.debits ?? 0);
+  const credits = backwards ? 0 : (result?.credits ?? 0);
+  const cashIn = backwards ? 0 : (result?.cashIn ?? 0);
+  const cashOut = backwards ? 0 : (result?.cashOut ?? 0);
 
   const presets = datePresets();
   const activePreset = presets.find((range) => range.from === from && range.to === to);
@@ -186,12 +194,14 @@ export default function CustomerStatement({
       key: "when",
       header: "Date and time",
       width: "17%",
+      phone: "subtitle",
       render: (entry) => muted(formatMoment(entry.at)),
     },
     {
       key: "what",
       header: "Entry",
       width: "37%",
+      phone: "title",
       render: (entry) => {
         const { title, detail } = describe(entry);
         return (
@@ -218,7 +228,11 @@ export default function CustomerStatement({
           muted("-")
         ) : (
           <span
-            style={{ ...textStyle("data"), color: entry.money > 0 ? colors.success : colors.ink }}
+            style={{
+              ...textStyle("data"),
+              color: entry.money > 0 ? colors.success : colors.ink,
+              whiteSpace: screen === "desktop" ? undefined : "nowrap",
+            }}
           >
             {entry.money > 0 ? "+ " : "- "}
             {formatPrice(Math.abs(entry.money))}
@@ -269,7 +283,7 @@ export default function CustomerStatement({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: spacing[3] }}>
-        <div style={{ width: 190 }}>
+        <div style={{ width: isMobile ? "100%" : 190 }}>
           <Select
             options={presetOptions}
             value={activePreset?.id ?? (filtering ? CUSTOM : "all")}
@@ -285,7 +299,7 @@ export default function CustomerStatement({
             }}
           />
         </div>
-        <div style={{ width: 170 }}>
+        <div style={isMobile ? { flex: "1 1 40%", minWidth: 0 } : { width: 170 }}>
           <DatePicker
             aria-label="From date"
             value={from}
@@ -297,9 +311,10 @@ export default function CustomerStatement({
             }}
           />
         </div>
-        <div style={{ width: 170 }}>
+        <div style={isMobile ? { flex: "1 1 40%", minWidth: 0 } : { width: 170 }}>
           <DatePicker
             aria-label="To date"
+            align={isMobile ? "right" : undefined}
             value={to}
             placeholder="To"
             min={from || undefined}
@@ -358,7 +373,9 @@ export default function CustomerStatement({
         <StatTile
           label="Money received"
           value={formatPrice(cashIn)}
-          hint={filtering ? rangeText : all.length > 0 ? `Since ${formatMoment(all[0]!.at)}` : "-"}
+          hint={
+            filtering ? rangeText : result?.firstAt ? `Since ${formatMoment(result.firstAt)}` : "-"
+          }
         />
         <StatTile
           label="Money paid back"
@@ -367,11 +384,17 @@ export default function CustomerStatement({
         />
       </StatRow>
 
-      {entries === null ? (
-        <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
-          Loading the statement...
+      {result === null && !backwards ? (
+        <div
+          style={{
+            ...textStyle("callout"),
+            color: error ? colors.danger : colors.inkMuted,
+            padding: spacing[6],
+          }}
+        >
+          {error ?? "Loading the statement..."}
         </div>
-      ) : inRange.length === 0 ? (
+      ) : total === 0 ? (
         <div
           style={{
             ...textStyle("callout"),
@@ -380,7 +403,7 @@ export default function CustomerStatement({
           }}
         >
           {error ??
-            (all.length === 0
+            ((result?.allTime ?? 0) === 0
               ? "Nothing yet. Every sale, payment, refund and credit for this customer appears here once it happens."
               : `No transactions from ${rangeText}.`)}
         </div>
@@ -413,7 +436,7 @@ export default function CustomerStatement({
           <Pagination
             page={page}
             pageSize={pageSize}
-            total={newestFirst.length}
+            total={total}
             onPageChange={setPage}
             pageSizeOptions={[10, 25, 50]}
             onPageSizeChange={(size) => {

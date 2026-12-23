@@ -18,6 +18,35 @@ export class NetworkError extends Error {
  * did get an answer (including 4xx/5xx) passes through untouched.
  */
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const response = await send(input, init);
+  if (!(await needsNegativeConfirmation(response)) || !(await confirmNegative?.())) return response;
+  // The first attempt saved nothing, so sending it again with the confirmation is safe.
+  const headers = new Headers(init?.headers);
+  headers.set("X-Allow-Negative", "1");
+  return send(input, { ...init, headers });
+}
+
+/** Must match the API's NEGATIVE_BALANCE_MESSAGE. */
+const NEGATIVE_BALANCE_MESSAGE = "This will take the account below ₹0.";
+
+let confirmNegative: (() => Promise<boolean>) | null = null;
+
+/** NegativeBalanceDialog registers itself here, to ask the person before a payment is re-sent. */
+export function setNegativeBalanceConfirm(ask: (() => Promise<boolean>) | null) {
+  confirmNegative = ask;
+}
+
+async function needsNegativeConfirmation(response: Response): Promise<boolean> {
+  if (response.ok) return false;
+  try {
+    const data = (await response.clone().json()) as { error?: string };
+    return data.error === NEGATIVE_BALANCE_MESSAGE;
+  } catch {
+    return false;
+  }
+}
+
+async function send(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(input, init);
   } catch (error) {

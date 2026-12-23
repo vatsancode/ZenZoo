@@ -177,7 +177,7 @@ export default function CreateTenantSheet({ open, onClose, onCreated }: CreateTe
             disabled={loading}
           />
           <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-            Suggested from the store name - edit it if you'd like a different one.
+            Suggested from the store name - edit it if you&apos;d like a different one.
           </span>
         </FormField>
 

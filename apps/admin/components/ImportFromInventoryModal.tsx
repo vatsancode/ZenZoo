@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Checkbox, Input, Modal, textStyle } from "@zenzoo/ui-web";
+import { Button, Checkbox, Input, Modal, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useMemo, useState } from "react";
 import {
   getAutoImport,
@@ -27,6 +27,8 @@ export default function ImportFromInventoryModal({
   onImported,
 }: ImportFromInventoryModalProps) {
   const { colors, radius, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
   const [items, setItems] = useState<InventoryItem[] | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -139,7 +141,7 @@ export default function ImportFromInventoryModal({
           maxWidth: "100%",
           display: "flex",
           flexDirection: "column",
-          gap: spacing[5],
+          gap: isMobile ? spacing[4] : spacing[5],
         }}
       >
         <div>
@@ -192,6 +194,7 @@ export default function ImportFromInventoryModal({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
+              gap: spacing[3],
               padding: `${spacing[3]}px ${spacing[4]}px`,
               borderBottom: `1px solid ${colors.border}`,
             }}
@@ -211,7 +214,13 @@ export default function ImportFromInventoryModal({
             </span>
           </div>
 
-          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+          {/* A phone is short: a smaller list keeps the buttons on screen. */}
+          <div
+            style={{
+              maxHeight: isMobile ? "clamp(140px, 100vh - 510px, 320px)" : 320,
+              overflowY: "auto",
+            }}
+          >
             {items === null ? (
               <Empty>Loading inventory...</Empty>
             ) : items.length === 0 ? (
@@ -244,7 +253,7 @@ export default function ImportFromInventoryModal({
                     }
                     style={{ flex: 1, minWidth: 0 }}
                   />
-                  <span style={{ ...textStyle("data"), color: colors.ink }}>
+                  <span style={{ ...textStyle("data"), color: colors.ink, whiteSpace: "nowrap" }}>
                     {item.price === null
                       ? "No price"
                       : item.variantCount > 1
@@ -264,14 +273,16 @@ export default function ImportFromInventoryModal({
         ) : null}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: spacing[3] }}>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose} style={phoneButton}>
             Cancel
           </Button>
           <Button
             type="button"
             variant="primary"
+            loading={saving}
             disabled={!canSubmit}
             onClick={() => void submit()}
+            style={phoneButton}
           >
             {saving ? "Importing..." : submitLabel}
           </Button>

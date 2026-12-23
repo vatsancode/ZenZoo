@@ -10,13 +10,13 @@ import {
   Table,
   Tabs,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import DetailPageLoading from "../../components/DetailPageLoading";
-import { creditEntries, customerSales, preferencesOf } from "./customer-insights";
 import { useAccess } from "../../lib/access";
 import { paymentMethodLabel } from "../../lib/payment-options";
 import {
@@ -35,7 +35,10 @@ import {
   listCollections,
   listCustomerPaymentOptions,
   listCustomers,
-  listCustomerSales,
+  getCustomerSalesInsights,
+  listCustomerSalesPage,
+  type CustomerSalesInsights,
+  type CustomerSalesPage,
   owesOf,
   receivePayment,
   setCustomerArchived,
@@ -70,14 +73,28 @@ function CardTitle({ children, hint }: { children: ReactNode; hint?: string }) {
   );
 }
 
+const NO_PREFERENCES: CustomerSalesInsights["preferences"] = {
+  categories: [],
+  items: [],
+  methods: [],
+  discountPercent: 0,
+};
+
 /** One customer: who they are, their store credit, what they like to buy, and everything they have bought. */
 export default function CustomerDetail({ customerId }: { customerId: string }) {
   const { colors, radius, spacing } = useTheme();
-  const router = useRouter();
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isMobile = screen === "mobile";
+  const router = useNavigate();
   const { can } = useAccess();
   // undefined while loading, null when there is no such customer.
   const [customer, setCustomer] = useState<Customer | null | undefined>(undefined);
-  const [sales, setSales] = useState<Sale[]>([]);
+  // Worked out on the server over every sale; null until it arrives.
+  const [insights, setInsights] = useState<CustomerSalesInsights | null>(null);
+  // One page of the purchase history at a time.
+  const [history, setHistory] = useState<CustomerSalesPage | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [collections, setCollections] = useState<DueCollection[]>([]);
   const [tab, setTab] = useState("overview");
   const [editOpen, setEditOpen] = useState(false);
@@ -112,9 +129,10 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
     listCustomers(true)
       .then(setEveryone)
       .catch(() => setEveryone([]));
-    listCustomerSales(customerId)
-      .then(setSales)
-      .catch(() => setSales([]));
+    setInsights(null);
+    getCustomerSalesInsights(customerId)
+      .then(setInsights)
+      .catch(() => setInsights(null));
     listCollections(customerId)
       .then(setCollections)
       .catch(() => setCollections([]));
@@ -124,30 +142,38 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
       .catch(() => setPaymentOptions(null));
   }, [customerId, loadCustomer]);
 
-  const mine = useMemo(() => customerSales(sales, customerId), [sales, customerId]);
-  const entries = useMemo(() => creditEntries(mine), [mine]);
+  // Asking for a newer page while one is loading: only the newest answer is kept.
+  useEffect(() => {
+    let current = true;
+    listCustomerSalesPage(customerId, page, pageSize)
+      .then((next) => {
+        if (!current) return;
+        setHistory(next);
+        setHistoryError(null);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch((reason: unknown) => {
+        if (current)
+          setHistoryError(reason instanceof Error ? reason.message : "Couldn't load purchases.");
+      });
+    return () => {
+      current = false;
+    };
+  }, [customerId, page, pageSize]);
+
+  const entries = useMemo(() => insights?.credit ?? [], [insights]);
   const dues = useMemo(
     () =>
       dueEntries(
-        mine,
+        insights?.owed ?? [],
         collections.filter((item) => item.customerId === customerId),
       ),
-    [mine, collections, customerId],
+    [insights, collections, customerId],
   );
-  // Each sale line carries its item's category, so no separate product list is needed.
-  const categoryByProduct = useMemo(
-    () =>
-      new Map(
-        mine.flatMap((sale) =>
-          sale.lines.map((line) => [line.productId, line.category ?? "Other"] as const),
-        ),
-      ),
-    [mine],
-  );
-  const preferences = useMemo(
-    () => preferencesOf(mine, (productId) => categoryByProduct.get(productId) ?? "Other"),
-    [mine, categoryByProduct],
-  );
+  const preferences = insights?.preferences ?? NO_PREFERENCES;
+  const saleCount = insights?.count ?? 0;
+  const lastPurchase = insights?.lastPurchase ?? null;
 
   if (customer === undefined) {
     return (
@@ -190,20 +216,32 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
     .filter((entry) => entry.amount < 0)
     .reduce((sum, entry) => sum - entry.amount, 0);
   const average = customer.purchases > 0 ? Math.round(spent / customer.purchases) : 0;
-  const pageCount = Math.max(1, Math.ceil(mine.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = mine.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const visible = history?.items ?? [];
 
   const historyColumns: TableColumn<Sale>[] = [
     {
       key: "number",
       header: "Invoice",
       width: "14%",
+      phone: "title",
       render: (sale) => (
-        <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>{sale.number}</span>
+        <span
+          style={{
+            ...textStyle("dataSmall"),
+            color: colors.inkMuted,
+            whiteSpace: isDesktop ? undefined : "nowrap",
+          }}
+        >
+          {sale.number}
+          {screen === "tablet" ? (
+            <span style={{ ...textStyle("footnote"), display: "block" }}>
+              {formatDate(sale.date)}
+            </span>
+          ) : null}
+        </span>
       ),
     },
-    { key: "date", header: "Date", render: (sale) => formatDate(sale.date) },
+    { key: "date", header: "Date", phone: "subtitle", render: (sale) => formatDate(sale.date) },
     {
       key: "items",
       header: "Items",
@@ -231,9 +269,11 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
       render: (sale) => {
         const status = saleStatus(sale);
         return (
-          <Badge tone={status === "completed" ? "success" : "warning"}>
-            {SALE_STATUS_LABEL[status]}
-          </Badge>
+          <span style={isDesktop ? undefined : { whiteSpace: "nowrap" }}>
+            <Badge tone={status === "completed" ? "success" : "warning"}>
+              {SALE_STATUS_LABEL[status]}
+            </Badge>
+          </span>
         );
       },
     },
@@ -241,6 +281,7 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
       key: "total",
       header: "Total",
       align: "right",
+      phone: "aside",
       render: (sale) => (
         <span>
           <span style={textStyle("data")}>{formatPrice(sale.total)}</span>
@@ -288,6 +329,9 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
     );
   }
 
+  // On a phone the buttons share the row between them.
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
+
   const nothingYet = (text: string) => (
     <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>{text}</div>
   );
@@ -301,13 +345,26 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
         }
         backHref="/customers"
         backLabel="Back to customers"
+        actionBelow
         action={
-          <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: isDesktop ? undefined : "wrap",
+              gap: spacing[3],
+            }}
+          >
             {customer.status === "archived" ? <Badge tone="neutral">Archived</Badge> : null}
             {owed > 0 ? <Badge tone="warning">{formatPrice(owed)} due</Badge> : null}
             {balance > 0 ? <Badge tone="success">{formatPrice(balance)} store credit</Badge> : null}
             {can("customers", "edit") ? (
-              <Button type="button" variant="primary" onClick={() => setPaymentOpen(true)}>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => setPaymentOpen(true)}
+                style={phoneButton}
+              >
                 Record payment
               </Button>
             ) : null}
@@ -316,7 +373,11 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                 type="button"
                 variant="secondary"
                 onClick={() => setEditOpen(true)}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Edit customer
               </Button>
@@ -327,7 +388,11 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                 variant="secondary"
                 disabled={archiving}
                 onClick={() => void toggleArchived()}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 {customer.status === "archived" ? "Restore" : "Archive"}
               </Button>
@@ -356,7 +421,7 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
               <StatTile
                 label="Purchases"
                 value={String(customer.purchases)}
-                hint={mine[0] ? `Last on ${formatDate(mine[0].date)}` : "-"}
+                hint={lastPurchase ? `Last on ${formatDate(lastPurchase)}` : "-"}
               />
               <StatTile
                 label="Average bill"
@@ -382,7 +447,9 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "minmax(280px, 1fr) minmax(320px, 2fr)",
+                gridTemplateColumns: isDesktop
+                  ? "minmax(280px, 1fr) minmax(320px, 2fr)"
+                  : "repeat(auto-fit, minmax(min(400px, 100%), 1fr))",
                 gap: spacing[6],
                 alignItems: "stretch",
               }}
@@ -406,7 +473,10 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                       label: "Customer since",
                       value: formatDate(customer.since),
                     },
-                    { label: "Last purchase", value: mine[0] ? formatDate(mine[0].date) : "-" },
+                    {
+                      label: "Last purchase",
+                      value: lastPurchase ? formatDate(lastPurchase) : "-",
+                    },
                   ].map((row, index) => (
                     <div
                       key={row.label}
@@ -417,6 +487,7 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                         gap: spacing[4],
                         flex: 1,
                         minHeight: 52,
+                        paddingBlock: isDesktop ? undefined : spacing[2],
                         borderTop: index === 0 ? `1px solid ${colors.border}` : "none",
                         borderBottom: `1px solid ${colors.border}`,
                       }}
@@ -424,7 +495,14 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                       <span style={{ ...textStyle("body"), color: colors.inkMuted }}>
                         {row.label}
                       </span>
-                      <span style={{ ...textStyle("body"), color: colors.ink, textAlign: "right" }}>
+                      <span
+                        style={{
+                          ...textStyle("body"),
+                          color: colors.ink,
+                          textAlign: "right",
+                          ...(isDesktop ? null : { minWidth: 0, overflowWrap: "anywhere" }),
+                        }}
+                      >
                         {row.value}
                       </span>
                     </div>
@@ -491,15 +569,24 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                         key={`${entry.kind}-${entry.reference}`}
                         style={{
                           display: "grid",
-                          gridTemplateColumns: "96px minmax(0, 1fr) auto",
+                          gridTemplateColumns: isMobile
+                            ? "minmax(0, 1fr) auto"
+                            : "96px minmax(0, 1fr) auto",
                           columnGap: spacing[4],
+                          ...(isMobile ? { rowGap: spacing[1], paddingBlock: spacing[3] } : null),
                           alignItems: "center",
                           minHeight: 60,
                           borderTop: index === 0 ? `1px solid ${colors.border}` : "none",
                           borderBottom: `1px solid ${colors.border}`,
                         }}
                       >
-                        <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+                        <span
+                          style={{
+                            ...textStyle("dataSmall"),
+                            color: colors.inkMuted,
+                            gridColumn: isMobile ? "1 / -1" : undefined,
+                          }}
+                        >
                           {formatDate(entry.date)}
                         </span>
                         <div style={{ minWidth: 0 }}>
@@ -539,13 +626,15 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
               <CardTitle hint="Worked out from what they have bought, after returns.">
                 Purchase preferences
               </CardTitle>
-              {mine.length === 0 ? (
+              {saleCount === 0 ? (
                 nothingYet("Preferences appear once this customer has made a purchase.")
               ) : (
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
+                    // Off desktop the groups can wrap, so space separates them instead of lines.
+                    gap: isDesktop ? undefined : spacing[8],
                     alignItems: "start",
                   }}
                 >
@@ -629,7 +718,7 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                               {paymentMethodLabel(method.code)}
                             </span>
                             <span style={{ ...textStyle("data"), color: colors.inkMuted }}>
-                              {method.count} of {mine.length} · {method.share}%
+                              {method.count} of {saleCount} · {method.share}%
                             </span>
                           </div>
                           {bar(method.share)}
@@ -643,9 +732,13 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
                         display: "flex",
                         flexDirection: "column",
                         gap: spacing[5],
-                        padding: `0 ${spacing[6]}px`,
-                        paddingLeft: index === 0 ? 0 : spacing[6],
-                        borderLeft: index === 0 ? "none" : `1px solid ${colors.border}`,
+                        ...(isDesktop
+                          ? {
+                              padding: `0 ${spacing[6]}px`,
+                              paddingLeft: index === 0 ? 0 : spacing[6],
+                              borderLeft: index === 0 ? "none" : `1px solid ${colors.border}`,
+                            }
+                          : null),
                       }}
                     >
                       <div style={{ ...textStyle("caption"), color: colors.inkMuted }}>
@@ -661,27 +754,45 @@ export default function CustomerDetail({ customerId }: { customerId: string }) {
         ) : tab === "statement" ? (
           <CustomerStatement customerId={customerId} refreshKey={statementVersion} />
         ) : (
-          <Card>
+          <Card
+            style={
+              isDesktop
+                ? undefined
+                : { padding: isMobile ? spacing[4] : `${spacing[5]}px ${spacing[3]}px` }
+            }
+          >
             <CardTitle>Purchase history</CardTitle>
-            {mine.length === 0 ? (
+            {history === null ? (
+              nothingYet(historyError ?? "Loading purchases...")
+            ) : history.total === 0 ? (
               nothingYet("This customer hasn't bought anything yet.")
             ) : (
               <>
-                <Table
-                  columns={historyColumns}
-                  rows={visible}
-                  getRowKey={(sale) => sale.id}
-                  // The sale itself is a Sales page, so only a role with Sales gets the link.
-                  onRowClick={
-                    can("sales", "view")
-                      ? (sale) => router.push(`/sales/${encodeURIComponent(sale.id)}`)
-                      : undefined
-                  }
-                />
+                {/* On a phone the rows bring their own side space, so they reach the card's edges. */}
+                <div
+                  style={isMobile ? { margin: `-${spacing[4]}px -${spacing[4]}px 0` } : undefined}
+                >
+                  <Table
+                    // On a tablet the date sits under the invoice number, so every column fits.
+                    columns={
+                      screen === "tablet"
+                        ? historyColumns.filter((column) => column.key !== "date")
+                        : historyColumns
+                    }
+                    rows={visible}
+                    getRowKey={(sale) => sale.id}
+                    // The sale itself is a Sales page, so only a role with Sales gets the link.
+                    onRowClick={
+                      can("sales", "view")
+                        ? (sale) => router.push(`/sales/${encodeURIComponent(sale.id)}`)
+                        : undefined
+                    }
+                  />
+                </div>
                 <Pagination
-                  page={currentPage}
+                  page={history.page}
                   pageSize={pageSize}
-                  total={mine.length}
+                  total={history.total}
                   onPageChange={setPage}
                   pageSizeOptions={[10, 25, 50]}
                   onPageSizeChange={(size) => {

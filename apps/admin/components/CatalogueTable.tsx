@@ -4,8 +4,10 @@ import { useTheme } from "@zenzoo/design-tokens";
 import {
   Badge,
   Button,
+  Icon,
   IconButton,
   Input,
+  LoadError,
   Modal,
   Notice,
   Pagination,
@@ -16,6 +18,8 @@ import {
   Tabs,
   Textarea,
   textStyle,
+  useScreenSize,
+  useToast,
   type TableColumn,
 } from "@zenzoo/ui-web";
 import { useEffect, useMemo, useState } from "react";
@@ -38,6 +42,7 @@ import ServiceSetupFields from "../features/slots/ServiceSetupFields";
 import {
   EMPTY_SETUP_FORM,
   formFromSetup,
+  isCustomised,
   itemTerms,
   getServiceSetup,
   saveServiceSetup,
@@ -47,11 +52,13 @@ import {
 } from "../features/slots/serviceSetup";
 import CategoryPicker from "./CategoryPicker";
 import FormField from "./FormField";
-import { DESCRIPTION_MAX } from "../lib/realProducts";
+import { DESCRIPTION_MAX, listRealProducts, updateVariant } from "../lib/realProducts";
 import EditProductPriceModal from "./EditProductPriceModal";
 import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
 import { hsnProblem } from "@zenzoo/pricing";
 import ImportFromInventoryModal from "./ImportFromInventoryModal";
+import InlinePriceInput, { PRICE_BOX } from "./InlinePriceInput";
+import { NetworkError } from "../lib/apiFetch";
 import { useSingleFlight } from "../lib/useSingleFlight";
 
 const ALL = "";
@@ -81,7 +88,7 @@ export default function CatalogueTable() {
   const canEditPrice = can("stocks", "edit");
   // Adding a category is a Settings write, not a Catalogue one.
   const canCreateCategory = can("settings", "edit");
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const [items, setItems] = useState<CatalogueItem[] | null>(null);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
   const [query, setQuery] = useState("");
@@ -100,8 +107,18 @@ export default function CatalogueTable() {
   const [editing, setEditing] = useState<CatalogueItem | "new" | null>(null);
   const [deleting, setDeleting] = useState<CatalogueItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const { busy: loading, run: runLoad } = useSingleFlight();
   const [importing, setImporting] = useState(false);
   const [priceEditing, setPriceEditing] = useState<CatalogueItem | null>(null);
+  // The item whose price is being typed right in the table.
+  const [inlinePriceId, setInlinePriceId] = useState<string | null>(null);
+  const toast = useToast();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isTablet = screen === "tablet";
+  // On a phone the buttons share the row between them.
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
 
   // The form's fields.
   const [name, setName] = useState("");
@@ -127,9 +144,11 @@ export default function CatalogueTable() {
       ]);
       setItems(nextItems);
       setCategories(nextCategories);
+      setLoadFailed(false);
       return nextItems;
     } catch (reason) {
-      setItems([]);
+      // Items already on screen stay there; with none yet, the table's place shows the failure.
+      setLoadFailed(true);
       setNotice(reason instanceof Error ? reason.message : "Couldn't load the catalogue.");
       return null;
     }
@@ -208,6 +227,136 @@ export default function CatalogueTable() {
       mark(!enabled);
       setNotice(failure);
     }
+  }
+
+  const canChangePrice = (item: CatalogueItem) =>
+    item.kind === "product" ? canEditPrice : canEdit;
+
+  /** Opens the price for typing in the table, or its dialog when it isn't one single price. */
+  async function startPriceEdit(item: CatalogueItem) {
+    if (item.kind === "product") {
+      if (item.variantCount === 1) setInlinePriceId(item.id);
+      else setPriceEditing(item);
+      return;
+    }
+    // Priced per employee, the shown price is only the lowest of theirs.
+    const setup = await getServiceSetup(item.id);
+    if (setup && isCustomised(setup)) void openForm(item);
+    else setInlinePriceId(item.id);
+  }
+
+  /** Saves a price typed in the table. Returns the reason it failed, or null. */
+  async function savePrice(item: CatalogueItem, next: number): Promise<string | null> {
+    // Saving sends the whole item, so start from how it is now, not from when the page loaded.
+    let failure: string | null;
+    try {
+      if (item.kind === "product") {
+        const product = (await listRealProducts()).find((row) => row.id === item.id);
+        const active = (product?.variants ?? []).filter((variant) => variant.status === "active");
+        const [variant] = active;
+        if (!variant || active.length > 1) {
+          return `${item.name} has changed in Stocks. Refresh the page and try again.`;
+        }
+        const result = await updateVariant(variant.id, {
+          name: variant.name,
+          sku: variant.sku ?? undefined,
+          basePrice: next,
+        });
+        failure = typeof result === "string" ? result : null;
+      } else {
+        const fresh = (await listCatalogueItems()).find((row) => row.id === item.id);
+        if (!fresh || fresh.pricing !== "fixed") {
+          return `${item.name} has changed. Refresh the page and try again.`;
+        }
+        failure = await editCatalogueItem(item.id, {
+          name: fresh.name,
+          categoryId: fresh.categoryId,
+          pricing: "fixed",
+          price: next,
+          gstRate: Number(fresh.gstRate),
+          gstIncluded: fresh.gstIncluded,
+          hsnCode: fresh.hsnCode ?? "",
+          description: fresh.description ?? "",
+        });
+      }
+    } catch (reason) {
+      // Already on screen in the network banner; the box stays open with what was typed.
+      if (reason instanceof NetworkError) throw reason;
+      return reason instanceof Error ? reason.message : "Couldn't save the price.";
+    }
+    if (failure) return failure;
+    setItems(
+      (current) =>
+        current?.map((row) => (row.id === item.id ? { ...row, price: next } : row)) ?? null,
+    );
+    toast.show(`${item.name} now sells for ${formatPrice(next)}.`, { tone: "success" });
+    return null;
+  }
+
+  function priceCell(item: CatalogueItem) {
+    const text =
+      item.price === undefined
+        ? "No price"
+        : item.variantCount > 1
+          ? `from ${formatPrice(item.price)}`
+          : formatPrice(item.price);
+    if (!canChangePrice(item)) return <span style={textStyle("data")}>{text}</span>;
+    if (inlinePriceId === item.id) {
+      return (
+        <InlinePriceInput
+          itemName={item.name}
+          price={item.price}
+          allowZero={item.kind === "product"}
+          onSave={(next) => savePrice(item, next)}
+          onClose={() => setInlinePriceId((current) => (current === item.id ? null : current))}
+        />
+      );
+    }
+    return (
+      <button
+        type="button"
+        title="Click to change the price"
+        aria-label={`Selling price of ${item.name}: ${text}. Change it.`}
+        // Looks like the box it turns into, so it is plain that the price can be changed here.
+        onClick={(event) => {
+          // The row opens the edit form on click; the price must not.
+          event.stopPropagation();
+          void startPriceEdit(item);
+        }}
+        onKeyDown={(event) => {
+          // Enter presses this button; it must not also reach the row.
+          if (event.key === "Enter") event.stopPropagation();
+        }}
+        style={{
+          ...textStyle("data"),
+          ...PRICE_BOX,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: spacing[2],
+          paddingInline: spacing[3],
+          color: "inherit",
+          backgroundColor: colors.surfaceSunken,
+          border: "1px solid transparent",
+          borderRadius: radius.md,
+          cursor: "text",
+          // "from ₹1,250" is longer than a plain price, and the box is narrower here.
+          ...(screen !== "desktop" && item.variantCount > 1
+            ? {
+                ...textStyle("dataSmall"),
+                gap: spacing[1],
+                minWidth: "max-content",
+                whiteSpace: "nowrap",
+              }
+            : null),
+        }}
+      >
+        {text}
+        <span aria-hidden style={{ display: "inline-flex", color: colors.inkMuted }}>
+          <Icon name="edit" size={14} />
+        </span>
+      </button>
+    );
   }
 
   function openForm(target: CatalogueItem | "new") {
@@ -342,8 +491,17 @@ export default function CatalogueTable() {
       key: "name",
       header: "Name",
       width: "30%",
+      phone: "title",
       render: (item) => (
-        <span style={item.enabled ? undefined : { color: colors.inkMuted }}>{item.name}</span>
+        <>
+          <span style={item.enabled ? undefined : { color: colors.inkMuted }}>{item.name}</span>
+          {/* No room for a Type column on a tablet, so it sits under the name. */}
+          {isTablet && kind === "all" ? (
+            <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+              {KIND_LABEL[item.kind]}
+            </div>
+          ) : null}
+        </>
       ),
     },
     {
@@ -354,22 +512,22 @@ export default function CatalogueTable() {
     {
       key: "category",
       header: "Category",
-      render: (item) => labelByCategoryId.get(item.categoryId) ?? item.category,
+      phone: "subtitle",
+      render: (item) => {
+        const label = labelByCategoryId.get(item.categoryId) ?? item.category;
+        return isMobile && kind === "all" ? `${KIND_LABEL[item.kind]} · ${label}` : label;
+      },
     },
     {
       key: "pricing",
-      header: "Pricing",
+      header: "Selling price",
       render: (item) =>
         item.pricing === "fixed" ? (
-          <span style={textStyle("data")}>
-            {item.price === undefined
-              ? "No price"
-              : item.variantCount > 1
-                ? `from ${formatPrice(item.price)}`
-                : formatPrice(item.price)}
-          </span>
+          priceCell(item)
         ) : (
-          <Badge tone="neutral">Custom per order</Badge>
+          <Badge tone="neutral" style={screen === "desktop" ? undefined : { whiteSpace: "nowrap" }}>
+            Custom per order
+          </Badge>
         ),
     },
     {
@@ -393,6 +551,7 @@ export default function CatalogueTable() {
       header: "",
       align: "right",
       width: "136px",
+      phone: "actions",
       render: (item) => (
         <span style={{ display: "inline-flex", gap: spacing[1] }}>
           {item.kind === "made_to_order" ? (
@@ -449,9 +608,11 @@ export default function CatalogueTable() {
     { id: "made_to_order", label: `${KIND_LABEL.made_to_order} (${count("made_to_order")})` },
     { id: "product", label: `${KIND_LABEL.product} (${count("product")})` },
   ];
-  // The Type column only tells rows apart on "All" - each other tab is one type already.
+  // The Type column only tells rows apart on "All" - each other tab is one type already. On a
+  // small screen the type is shown with the name or category instead.
+  const showKind = kind === "all" && screen === "desktop";
   const shownColumns = columns.filter(
-    (column) => (kind === "all" || column.key !== "kind") && (canEdit || column.key !== "actions"),
+    (column) => (showKind || column.key !== "kind") && (canEdit || column.key !== "actions"),
   );
 
   return (
@@ -470,13 +631,22 @@ export default function CatalogueTable() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          // On a small screen the buttons go under the search and filters.
+          flexWrap: screen === "desktop" ? undefined : "wrap",
+          gap: isMobile ? spacing[3] : spacing[4],
         }}
       >
         <div
-          style={{ display: "flex", alignItems: "center", gap: spacing[3], flex: 1, minWidth: 0 }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: isMobile ? "wrap" : undefined,
+            gap: spacing[3],
+            flex: screen === "desktop" ? 1 : isMobile ? "1 1 100%" : "1 1 560px",
+            minWidth: 0,
+          }}
         >
-          <div style={{ maxWidth: 360, width: "100%" }}>
+          <div style={isMobile ? { width: "100%" } : { maxWidth: 360, width: "100%" }}>
             <Input
               type="search"
               placeholder="Search name, category..."
@@ -488,7 +658,7 @@ export default function CatalogueTable() {
               }}
             />
           </div>
-          <div style={{ width: 160 }}>
+          <div style={isMobile ? { flex: "1 1 0", minWidth: 0 } : { width: 160 }}>
             <Select
               options={[
                 { value: "all", label: "On and off" },
@@ -503,7 +673,7 @@ export default function CatalogueTable() {
               }}
             />
           </div>
-          <div style={{ width: 200 }}>
+          <div style={isMobile ? { flex: "1 1 0", minWidth: 0 } : { width: 200 }}>
             <Select
               options={[{ value: ALL, label: "All categories" }, ...categoryOptions]}
               value={category}
@@ -515,10 +685,22 @@ export default function CatalogueTable() {
             />
           </div>
         </div>
-        <div style={{ display: "flex", gap: spacing[3], flexShrink: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            gap: spacing[3],
+            flexShrink: 0,
+            width: isMobile ? "100%" : undefined,
+          }}
+        >
           {canEdit ? (
             <>
-              <Button type="button" variant="secondary" onClick={() => setImporting(true)}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setImporting(true)}
+                style={phoneButton}
+              >
                 Import from inventory
               </Button>
               {kind !== "product" ? (
@@ -528,6 +710,7 @@ export default function CatalogueTable() {
                   loading={opening && openingId === "new"}
                   disabled={opening}
                   onClick={() => void openForm("new")}
+                  style={phoneButton}
                 >
                   Add item
                 </Button>
@@ -537,9 +720,15 @@ export default function CatalogueTable() {
         </div>
       </div>
 
-      {notice ? <Notice>{notice}</Notice> : null}
+      {notice && items !== null ? <Notice>{notice}</Notice> : null}
 
-      {items === null ? (
+      {items === null && loadFailed ? (
+        <LoadError
+          message="Couldn't load the catalogue."
+          onRetry={() => void runLoad(async () => void (await reload()))}
+          retrying={loading}
+        />
+      ) : items === null ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
           Loading the catalogue...
         </div>
@@ -637,6 +826,7 @@ export default function CatalogueTable() {
               display: "grid",
               gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
               columnGap: spacing[3],
+              rowGap: spacing[6],
               alignItems: "start",
             }}
           >
@@ -752,6 +942,7 @@ export default function CatalogueTable() {
               variant="secondary"
               disabled={removing}
               onClick={() => setDeleting(null)}
+              style={phoneButton}
             >
               Keep it
             </Button>
@@ -760,6 +951,7 @@ export default function CatalogueTable() {
               variant="danger"
               disabled={removing}
               onClick={() => void confirmDelete()}
+              style={phoneButton}
             >
               {removing
                 ? deleting?.kind === "product"

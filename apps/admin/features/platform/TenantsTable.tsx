@@ -22,6 +22,8 @@ export default function TenantsTable() {
   const [tenants, setTenants] = useState<Tenant[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // The search the list on screen answers; it trails `query` until the server replies.
+  const [loadedQuery, setLoadedQuery] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selected, setSelected] = useState<Tenant | null>(null);
@@ -31,6 +33,7 @@ export default function TenantsTable() {
     listTenants(query)
       .then((next) => {
         setTenants(next);
+        setLoadedQuery(query);
         setError(null);
       })
       .catch(() => setError("Couldn't load tenants."));
@@ -106,7 +109,7 @@ export default function TenantsTable() {
       ) : tenants === null ? (
         <SkeletonTable columns={columns} rows={5} />
       ) : tenants.length === 0 ? (
-        message("No tenants match your search.")
+        message(loadedQuery.trim() ? "No tenants match your search." : "No tenants yet.")
       ) : (
         <>
           <Table

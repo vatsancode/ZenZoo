@@ -1,7 +1,16 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, Input, Modal, Notice, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Notice,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { accountLabel, paymentMethodLabel } from "../../lib/payment-options";
 import {
@@ -32,6 +41,7 @@ import SaleReturnSheet from "./SaleReturnSheet";
 import PrintBillButton from "./bill/PrintBillButton";
 import FlagCard from "./FlagCard";
 import PageHeader from "../../components/PageHeader";
+import { newId } from "../../lib/newId";
 import StatTile, { StatRow } from "../../components/StatTile";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 
@@ -66,10 +76,62 @@ function Line({ label, value, strong }: { label: string; value: ReactNode; stron
   );
 }
 
+/** One item sold, on a phone: name and total on the first line, how many at what price under it. */
+function PhoneLine({ line, first }: { line: Sale["lines"][number]; first: boolean }) {
+  const { colors, spacing } = useTheme();
+  const gst = savedLineGstLabel(line);
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: spacing[1],
+        padding: first ? `0 0 ${spacing[4]}px` : `${spacing[4]}px 0`,
+        borderTop: first ? "none" : `1px solid ${colors.border}`,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: spacing[4] }}>
+        <span
+          style={{
+            ...textStyle("bodyMedium"),
+            color: colors.ink,
+            minWidth: 0,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {line.name}
+        </span>
+        <span style={{ ...textStyle("data"), color: colors.ink, flexShrink: 0 }}>
+          {formatPrice(saleLineNet(line))}
+        </span>
+      </div>
+      {line.code ? (
+        <div
+          style={{ ...textStyle("dataSmall"), color: colors.inkMuted, overflowWrap: "anywhere" }}
+        >
+          {line.code}
+        </div>
+      ) : null}
+      <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
+        {line.quantity} {line.unit} × {formatPrice(line.unitPrice)}
+        {line.returned ? ` · ${line.returned} returned` : ""}
+      </div>
+      {line.discount > 0 ? (
+        <div style={{ ...textStyle("callout"), color: colors.warning }}>
+          Discount - {formatPrice(line.discount)}
+        </div>
+      ) : null}
+      {gst ? <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>{gst}</div> : null}
+    </div>
+  );
+}
+
 /** One sale in full: what was sold and at what price, the discounts, who bought it and how it was paid. */
 export default function SaleDetail({ saleId }: { saleId: string }) {
   const { colors, radius, spacing } = useTheme();
   const { can } = useAccess();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
   // undefined while loading, null when there is no such sale.
   const [sale, setSale] = useState<Sale | null | undefined>(undefined);
   const [customers, setCustomers] = useState<CustomerLookup[]>([]);
@@ -125,7 +187,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
 
   async function confirmReturn(input: Omit<ReturnInput, "id">): Promise<string | null> {
     if (!sale) return "This sale is not loaded.";
-    if (!returnId.current) returnId.current = crypto.randomUUID();
+    if (!returnId.current) returnId.current = newId();
     const result = await createSaleReturn(sale.id, { ...input, id: returnId.current });
     if (!result.ok) return result.error;
     returnId.current = null;
@@ -173,7 +235,12 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
     (sum, line) => sum + (line.gstIncluded ? (line.tax ?? 0) : 0),
     0,
   );
-  const columns = `minmax(0, 1fr) 80px 110px ${hasLineDiscount ? "110px " : ""}120px`;
+  const columns =
+    screen === "desktop"
+      ? `minmax(0, 1fr) 80px 110px ${hasLineDiscount ? "110px " : ""}120px`
+      : `minmax(0, 1fr) 64px 84px ${hasLineDiscount ? "92px " : ""}96px`;
+  // On a phone the buttons share the row between them.
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
@@ -182,23 +249,32 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
         subtitle={`${formatDate(sale.date)} · ${sale.customerName}`}
         backHref="/sales"
         backLabel="Back to sales"
+        actionBelow
         action={
-          <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: isMobile ? "wrap" : undefined,
+              gap: spacing[3],
+            }}
+          >
             <Badge
               tone={status === "completed" ? "success" : status === "voided" ? "danger" : "warning"}
             >
               {SALE_STATUS_LABEL[status]}
             </Badge>
             {/* Till sales are printed by the till. */}
-            {sale.fromTill ? null : <PrintBillButton saleId={sale.id} />}
+            {sale.fromTill ? null : <PrintBillButton saleId={sale.id} style={phoneButton} />}
             {canReturnSale(sale) && can("sales", "edit") ? (
               <Button
                 type="button"
                 variant="primary"
                 onClick={() => {
-                  returnId.current = crypto.randomUUID();
+                  returnId.current = newId();
                   setReturnOpen(true);
                 }}
+                style={phoneButton}
               >
                 Return items
               </Button>
@@ -212,7 +288,11 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
                   setVoidError(null);
                   setVoidOpen(true);
                 }}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Cancel sale
               </Button>
@@ -304,7 +384,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div
             style={{
-              display: "grid",
+              display: isMobile ? "none" : "grid",
               gridTemplateColumns: columns,
               columnGap: spacing[3],
               padding: `0 ${spacing[4]}px ${spacing[3]}px`,
@@ -319,67 +399,72 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
             {hasLineDiscount ? <span>DISCOUNT</span> : null}
             <span style={{ textAlign: "right" }}>TOTAL</span>
           </div>
-          {sale.lines.map((line, index) => (
-            <div
-              key={line.sku}
-              onMouseEnter={() => setHovered(line.sku)}
-              onMouseLeave={() => setHovered((current) => (current === line.sku ? null : current))}
-              style={{
-                display: "grid",
-                gridTemplateColumns: columns,
-                columnGap: spacing[3],
-                alignItems: "center",
-                minHeight: 72,
-                padding: `${spacing[3]}px ${spacing[4]}px`,
-                // A line between items; the header's own line covers the first.
-                borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
-                borderRadius: radius.sm,
-                backgroundColor:
-                  hovered === line.sku
-                    ? `color-mix(in srgb, ${colors.ink} 5%, transparent)`
-                    : "transparent",
-                transition: "background-color 120ms ease",
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <div style={{ ...textStyle("body"), color: colors.ink }}>{line.name}</div>
-                {line.code ? (
-                  <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
-                    {line.code}
-                  </div>
-                ) : null}
-                {savedLineGstLabel(line) ? (
-                  <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-                    {savedLineGstLabel(line)}
-                  </div>
-                ) : null}
-              </div>
-              <span style={textStyle("data")}>
-                {line.quantity} {line.unit}
-                {line.returned ? (
+          {sale.lines.map((line, index) => {
+            if (isMobile) return <PhoneLine key={line.sku} line={line} first={index === 0} />;
+            return (
+              <div
+                key={line.sku}
+                onMouseEnter={() => setHovered(line.sku)}
+                onMouseLeave={() =>
+                  setHovered((current) => (current === line.sku ? null : current))
+                }
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: columns,
+                  columnGap: spacing[3],
+                  alignItems: "center",
+                  minHeight: 72,
+                  padding: `${spacing[3]}px ${spacing[4]}px`,
+                  // A line between items; the header's own line covers the first.
+                  borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                  borderRadius: radius.sm,
+                  backgroundColor:
+                    hovered === line.sku
+                      ? `color-mix(in srgb, ${colors.ink} 5%, transparent)`
+                      : "transparent",
+                  transition: "background-color 120ms ease",
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ ...textStyle("body"), color: colors.ink }}>{line.name}</div>
+                  {line.code ? (
+                    <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+                      {line.code}
+                    </div>
+                  ) : null}
+                  {savedLineGstLabel(line) ? (
+                    <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                      {savedLineGstLabel(line)}
+                    </div>
+                  ) : null}
+                </div>
+                <span style={textStyle("data")}>
+                  {line.quantity} {line.unit}
+                  {line.returned ? (
+                    <span
+                      style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}
+                    >
+                      {line.returned} returned
+                    </span>
+                  ) : null}
+                </span>
+                <span style={textStyle("data")}>{formatPrice(line.unitPrice)}</span>
+                {hasLineDiscount ? (
                   <span
-                    style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}
+                    style={{
+                      ...textStyle("data"),
+                      color: line.discount > 0 ? colors.warning : colors.inkFaint,
+                    }}
                   >
-                    {line.returned} returned
+                    {line.discount > 0 ? `- ${formatPrice(line.discount)}` : "-"}
                   </span>
                 ) : null}
-              </span>
-              <span style={textStyle("data")}>{formatPrice(line.unitPrice)}</span>
-              {hasLineDiscount ? (
-                <span
-                  style={{
-                    ...textStyle("data"),
-                    color: line.discount > 0 ? colors.warning : colors.inkFaint,
-                  }}
-                >
-                  {line.discount > 0 ? `- ${formatPrice(line.discount)}` : "-"}
+                <span style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}>
+                  {formatPrice(saleLineNet(line))}
                 </span>
-              ) : null}
-              <span style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}>
-                {formatPrice(saleLineNet(line))}
-              </span>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </Card>
 
@@ -424,7 +509,9 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
                       style={{ display: "flex", justifyContent: "space-between", gap: spacing[4] }}
                     >
                       <span style={{ ...textStyle("body"), color: colors.ink }}>{entry.name}</span>
-                      <span style={{ ...textStyle("data"), color: colors.ink }}>
+                      <span
+                        style={{ ...textStyle("data"), color: colors.ink, whiteSpace: "nowrap" }}
+                      >
                         - {entry.quantity} {entry.unit}
                       </span>
                     </div>
@@ -466,7 +553,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
           gap: spacing[6],
           alignItems: "stretch",
         }}
@@ -658,6 +745,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
               variant="secondary"
               disabled={voiding}
               onClick={() => setVoidOpen(false)}
+              style={phoneButton}
             >
               Keep the sale
             </Button>
@@ -666,6 +754,7 @@ export default function SaleDetail({ saleId }: { saleId: string }) {
               variant="danger"
               disabled={voiding || voidReason.trim() === ""}
               onClick={() => void confirmVoid()}
+              style={phoneButton}
             >
               {voiding ? "Cancelling..." : "Cancel sale"}
             </Button>

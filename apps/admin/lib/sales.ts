@@ -250,26 +250,92 @@ async function parseError(response: Response): Promise<string> {
   }
 }
 
-export interface ListSalesOptions {
-  /** YYYY-MM-DD, inclusive. */
+/** What the Sales list is narrowed by; the server applies it to the rows and the totals alike. */
+export interface SalesQuery {
+  q?: string;
+  /** YYYY-MM-DD shop days, both included. */
   from?: string;
   to?: string;
-  customerId?: string;
-  /** Cancelled sales too - only the Sales list wants them; totals everywhere else leave them out. */
+  methods?: string[];
+  accounts?: string[];
   includeVoided?: boolean;
 }
 
-/** The store's completed sales, newest first - requires "sales:view". Capped at the latest 1000. */
-export async function listSales(options: ListSalesOptions = {}): Promise<Sale[]> {
-  const storeId = await ensureStoreId();
-  const query = new URLSearchParams({ storeId });
-  for (const [key, value] of Object.entries(options)) if (value) query.set(key, String(value));
-  const response = await apiFetch(`${API_URL}/sales?${query}`, { credentials: "include" });
+export interface SalesPage {
+  items: Sale[];
+  /** Matching sales across every page. */
+  total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
+  pageSize: number;
+}
+
+export interface SalesSummary {
+  count: number;
+  revenue: number;
+  refunds: number;
+  discounts: number;
+  profit: number;
+  units: number;
+}
+
+async function salesQueryString(query: SalesQuery, extra: Record<string, string> = {}) {
+  const params = new URLSearchParams({
+    storeId: await ensureStoreId(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...extra,
+  });
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.methods?.length) params.set("methods", query.methods.join(","));
+  if (query.accounts?.length) params.set("accounts", query.accounts.join(","));
+  if (query.includeVoided) params.set("includeVoided", "true");
+  return params;
+}
+
+async function readSales<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(`${API_URL}${path}`, { credentials: "include", signal });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
     throw new Error(await parseError(response));
   }
-  return ((await response.json()) as SaleDto[]).map(toSale);
+  return (await response.json()) as T;
+}
+
+/** One page of the store's sales, newest first - requires "sales:view". */
+export async function listSalesPage(
+  query: SalesQuery,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<SalesPage> {
+  const params = await salesQueryString(query, { page: String(page), pageSize: String(pageSize) });
+  const data = await readSales<{ items: SaleDto[]; total: number; page: number; pageSize: number }>(
+    `/sales?${params}`,
+    signal,
+  );
+  return { ...data, items: data.items.map(toSale) };
+}
+
+/** Totals over every sale the query matches - requires "sales:view". */
+export async function getSalesSummary(
+  query: SalesQuery,
+  signal?: AbortSignal,
+): Promise<SalesSummary> {
+  const params = await salesQueryString(query);
+  const data = await readSales<Record<keyof SalesSummary, string | number>>(
+    `/sales/summary?${params}`,
+    signal,
+  );
+  return {
+    count: Number(data.count),
+    revenue: Number(data.revenue),
+    refunds: Number(data.refunds),
+    discounts: Number(data.discounts),
+    profit: Number(data.profit),
+    units: Number(data.units),
+  };
 }
 
 /** One sale - requires "sales:view". Resolves to null when there is no such sale. */

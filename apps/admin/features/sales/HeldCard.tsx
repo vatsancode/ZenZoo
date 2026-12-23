@@ -2,7 +2,16 @@
 
 import type { CategoryResponse } from "../../lib/catalogue";
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, Input, Modal, Select, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import { useEffect, useState, type ReactNode } from "react";
 import AddStockSheet, { type StockFormInput } from "../../components/AddStockSheet";
 import { lookupCategories, lookupUnits } from "../../lib/lookups";
@@ -15,7 +24,7 @@ import {
   type Swap,
 } from "../../lib/saleAttention";
 import { formatPrice } from "../../lib/stock-display";
-import { addUnit, unitOptions, type Unit } from "../settings/units";
+import type { Unit } from "../settings/units";
 
 const when = (iso: string | null) =>
   iso
@@ -52,6 +61,8 @@ export default function HeldCard({
   onDone,
 }: HeldCardProps) {
   const { colors, spacing, radius } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [settling, setSettling] = useState(false);
@@ -164,7 +175,7 @@ export default function HeldCard({
       {picker ? (
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: spacing[3] }}>
           <span style={{ ...textStyle("callout"), color: colors.inkMuted }}>Use instead</span>
-          <div style={{ flex: 1, minWidth: 240, maxWidth: 420 }}>{picker}</div>
+          <div style={{ flex: 1, minWidth: "min(240px, 100%)", maxWidth: 420 }}>{picker}</div>
         </div>
       ) : null}
     </div>
@@ -290,7 +301,14 @@ export default function HeldCard({
           borderTop: `1px solid ${colors.border}`,
         }}
       >
-        <div style={{ ...textStyle("footnote"), color: colors.inkMuted, flex: 1, minWidth: 240 }}>
+        <div
+          style={{
+            ...textStyle("footnote"),
+            color: colors.inkMuted,
+            flex: 1,
+            minWidth: "min(240px, 100%)",
+          }}
+        >
           No stock or money has moved yet.
           {needsChoice && canAct
             ? allChosen
@@ -299,11 +317,19 @@ export default function HeldCard({
             : ""}
         </div>
         {canAct ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: spacing[3] }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: spacing[3],
+              width: isMobile ? "100%" : undefined,
+            }}
+          >
             <Button
               type="button"
               variant="secondary"
               disabled={busy}
+              style={phoneButton}
               onClick={() => {
                 setNote("");
                 setSettleError(null);
@@ -316,6 +342,7 @@ export default function HeldCard({
               type="button"
               variant="primary"
               disabled={busy || !allChosen}
+              style={phoneButton}
               onClick={() => void retry()}
             >
               {busy ? "Working..." : needsChoice ? "Save with these" : "Try again"}
@@ -325,7 +352,14 @@ export default function HeldCard({
       </div>
 
       <Modal open={settling} onClose={() => setSettling(false)}>
-        <div style={{ display: "flex", flexDirection: "column", gap: spacing[4], minWidth: 320 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: spacing[4],
+            minWidth: isMobile ? undefined : 320,
+          }}
+        >
           <h3 style={{ ...textStyle("title3"), color: colors.ink, margin: 0 }}>
             Mark receipt {held.receiptNumber ?? ""} as settled?
           </h3>
@@ -427,16 +461,11 @@ function CreateMissingItem({
       open={open}
       prefill={line ? { name: line.name, price: line.unitPrice } : null}
       existingNames={existingNames}
-      unitOptions={unitOptions(units)}
+      units={units}
+      onUnitsChanged={setUnits}
       categories={categories}
       canCreateUnit={canCreateLookups}
       canCreateCategory={canCreateLookups}
-      onCreateUnit={async (input) => {
-        const created = await addUnit(input.code, input.name, input.allowDecimals);
-        if (typeof created === "string") return { error: created };
-        setUnits(await lookupUnits());
-        return { id: created.id };
-      }}
       onCategoryCreated={(row) => setCategories((current) => [...current, row])}
       onClose={onClose}
       onSubmit={submit}

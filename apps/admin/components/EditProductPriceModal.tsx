@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Modal, textStyle } from "@zenzoo/ui-web";
+import { Button, Modal, NumberInput, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import { listRealProducts, updateVariant, type RealVariant } from "../lib/realProducts";
 import { useSingleFlight } from "../lib/useSingleFlight";
@@ -26,6 +26,8 @@ export default function EditProductPriceModal({
   onSaved,
 }: EditProductPriceModalProps) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
   const { busy, run } = useSingleFlight();
   const [variants, setVariants] = useState<RealVariant[] | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
@@ -109,6 +111,8 @@ export default function EditProductPriceModal({
             flexDirection: "column",
             gap: spacing[4],
             marginTop: spacing[5],
+            // With many variants the prices scroll, so the buttons stay on screen.
+            ...(isMobile ? { maxHeight: "45vh", overflowY: "auto" as const } : null),
           }}
         >
           {variants === null && !error ? (
@@ -128,15 +132,14 @@ export default function EditProductPriceModal({
                     {(variants ?? []).length > 1 ? variant.name.toUpperCase() : "PRICE"} (PER{" "}
                     {variant.unit.toUpperCase()})
                   </label>
-                  <Input
+                  <NumberInput
                     id={`price-${variant.id}`}
-                    inputMode="decimal"
                     autoComplete="off"
                     value={prices[variant.id] ?? ""}
                     disabled={busy}
                     aria-invalid={message ? true : undefined}
-                    onChange={(event) => {
-                      setPrices((current) => ({ ...current, [variant.id]: event.target.value }));
+                    onChange={(typed) => {
+                      setPrices((current) => ({ ...current, [variant.id]: typed }));
                       setError(null);
                     }}
                   />
@@ -168,7 +171,13 @@ export default function EditProductPriceModal({
             marginTop: spacing[6],
           }}
         >
-          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={onClose}
+            style={phoneButton}
+          >
             Cancel
           </Button>
           <Button
@@ -176,6 +185,7 @@ export default function EditProductPriceModal({
             variant="primary"
             loading={busy}
             disabled={!valid || changed.length === 0 || variants === null}
+            style={phoneButton}
           >
             Save price
           </Button>

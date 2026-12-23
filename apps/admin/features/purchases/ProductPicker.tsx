@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, textStyle } from "@zenzoo/ui-web";
+import { Button, Input, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PurchasableProduct } from "../../lib/lookups";
 
@@ -13,6 +13,8 @@ export interface PickedItem {
 interface ProductPickerProps {
   /** Active products with their active variants - the server only sends those. */
   products: PurchasableProduct[];
+  /** Whether `products` has arrived yet, so an empty list isn't mistaken for having none. */
+  loadState: "loading" | "failed" | "ready";
   /** Variant ids already on the purchase; shown as added and not pickable again. */
   addedVariantIds: string[];
   /** Called with every variant given a quantity, when the user confirms. */
@@ -35,6 +37,7 @@ interface ProductPickerProps {
  */
 export default function ProductPicker({
   products,
+  loadState,
   addedVariantIds,
   onPickMany,
   onAddVariant,
@@ -47,6 +50,7 @@ export default function ProductPicker({
   // Quantity typed for each variant id, not yet added to the purchase - the "cart".
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [hovered, setHovered] = useState<string | null>(null);
+  const isMobile = useScreenSize() === "mobile";
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -124,10 +128,10 @@ export default function ProductPicker({
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: spacing[5],
+      gap: isMobile ? spacing[3] : spacing[5],
       width: "100%",
       minHeight: 64,
-      padding: `${spacing[3]}px ${spacing[6]}px`,
+      padding: `${spacing[3]}px ${isMobile ? spacing[4] : spacing[6]}px`,
       border: "none",
       borderRadius: radius.md,
       boxSizing: "border-box",
@@ -145,7 +149,7 @@ export default function ProductPicker({
         aria-hidden="true"
         style={{
           position: "absolute",
-          left: spacing[3],
+          left: isMobile ? spacing[1] : spacing[3],
           top: "50%",
           width: 3,
           height: 24,
@@ -245,8 +249,15 @@ export default function ProductPicker({
   };
 
   return (
-    <div style={{ display: "flex", gap: spacing[3], alignItems: "flex-start" }}>
-      <div ref={rootRef} style={{ position: "relative", flex: 1, minWidth: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: isMobile ? "column" : undefined,
+        gap: spacing[3],
+        alignItems: isMobile ? "stretch" : "flex-start",
+      }}
+    >
+      <div ref={rootRef} style={{ position: "relative", flex: isMobile ? undefined : 1, minWidth: 0 }}>
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
@@ -280,7 +291,7 @@ export default function ProductPicker({
             border: `1px solid ${colors.border}`,
             borderRadius: radius.lg,
             boxShadow: elevation.md.web,
-            padding: spacing[6],
+            padding: isMobile ? spacing[3] : spacing[6],
           }}
         >
           <Input
@@ -294,7 +305,7 @@ export default function ProductPicker({
           />
           <div
             style={{
-              maxHeight: 440,
+              maxHeight: isMobile ? "min(440px, 40vh)" : 440,
               overflowY: "auto",
               scrollbarWidth: "thin",
               scrollbarColor: `${colors.border} transparent`,
@@ -308,7 +319,13 @@ export default function ProductPicker({
           >
             {groups.length === 0 ? (
               <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[4] }}>
-                No products match your search.
+                {products.length > 0
+                  ? "No products match your search."
+                  : loadState === "loading"
+                    ? "Loading products..."
+                    : loadState === "failed"
+                      ? "Couldn't load the products. Refresh the page to try again."
+                      : "No products yet."}
               </div>
             ) : null}
 
@@ -410,8 +427,8 @@ export default function ProductPicker({
                   {expanded ? (
                     <div
                       style={{
-                        margin: `${spacing[2]}px ${spacing[4]}px ${spacing[3]}px`,
-                        padding: spacing[3],
+                        margin: `${spacing[2]}px ${isMobile ? 0 : spacing[4]}px ${spacing[3]}px`,
+                        padding: isMobile ? spacing[2] : spacing[3],
                         backgroundColor: colors.surfaceSunken,
                         borderRadius: radius.md,
                         display: "flex",
@@ -460,7 +477,11 @@ export default function ProductPicker({
                           >
                             {pickMark(quantityOf(variant.id) > 0)}
                             <span
-                              style={{ display: "flex", alignItems: "baseline", gap: spacing[3] }}
+                              style={
+                                isMobile
+                                  ? { display: "flex", flexDirection: "column", minWidth: 0 }
+                                  : { display: "flex", alignItems: "baseline", gap: spacing[3] }
+                              }
                             >
                               <span style={textStyle("bodyMedium")}>{variant.name}</span>
                               {variant.sku ? (
@@ -490,9 +511,10 @@ export default function ProductPicker({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              gap: spacing[4],
-              marginTop: spacing[5],
-              paddingTop: spacing[5],
+              flexWrap: isMobile ? "wrap" : undefined,
+              gap: isMobile ? spacing[3] : spacing[4],
+              marginTop: isMobile ? spacing[3] : spacing[5],
+              paddingTop: isMobile ? spacing[3] : spacing[5],
               borderTop: `1px solid ${colors.border}`,
             }}
           >
@@ -508,7 +530,14 @@ export default function ProductPicker({
                 </>
               )}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: spacing[2] }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: spacing[2],
+                width: isMobile ? "100%" : undefined,
+              }}
+            >
               {picked.length > 0 ? (
                 <button
                   type="button"
@@ -531,6 +560,7 @@ export default function ProductPicker({
                 variant="primary"
                 disabled={picked.length === 0}
                 onClick={confirm}
+                style={isMobile ? { flex: 1 } : undefined}
               >
                 {picked.length > 0 ? `Add ${picked.length} to purchase` : "Add to purchase"}
               </Button>

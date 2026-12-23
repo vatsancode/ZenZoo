@@ -44,12 +44,14 @@ export default function CurrentBatchesTab({
     {
       key: "batchNo",
       header: "Batch",
+      phone: "subtitle",
       render: (batch) => <span style={textStyle("dataSmall")}>{batch.batchNo}</span>,
     },
     {
       key: "barcode",
       header: "Barcode",
       width: "30%",
+      phone: "title",
       render: (batch) => (
         <span style={{ display: "inline-flex", alignItems: "center", gap: spacing[2] }}>
           <span style={{ ...textStyle("dataSmall"), color: colors.ink, userSelect: "all" }}>

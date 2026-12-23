@@ -7,19 +7,19 @@ import {
   DatePicker,
   IconButton,
   Input,
-  Notice,
+  NumberInput,
   Select,
   Switch,
   textStyle,
+  useScreenSize,
+  useToast,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   createPurchase,
   getPurchase,
-  listPurchases,
   recordReceivedPurchase,
-  referenceClash,
   updatePurchase,
   type Purchase,
   type PurchaseInput,
@@ -37,7 +37,7 @@ import {
   type PurchasableProduct,
   type VendorLookup,
 } from "../../lib/lookups";
-import { unitOptions, type Unit as RealUnit } from "../settings/units";
+import type { Unit as RealUnit } from "../settings/units";
 import type { CategoryResponse } from "../../lib/catalogue";
 import ProductPicker, { type PickedItem } from "./ProductPicker";
 import AddProductSheet from "../../components/AddProductSheet";
@@ -45,6 +45,7 @@ import FormField from "../../components/FormField";
 import PageHeader from "../../components/PageHeader";
 import VariantSheet from "../../components/VariantSheet";
 import type { VariantInput } from "../stocks/stocks";
+import NewVendorDialog from "../vendors/NewVendorDialog";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import { wholeNumbersOnly } from "../../lib/unitRules";
 
@@ -59,6 +60,9 @@ interface Row {
   discount: string;
 }
 
+// The server's words when this vendor already has a purchase with the invoice number.
+const DUPLICATE_INVOICE = /already has a purchase with that invoice number/i;
+
 const number = (value: string) => (value.trim() === "" ? 0 : Number(value));
 const money = (value: number) => Math.round(value * 100) / 100;
 
@@ -68,8 +72,9 @@ function lineTotal(row: Row): number {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   return (
-    <Card>
+    <Card style={isMobile ? { padding: spacing[4] } : undefined}>
       <div style={{ ...textStyle("headline"), color: colors.ink }}>{title}</div>
       {hint ? (
         <div style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[1] }}>
@@ -106,20 +111,34 @@ function SummaryLine({
   );
 }
 
+/** A small label over one field of a product, where there is no row of column headings above it. */
+function LabelledField({ label, children }: { label: string; children: ReactNode }) {
+  const { colors, spacing } = useTheme();
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: spacing[2], minWidth: 0 }}>
+      <span style={{ ...textStyle("caption"), color: colors.inkMuted }}>{label}</span>
+      {children}
+    </div>
+  );
+}
+
 /**
- * Always creates or edits a draft - nothing else. Placing the order,
- * cancelling, receiving, and recording a payment are all separate actions
- * on PurchaseDetail, matching the real status machine (draft -> ordered,
- * the only door out of here) - a payment specifically needs a real
- * purchase_id to attach to, so it can never happen before this form's
- * first save, "already received" or not.
+ * Creates or edits a draft, and can save either one as already received.
+ * Otherwise placing the order, cancelling, receiving, and recording a
+ * payment are all separate actions on PurchaseDetail - a payment
+ * specifically needs a real purchase_id to attach to, so it can never
+ * happen before this form's first save, "already received" or not.
  */
 export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   const { colors, radius, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isMobile = screen === "mobile";
 
   const { can } = useAccess();
   const [products, setProducts] = useState<PurchasableProduct[]>([]);
+  const [productsState, setProductsState] = useState<"loading" | "failed" | "ready">("loading");
   const [vendors, setVendors] = useState<VendorLookup[]>([]);
   const [units, setUnits] = useState<RealUnit[]>([]);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
@@ -130,16 +149,18 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [discount, setDiscount] = useState("");
   const [tax, setTax] = useState("");
-  // Only meaningful when creating (purchaseId is undefined) - editing is
-  // always a draft edit regardless, so this never applies there.
+  // Saves the purchase straight as received, with its stock counted.
   const [alreadyReceived, setAlreadyReceived] = useState(false);
   const [touched, setTouched] = useState(false);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [referenceError, setReferenceError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const toast = useToast();
   const { busy: saving, run: runSave } = useSingleFlight();
   const [addingVariantFor, setAddingVariantFor] = useState<PurchasableProduct | null>(null);
   const [addingProduct, setAddingProduct] = useState(false);
+  // What was typed in the vendor search when "Add new vendor" was chosen; null while it is shut.
+  const [addingVendor, setAddingVendor] = useState<string | null>(null);
+  const canAddVendor = can("vendors", "edit");
 
   // undefined while the draft being edited loads; null when it can't be edited.
   const [editing, setEditing] = useState<Purchase | null | undefined>(
@@ -147,7 +168,12 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   );
 
   useEffect(() => {
-    lookupPurchasableProducts().then(setProducts);
+    lookupPurchasableProducts()
+      .then((list) => {
+        setProducts(list);
+        setProductsState("ready");
+      })
+      .catch(() => setProductsState("failed"));
     lookupVendors().then(setVendors);
     lookupUnits().then(setUnits);
     lookupCategories().then(setCategories);
@@ -187,7 +213,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           variantId: item.variantId,
           name: item.name,
           sku: item.sku,
-          unit: "pcs",
+          unit: item.unit,
           quantity: String(item.quantity),
           unitCost: String(item.unitCost),
           discount: item.discount ? String(item.discount) : "",
@@ -246,6 +272,23 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
     );
     setAddingVariantFor(null);
     return null;
+  }
+
+  function closeVendorDialog() {
+    setAddingVendor(null);
+    setTimeout(() => document.getElementById("purchase-vendor")?.focus(), 0);
+  }
+
+  function pickVendor({ id, name, status }: VendorLookup) {
+    // The list is in name order; a new one goes in its place, not at the end.
+    setVendors((current) =>
+      [...current.filter((vendor) => vendor.id !== id), { id, name, status }].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    );
+    setSupplierId(id);
+    setReferenceError(null);
+    closeVendorDialog();
   }
 
   async function handleAddProduct(
@@ -309,28 +352,31 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
     }
     const gross = number(row.quantity) * number(row.unitCost);
     const off = number(row.discount);
-    if (off < 0 || off > gross) {
+    if (!(off >= 0) || off > gross) {
       problems.push(`The discount on ${row.name} can't be more than its value.`);
     }
   });
-  if (discount.trim() !== "" && !(number(discount) >= 0)) {
+  const extraDiscountBad = discount.trim() !== "" && !(number(discount) >= 0);
+  const taxBad = tax.trim() !== "" && !(number(tax) >= 0);
+  if (extraDiscountBad) {
     problems.push("Enter the extra discount as an amount like 100.");
   }
-  if (tax.trim() !== "" && !(number(tax) >= 0)) {
+  if (taxBad) {
     problems.push("Enter the tax as an amount like 180.");
   }
   if (total < 0) problems.push("Discount is more than the purchase value.");
 
+  // Long enough to read and find the field, which stays marked in red after the toast goes.
+  const showError = (message: string) => toast.show(message, { tone: "error", durationMs: 6000 });
+
   function save() {
     return runSave(async () => {
       setTouched(true);
-      setSaveError(null);
-      if (problems.length > 0) return;
-
-      const purchases = await listPurchases();
-      if (referenceClash(purchases, supplierId, reference, purchaseId)) {
-        setReferenceError("This vendor already has a purchase with that invoice number.");
-        document.getElementById("purchase-reference")?.focus();
+      const [firstProblem, ...otherProblems] = problems;
+      if (firstProblem) {
+        // One toast for the lot, not a pile of them.
+        const more = otherProblems.length;
+        showError(more > 0 ? `${firstProblem} ${more} more to fix.` : firstProblem);
         return;
       }
 
@@ -348,12 +394,17 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
         })),
       };
       const result = purchaseId
-        ? await updatePurchase(purchaseId, input)
+        ? await updatePurchase(purchaseId, input, alreadyReceived)
         : alreadyReceived
           ? await recordReceivedPurchase(input)
           : await createPurchase(input);
       if (typeof result === "string") {
-        setSaveError(result);
+        // A repeated invoice number is refused by the database; show it on the invoice field.
+        if (DUPLICATE_INVOICE.test(result)) {
+          setReferenceError(result);
+          document.getElementById("purchase-reference")?.focus();
+        }
+        showError(result);
         return;
       }
       router.push(`/purchases/${encodeURIComponent(result.id)}`);
@@ -373,6 +424,8 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
     rowGap: spacing[6],
     alignItems: "start",
   };
+
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
 
   const itemColumns = "minmax(0, 1fr) 110px 130px 130px 120px 36px";
 
@@ -412,7 +465,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(0, 1fr) 340px",
+          gridTemplateColumns: isDesktop ? "minmax(0, 1fr) 340px" : "minmax(0, 1fr)",
           gap: spacing[6],
           alignItems: "start",
         }}
@@ -425,6 +478,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
             <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
               <ProductPicker
                 products={products}
+                loadState={productsState}
                 addedVariantIds={rows.map((row) => row.variantId)}
                 onPickMany={addPicked}
                 onAddVariant={setAddingVariantFor}
@@ -445,9 +499,11 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
               <AddProductSheet
                 open={addingProduct && can("stocks", "edit")}
                 existingNames={products.map((product) => product.name)}
-                unitOptions={unitOptions(units)}
+                units={units}
+                onUnitsChanged={setUnits}
                 categories={categories}
                 canCreateCategory={can("settings", "edit")}
+                canCreateUnit={can("settings", "edit")}
                 onCategoryCreated={(row) => setCategories((current) => [...current, row])}
                 onClose={() => setAddingProduct(false)}
                 onSubmit={handleAddProduct}
@@ -470,7 +526,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                 <div style={{ display: "flex", flexDirection: "column", gap: spacing[1] }}>
                   <div
                     style={{
-                      display: "grid",
+                      display: isDesktop ? "grid" : "none",
                       gridTemplateColumns: itemColumns,
                       columnGap: spacing[3],
                       padding: `0 ${spacing[4]}px ${spacing[2]}px`,
@@ -485,7 +541,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                     <span style={{ textAlign: "right" }}>LINE TOTAL</span>
                     <span />
                   </div>
-                  {rows.map((row) => {
+                  {rows.map((row, index) => {
                     const quantity = number(row.quantity);
                     const quantityBad =
                       touched &&
@@ -493,10 +549,122 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                         (wholeNumbersOnly(row.unit) && !Number.isInteger(quantity)));
                     const discountBad =
                       touched &&
-                      (number(row.discount) < 0 ||
+                      (!(number(row.discount) >= 0) ||
                         number(row.discount) > number(row.quantity) * number(row.unitCost));
                     const costBad =
                       touched && (row.unitCost.trim() === "" || !(number(row.unitCost) >= 0));
+                    const name = (
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ ...textStyle("body"), color: colors.ink }}>{row.name}</div>
+                        {row.sku ? (
+                          <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+                            {row.sku}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                    const quantityInput = (
+                      <NumberInput
+                        decimals={3}
+                        autoComplete="off"
+                        placeholder={`0 ${row.unit}`}
+                        aria-label={`Quantity of ${row.name}`}
+                        value={row.quantity}
+                        style={rowInput(quantityBad)}
+                        aria-invalid={quantityBad ? true : undefined}
+                        onChange={(typed) => updateRow(row.variantId, { quantity: typed })}
+                      />
+                    );
+                    const costInput = (
+                      <NumberInput
+                        autoComplete="off"
+                        placeholder="0.00"
+                        aria-label={`Purchase cost of ${row.name}`}
+                        value={row.unitCost}
+                        style={rowInput(costBad)}
+                        aria-invalid={costBad ? true : undefined}
+                        onChange={(typed) => updateRow(row.variantId, { unitCost: typed })}
+                      />
+                    );
+                    const discountInput = (
+                      <NumberInput
+                        autoComplete="off"
+                        placeholder="0.00"
+                        aria-label={`Discount on ${row.name}`}
+                        value={row.discount}
+                        style={rowInput(discountBad)}
+                        aria-invalid={discountBad ? true : undefined}
+                        onChange={(typed) => updateRow(row.variantId, { discount: typed })}
+                      />
+                    );
+                    const totalText = (
+                      <span style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}>
+                        {formatPrice(lineTotal(row))}
+                      </span>
+                    );
+                    const removeButton = (
+                      <IconButton
+                        icon="close"
+                        label={`Remove ${row.name}`}
+                        onClick={() =>
+                          setRows((current) =>
+                            current.filter((item) => item.variantId !== row.variantId),
+                          )
+                        }
+                      />
+                    );
+                    if (!isDesktop) {
+                      // Too narrow for six columns: the name on its own line, the fields under it.
+                      return (
+                        <div
+                          key={row.variantId}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: spacing[3],
+                            padding: `${spacing[4]}px 0`,
+                            borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              justifyContent: "space-between",
+                              gap: spacing[3],
+                            }}
+                          >
+                            {name}
+                            {removeButton}
+                          </div>
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: `repeat(${isMobile ? 2 : 4}, minmax(0, 1fr))`,
+                              gap: spacing[3],
+                            }}
+                          >
+                            <LabelledField label="QUANTITY">{quantityInput}</LabelledField>
+                            <LabelledField label="COST / UNIT (₹)">{costInput}</LabelledField>
+                            <LabelledField label="DISCOUNT (₹)">{discountInput}</LabelledField>
+                            <div style={{ textAlign: "right" }}>
+                              <LabelledField label="LINE TOTAL">
+                                <span
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "flex-end",
+                                    minHeight: 44,
+                                  }}
+                                >
+                                  {totalText}
+                                </span>
+                              </LabelledField>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
                     return (
                       <div
                         key={row.variantId}
@@ -519,64 +687,12 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                           transition: "background-color 120ms ease",
                         }}
                       >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ ...textStyle("body"), color: colors.ink }}>{row.name}</div>
-                          {row.sku ? (
-                            <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
-                              {row.sku}
-                            </div>
-                          ) : null}
-                        </div>
-                        <Input
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder={`0 ${row.unit}`}
-                          aria-label={`Quantity of ${row.name}`}
-                          value={row.quantity}
-                          style={rowInput(quantityBad)}
-                          aria-invalid={quantityBad ? true : undefined}
-                          onChange={(event) =>
-                            updateRow(row.variantId, { quantity: event.target.value })
-                          }
-                        />
-                        <Input
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder="0.00"
-                          aria-label={`Purchase cost of ${row.name}`}
-                          value={row.unitCost}
-                          style={rowInput(costBad)}
-                          aria-invalid={costBad ? true : undefined}
-                          onChange={(event) =>
-                            updateRow(row.variantId, { unitCost: event.target.value })
-                          }
-                        />
-                        <Input
-                          inputMode="decimal"
-                          autoComplete="off"
-                          placeholder="0.00"
-                          aria-label={`Discount on ${row.name}`}
-                          value={row.discount}
-                          style={rowInput(discountBad)}
-                          aria-invalid={discountBad ? true : undefined}
-                          onChange={(event) =>
-                            updateRow(row.variantId, { discount: event.target.value })
-                          }
-                        />
-                        <span
-                          style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}
-                        >
-                          {formatPrice(lineTotal(row))}
-                        </span>
-                        <IconButton
-                          icon="close"
-                          label={`Remove ${row.name}`}
-                          onClick={() =>
-                            setRows((current) =>
-                              current.filter((item) => item.variantId !== row.variantId),
-                            )
-                          }
-                        />
+                        {name}
+                        {quantityInput}
+                        {costInput}
+                        {discountInput}
+                        {totalText}
+                        {removeButton}
                       </div>
                     );
                   })}
@@ -600,12 +716,26 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                   options={vendorOptions}
                   value={supplierId}
                   placeholder="Choose a vendor"
+                  creatable={canAddVendor}
+                  createLabel="Add new vendor"
+                  hint={
+                    canAddVendor
+                      ? undefined
+                      : "Need a new vendor? Ask someone with Vendors access to add it."
+                  }
+                  onCreateRequest={setAddingVendor}
                   onChange={(next) => {
                     setSupplierId(next);
                     setReferenceError(null);
                   }}
                 />
               </FormField>
+              <NewVendorDialog
+                typed={addingVendor}
+                vendors={vendors}
+                onClose={closeVendorDialog}
+                onPicked={pickVendor}
+              />
               <FormField
                 id="purchase-reference"
                 label="INVOICE NUMBER (OPTIONAL)"
@@ -629,33 +759,31 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
               </FormField>
             </div>
 
-            {!purchaseId ? (
-              <div
-                style={{
-                  marginTop: spacing[6],
-                  paddingTop: spacing[5],
-                  borderTop: `1px solid ${colors.border}`,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: spacing[4],
-                }}
+            <div
+              style={{
+                marginTop: spacing[6],
+                paddingTop: spacing[5],
+                borderTop: `1px solid ${colors.border}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing[4],
+              }}
+            >
+              <label
+                htmlFor="purchase-already-received"
+                style={{ ...textStyle("body"), color: colors.ink }}
               >
-                <label
-                  htmlFor="purchase-already-received"
-                  style={{ ...textStyle("body"), color: colors.ink }}
-                >
-                  Already received this purchase
-                </label>
-                <Switch
-                  id="purchase-already-received"
-                  checked={alreadyReceived}
-                  onChange={setAlreadyReceived}
-                />
-              </div>
-            ) : null}
+                Already received this purchase
+              </label>
+              <Switch
+                id="purchase-already-received"
+                checked={alreadyReceived}
+                onChange={setAlreadyReceived}
+              />
+            </div>
           </Section>
-          <Card>
+          <Card style={isMobile ? { padding: spacing[4] } : undefined}>
             <div style={{ ...textStyle("headline"), color: colors.ink, marginBottom: spacing[5] }}>
               Summary
             </div>
@@ -667,8 +795,9 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                   label: "Extra discount (₹)",
                   value: discount,
                   set: setDiscount,
+                  bad: extraDiscountBad || total < 0,
                 },
-                { id: "purchase-tax", label: "Tax (₹)", value: tax, set: setTax },
+                { id: "purchase-tax", label: "Tax (₹)", value: tax, set: setTax, bad: taxBad },
               ].map((field) => (
                 <div
                   key={field.id}
@@ -686,13 +815,13 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                     {field.label}
                   </label>
                   <div style={{ width: 120 }}>
-                    <Input
+                    <NumberInput
                       id={field.id}
-                      inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
                       value={field.value}
-                      onChange={(event) => field.set(event.target.value)}
+                      aria-invalid={touched && field.bad ? true : undefined}
+                      onChange={field.set}
                     />
                   </div>
                 </div>
@@ -709,31 +838,22 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
               <SummaryLine label="Total" value={formatPrice(total)} strong />
             </div>
           </Card>
-
-          {saveError ? <Notice>{saveError}</Notice> : null}
-          {touched && problems.length > 0 ? (
-            <Notice>
-              <ul style={{ margin: 0, paddingLeft: spacing[5] }}>
-                {problems.slice(0, 4).map((problem) => (
-                  <li key={problem}>{problem}</li>
-                ))}
-              </ul>
-            </Notice>
-          ) : null}
         </div>
       </div>
 
       <div
         style={{
           position: "sticky",
-          bottom: spacing[6],
+          bottom: isMobile ? spacing[3] : spacing[6],
           zIndex: 5,
           marginTop: spacing[6],
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
-          padding: `${spacing[4]}px ${spacing[6]}px`,
+          // On a phone the total goes above the buttons, which share the width.
+          flexWrap: isMobile ? "wrap" : undefined,
+          gap: isMobile ? spacing[2] : spacing[4],
+          padding: isMobile ? spacing[3] : `${spacing[4]}px ${spacing[6]}px`,
           backgroundColor: colors.surfaceRaised,
           border: `1px solid ${colors.border}`,
           borderRadius: radius.lg,
@@ -743,10 +863,11 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           Total{" "}
           <span style={{ ...textStyle("title2"), color: colors.ink }}>{formatPrice(total)}</span>
         </span>
-        <div style={{ display: "flex", gap: spacing[3] }}>
+        <div style={{ display: "flex", gap: spacing[3], width: isMobile ? "100%" : undefined }}>
           <Button
             type="button"
             variant="secondary"
+            style={phoneButton}
             onClick={() =>
               router.push(
                 purchaseId ? `/purchases/${encodeURIComponent(purchaseId)}` : "/purchases",
@@ -755,8 +876,14 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           >
             Cancel
           </Button>
-          <Button type="button" variant="primary" loading={saving} onClick={() => void save()}>
-            {purchaseId ? "Save changes" : alreadyReceived ? "Save as received" : "Save as draft"}
+          <Button
+            type="button"
+            variant="primary"
+            loading={saving}
+            onClick={() => void save()}
+            style={phoneButton}
+          >
+            {alreadyReceived ? "Save as received" : purchaseId ? "Save changes" : "Save as draft"}
           </Button>
         </div>
       </div>

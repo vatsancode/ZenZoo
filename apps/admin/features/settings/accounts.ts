@@ -213,9 +213,8 @@ export interface TransferInput {
 
 /**
  * Moves money between two of this store's own accounts - requires
- * "accounts:edit". The database rejects it outright if the source account
- * doesn't have enough balance (see account_transfers' own trigger); this
- * never pre-checks that itself. Returns the new transfer, or an error message.
+ * "accounts:edit". If the source account would go below zero, apiFetch asks
+ * the person to confirm before it is saved. Returns the new transfer, or an error message.
  */
 export async function addTransfer(input: TransferInput): Promise<Transfer | string> {
   const storeId = await ensureStoreId();
@@ -285,4 +284,34 @@ export function transferMovements(accounts: Account[], transfers: Transfer[]): M
     });
   }
   return movements.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/**
+ * Records money put into an account that nothing else recorded - requires "accounts:edit".
+ * Returns an error message, or null when it was saved.
+ */
+export async function addMoneyIn(
+  account: Account,
+  input: { amount: number; date: string; reason: string },
+): Promise<string | null> {
+  const storeId = await ensureStoreId();
+  const response = await apiFetch(`${API_URL}/account-deposits`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ storeId, accountId: account.id, ...input }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    return await parseError(response);
+  }
+  logAudit({
+    action: "created",
+    module: "Accounts",
+    entity: "Money in",
+    label: account.name,
+    before: null,
+    after: { Amount: formatPrice(input.amount), Reason: input.reason },
+  });
+  return null;
 }

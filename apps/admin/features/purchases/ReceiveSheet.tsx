@@ -138,6 +138,7 @@ export default function ReceiveSheet({
               display: "flex",
               alignItems: "baseline",
               justifyContent: "space-between",
+              gap: spacing[4],
               paddingBottom: spacing[3],
             }}
           >
@@ -169,6 +170,7 @@ export default function ReceiveSheet({
                 background: "transparent",
                 color: colors.accent,
                 cursor: "pointer",
+                whiteSpace: "nowrap",
                 padding: 0,
               }}
             >

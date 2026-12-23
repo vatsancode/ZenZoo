@@ -10,6 +10,7 @@ export const LEDGER_KIND_LABELS = {
   customer_payment: "Customer payment",
   transfer_in: "Transfer in",
   transfer_out: "Transfer out",
+  money_in: "Money added",
   purchase_payment: "Purchase payment",
   expense_payment: "Expense",
   expense_reversal: "Expense put back",
@@ -35,11 +36,15 @@ export interface LedgerRow {
   description: string;
   by: string | null;
   link: { type: "sale" | "purchase" | "customer"; id: string } | null;
+  /** On an account every store shares: its balance includes other stores' money, so it isn't shown. */
+  shared: boolean;
 }
 
 export interface LedgerPage {
   rows: LedgerRow[];
   total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
   moneyIn: number;
   moneyOut: number;
 }
@@ -101,6 +106,7 @@ export async function listLedger(filters: LedgerFilters): Promise<LedgerPage> {
   const data = (await response.json()) as {
     rows: LedgerRowResponse[];
     total: number;
+    page: number;
     moneyIn: string;
     moneyOut: string;
   };
@@ -111,6 +117,7 @@ export async function listLedger(filters: LedgerFilters): Promise<LedgerPage> {
       balanceAfter: Number(row.balanceAfter),
     })),
     total: data.total,
+    page: data.page,
     moneyIn: Number(data.moneyIn),
     moneyOut: Number(data.moneyOut),
   };

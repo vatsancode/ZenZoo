@@ -16,6 +16,7 @@ import {
   DatePicker,
   IconButton,
   Input,
+  NumberInput,
   Modal,
   Notice,
   Pagination,
@@ -78,6 +79,7 @@ export default function StyleGuidePage() {
   const [chip, setChip] = useState("damaged");
   const [pageNumber, setPageNumber] = useState(3);
   const [pageSize, setPageSize] = useState(10);
+  const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("beverages");
 
   return (
@@ -220,6 +222,14 @@ export default function StyleGuidePage() {
           </div>
           <div style={{ width: 220 }}>
             <Input defaultValue="-3" aria-invalid />
+          </div>
+          <div style={{ width: 220 }}>
+            <NumberInput
+              aria-label="Sample amount"
+              placeholder="0.00"
+              value={amount}
+              onChange={setAmount}
+            />
           </div>
           <div style={{ width: 220 }}>
             <Input defaultValue={sampleProduct.sku} disabled />

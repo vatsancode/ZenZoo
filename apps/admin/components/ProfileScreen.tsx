@@ -13,6 +13,7 @@ import {
   getUser,
   updateProfile,
   type User,
+  cleanPhoneInput,
 } from "../features/settings/users";
 import FormField from "./FormField";
 import PageHeader from "./PageHeader";
@@ -143,7 +144,7 @@ export default function ProfileScreen() {
                 inputMode="tel"
                 autoComplete="tel"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
+                onChange={(event) => setPhone(cleanPhoneInput(event.target.value))}
               />
             </FormField>
             {profileError ? (

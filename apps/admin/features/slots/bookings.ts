@@ -2,6 +2,7 @@
 // API can replace this file without the screens changing.
 
 import { addDaysIso, todayIso } from "./slotTime";
+import { newId } from "../../lib/newId";
 
 export type BookingStatus = "booked" | "in_service" | "completed" | "cancelled" | "no_show";
 
@@ -265,7 +266,7 @@ export async function addBooking(input: BookingInput): Promise<Booking | string>
         overlaps(row.start, row.end, input.start, input.start + input.minutes),
     );
   if (taken) return "That time was just taken. Pick another slot.";
-  const created: Booking = { ...input, id: crypto.randomUUID(), status: "booked" };
+  const created: Booking = { ...input, id: newId(), status: "booked" };
   writeBookings([...readBookings(), created]);
   return created;
 }
@@ -294,7 +295,7 @@ export async function addBlock(input: TimeBlockInput): Promise<TimeBlock | strin
       overlaps(row.start, row.start + row.minutes, input.start, input.end),
   );
   if (clash) return `${clash.customerName} is booked in that time. Move or cancel it first.`;
-  const created: TimeBlock = { ...input, id: crypto.randomUUID() };
+  const created: TimeBlock = { ...input, id: newId() };
   writeBlocks([...readBlocks(), created]);
   return created;
 }
@@ -364,7 +365,7 @@ export async function addBlocks(
         customerName: clash.customerName,
       });
     } else {
-      created.push({ ...input, id: crypto.randomUUID() });
+      created.push({ ...input, id: newId() });
     }
   }
   if (created.length > 0) writeBlocks([...readBlocks(), ...created]);

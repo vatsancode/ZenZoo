@@ -1,0 +1,54 @@
+/* The frame around every page: side menu beside the page, or a top bar above it on a phone.
+   The widths match useScreenSize in @zenzoo/ui-web. */
+.app-topbar {
+  display: none;
+}
+
+/* Space around a page, and the height of the phone's top bar, for pages to lay out against. */
+:root {
+  --page-padding: 40px;
+  --app-top-bar: 0px;
+}
+@media (max-width: 1199.98px) {
+  :root {
+    --page-padding: 24px;
+  }
+}
+@media (max-width: 767.98px) {
+  :root {
+    --page-padding: 16px;
+    --app-top-bar: 56px;
+  }
+}
+
+/* The browser's own margin around a page would leave a gap beside the bar and the open menu. */
+@media (max-width: 1199.98px) {
+  body:has(.app-frame) {
+    margin: 0;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .app-frame {
+    flex-direction: column;
+  }
+  .app-topbar {
+    display: flex;
+  }
+  /* Until the page is live the menu still thinks it is on a desktop: keep it from flashing. */
+  .app-nav[data-screen="desktop"] {
+    display: none !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .app-nav[data-screen="desktop"] {
+    width: 72px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-nav:not([data-screen="desktop"]) {
+    transition: none !important;
+  }
+}

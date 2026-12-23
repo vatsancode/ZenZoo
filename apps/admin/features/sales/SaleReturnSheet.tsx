@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Chips, Input, Select, Sheet, textStyle } from "@zenzoo/ui-web";
+import { Button, Chips, Input, NumberInput, Select, Sheet, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import type { ReturnInput } from "../../lib/sales";
 import type { TillPaymentOptions } from "../../lib/till";
@@ -279,6 +279,7 @@ export default function SaleReturnSheet({
                 display: "flex",
                 alignItems: "baseline",
                 justifyContent: "space-between",
+                gap: spacing[4],
                 paddingBottom: spacing[3],
               }}
             >
@@ -298,6 +299,7 @@ export default function SaleReturnSheet({
                   background: "transparent",
                   color: colors.accent,
                   cursor: "pointer",
+                  whiteSpace: "nowrap",
                   padding: 0,
                 }}
               >
@@ -376,7 +378,7 @@ export default function SaleReturnSheet({
                   style={{ display: "flex", justifyContent: "space-between", gap: spacing[4] }}
                 >
                   <span style={{ ...textStyle("body"), color: colors.ink }}>{line.name}</span>
-                  <span style={{ ...textStyle("data"), color: colors.ink }}>
+                  <span style={{ ...textStyle("data"), color: colors.ink, whiteSpace: "nowrap" }}>
                     {quantity} {line.unit}
                   </span>
                 </div>
@@ -476,14 +478,13 @@ export default function SaleReturnSheet({
                     span={mode === "money" ? 2 : 2}
                     error={touched ? problems.amount : null}
                   >
-                    <Input
+                    <NumberInput
                       id="sret-amount"
-                      inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
                       value={amount ?? String(value)}
                       aria-invalid={touched && problems.amount ? true : undefined}
-                      onChange={(event) => setAmount(event.target.value)}
+                      onChange={setAmount}
                     />
                   </FormField>
                   {mode === "money" ? (

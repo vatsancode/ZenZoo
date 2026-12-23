@@ -11,6 +11,7 @@ import {
 } from "@zenzoo/pricing";
 import { Input, Select } from "@zenzoo/ui-web";
 import FormField from "../../components/FormField";
+import { cleanPhoneInput } from "./users";
 
 interface StoreAddressFieldsProps {
   /** Used to make the ids unique when two of these are on one page. */
@@ -50,7 +51,12 @@ export default function StoreAddressFields({
         />
       </FormField>
 
-      <FormField id={id("line2")} label="ADDRESS LINE 2 (OPTIONAL)" span={12} error={errors.addressLine2}>
+      <FormField
+        id={id("line2")}
+        label="ADDRESS LINE 2 (OPTIONAL)"
+        span={12}
+        error={errors.addressLine2}
+      >
         <Input
           id={id("line2")}
           autoComplete="off"
@@ -110,7 +116,7 @@ export default function StoreAddressFields({
             value={values.phone}
             disabled={disabled}
             aria-invalid={errors.phone ? true : undefined}
-            onChange={(event) => onChange({ phone: event.target.value })}
+            onChange={(event) => onChange({ phone: cleanPhoneInput(event.target.value) })}
           />
         </FormField>
       </div>

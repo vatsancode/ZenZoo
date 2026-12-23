@@ -1,27 +1,20 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Notice, Tabs, textStyle } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { Button, LoadError, Notice, Tabs, textStyle, useScreenSize } from "@zenzoo/ui-web";
+import { useNavigate } from "../../lib/useNavigate";
 import { useEffect, useMemo, useState } from "react";
 import { useAccess } from "../../lib/access";
 import { getVariantOwed } from "../../lib/saleAttention";
+import { NEW_BATCH_ID, type Batch, type StockItem } from "./stock-history";
+import { createVariant } from "../../lib/realProducts";
+import { useProductStock } from "./useStockData";
 import {
-  NEW_BATCH_ID,
-  type Batch,
-  type Movement,
-  type MovementType,
-  type StockItem,
-} from "./stock-history";
-import { createVariant, listRealProducts, type RealProduct } from "../../lib/realProducts";
-import {
-  listCurrentStock,
+  getVariantStockSummary,
   listInventoryBatches,
-  listStockMovements,
   recordMovement,
+  type VariantStockSummary,
 } from "../../lib/realStock";
-import { listPurchases, purchaseLinesForVariant, type Purchase } from "../purchases/purchases";
-import { lookupVendors, type VendorLookup } from "../../lib/lookups";
 import { localDay } from "../../lib/stock-display";
 import CurrentBatchesTab from "./CurrentBatchesTab";
 import PageHeader from "../../components/PageHeader";
@@ -39,33 +32,6 @@ const TABS = [
   { id: "movements", label: "Stock movements" },
 ];
 
-// The real ledger's own movement_type values to this UI's display type -
-// every type something writes today. ADJUSTMENT_IN/OUT cover every
-// hand-recorded change (add, remove, and both directions of a count
-// correction). A voided sale (SOLD_REVERSAL) puts the stock back, so it
-// shows as a return.
-const MOVEMENT_TYPE_LABEL: Record<string, MovementType> = {
-  PURCHASED: "Purchased",
-  OPENING_STOCK: "Opening stock",
-  ADJUSTMENT_IN: "Added",
-  ADJUSTMENT_OUT: "Used/out",
-  SOLD: "Sale",
-  SALE_RETURN: "Return",
-  SOLD_REVERSAL: "Return",
-};
-
-// Mirrors the database's stock_movement_sign() - stock_movements only ever
-// stores a positive quantity; direction comes from the type.
-const MOVEMENT_SIGN: Record<string, 1 | -1> = {
-  PURCHASED: 1,
-  OPENING_STOCK: 1,
-  ADJUSTMENT_IN: 1,
-  ADJUSTMENT_OUT: -1,
-  SOLD: -1,
-  SALE_RETURN: 1,
-  SOLD_REVERSAL: 1,
-};
-
 /**
  * Stock for one real variant. Overview/Batches/Purchases/Movements all show
  * real data (inventory_batches, stock_movements, purchase_items), and
@@ -80,15 +46,27 @@ export default function CurrentStockView({
   variantId?: string;
 }) {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const isMobile = useScreenSize() === "mobile";
+  // On a phone the header buttons share one full-width line, the longer label taking a little more.
+  const buttonStyle = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
+  const router = useNavigate();
   const canEdit = useAccess().can("stocks", "edit");
-  const [products, setProducts] = useState<RealProduct[] | undefined>(undefined);
-  const [stockMap, setStockMap] = useState<Record<string, number>>({});
-  const [vendors, setVendors] = useState<VendorLookup[]>([]);
-  const [allPurchases, setAllPurchases] = useState<Purchase[]>([]);
-  const [realMovements, setRealMovements] = useState<Movement[]>([]);
-  const [lastPurchaseDate, setLastPurchaseDate] = useState<string | null>(null);
-  const [lastSaleDate, setLastSaleDate] = useState<string | null>(null);
+  // Products and stock, loaded together; a failed load shows Try again instead of "Loading...".
+  // Only this product and its own stock.
+  const {
+    product,
+    setProduct,
+    stock: stockMap,
+    failed,
+    loading,
+    reload,
+  } = useProductStock(productId);
+  // This item's batches or figures failed to load; Try again bumps detailKey to ask again.
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [detailKey, setDetailKey] = useState(0);
+  // The Overview's figures, worked out batch by batch on the server. Its latest cost also starts
+  // a new batch's cost in Record movement.
+  const [summary, setSummary] = useState<VariantStockSummary | null>(null);
 
   const [tab, setTab] = useState("current");
   const [recording, setRecording] = useState(false);
@@ -103,71 +81,42 @@ export default function CurrentStockView({
   const [owed, setOwed] = useState(0);
 
   useEffect(() => {
-    listRealProducts().then(setProducts);
-    listCurrentStock().then(setStockMap);
-    lookupVendors().then(setVendors);
-    listPurchases().then(setAllPurchases);
-  }, []);
-
-  useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const product = products?.find((row) => row.id === productId);
   const variant = variantId ? product?.variants.find((row) => row.id === variantId) : undefined;
 
   // Seed local state from real data exactly once per variant.
   useEffect(() => {
-    if (!variant) return;
+    if (!variant || !stockMap) return;
     setLocalQuantity(stockMap[variant.id] ?? 0);
+    setDetailFailed(false);
+    getVariantStockSummary(variant.id)
+      .then(setSummary)
+      .catch(() => setDetailFailed(true));
     getVariantOwed(variant.id)
       .then(setOwed)
       .catch(() => setOwed(0));
-    listInventoryBatches(variant.id).then((batches) => {
-      setLocalBatches(
-        batches.map((batch) => ({
-          id: batch.id,
-          batchNo: `B${localDay(batch.receivedAt).slice(2).replaceAll("-", "")}`,
-          barcode: batch.barcode,
-          receivedOn: localDay(batch.receivedAt),
-          received: batch.receivedQuantity,
-          remaining: batch.availableQuantity,
-          unitCost: Number(batch.unitCost),
-        })),
-      );
-    });
-    listStockMovements(variant.id).then((movements) => {
-      setRealMovements(
-        movements.map((movement) => ({
-          id: movement.id,
-          date: localDay(movement.occurredAt),
-          type: MOVEMENT_TYPE_LABEL[movement.movementType] ?? "Purchased",
-          reference: movement.reason ?? movement.referenceType ?? "-",
-          quantity: (MOVEMENT_SIGN[movement.movementType] ?? 1) * movement.quantity,
-          amount: null,
-        })),
-      );
-      // Newest first, so the first of each type is the latest.
-      const latest = (type: string) => {
-        const found = movements.find((movement) => movement.movementType === type);
-        return found ? localDay(found.occurredAt) : null;
-      };
-      setLastPurchaseDate(latest("PURCHASED"));
-      setLastSaleDate(latest("SOLD"));
-    });
+    listInventoryBatches(variant.id)
+      .then((batches) => {
+        setLocalBatches(
+          batches.map((batch) => ({
+            id: batch.id,
+            batchNo: `B${localDay(batch.receivedAt).slice(2).replaceAll("-", "")}`,
+            barcode: batch.barcode,
+            receivedOn: localDay(batch.receivedAt),
+            received: batch.receivedQuantity,
+            remaining: batch.availableQuantity,
+            unitCost: Number(batch.unitCost),
+          })),
+        );
+      })
+      .catch(() => setDetailFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variant?.id, stockMap]);
+  }, [variant?.id, stockMap, detailKey]);
 
-  const purchaseLines = useMemo(
-    () => (variant ? purchaseLinesForVariant(allPurchases, variant.id) : []),
-    [allPurchases, variant],
-  );
-  const supplierName = (supplierId: string) =>
-    vendors.find((row) => row.id === supplierId)?.name ?? "Unknown vendor";
-
-  const latestUnitCost = localBatches[0]?.unitCost ?? 0;
   const item: StockItem | null =
     variant && localQuantity !== null
       ? {
@@ -175,7 +124,7 @@ export default function CurrentStockView({
           unit: variant.unit,
           quantity: localQuantity,
           price: Number(variant.basePrice),
-          purchasePrice: latestUnitCost,
+          purchasePrice: summary?.averageCost ?? 0,
         }
       : null;
 
@@ -200,7 +149,7 @@ export default function CurrentStockView({
     setNotice(
       isNewBatch ? `${input.quantity} ${item?.unit ?? ""} added as a new batch.` : "Stock updated.",
     );
-    listCurrentStock().then(setStockMap);
+    void reload();
     return null;
   }
 
@@ -221,9 +170,9 @@ export default function CurrentStockView({
     if (typeof result === "string") {
       return { sku: input.sku, error: result };
     }
-    setProducts((current) => current?.map((row) => (row.id === result.id ? result : row)));
+    setProduct(result);
     setAddingVariant(false);
-    listCurrentStock().then(setStockMap);
+    void reload();
     router.push(`/stocks/${encodeURIComponent(product.id)}/variants`);
     return null;
   }
@@ -234,8 +183,10 @@ export default function CurrentStockView({
       : "/stocks";
 
   const message =
-    products === undefined
-      ? "Loading stock..."
+    product === undefined
+      ? failed
+        ? null
+        : "Loading stock..."
       : !product
         ? "We couldn't find this product."
         : !variant
@@ -251,13 +202,18 @@ export default function CurrentStockView({
         subtitle={subtitle}
         backHref={backHref}
         backLabel={product && product.variants.length > 1 ? "Back to variants" : "Back to stocks"}
+        actionBelow
         action={
           item && canEdit ? (
             <div style={{ display: "flex", gap: spacing[3] }}>
-              <Button variant="secondary" onClick={() => setAddingVariant(true)}>
+              <Button
+                variant="secondary"
+                style={buttonStyle}
+                onClick={() => setAddingVariant(true)}
+              >
                 Add variant
               </Button>
-              <Button variant="primary" onClick={() => setRecording(true)}>
+              <Button variant="primary" style={buttonStyle} onClick={() => setRecording(true)}>
                 Record movement
               </Button>
             </div>
@@ -265,30 +221,41 @@ export default function CurrentStockView({
         }
       />
 
-      {message ? (
+      {product === undefined && failed ? (
+        <LoadError message="Couldn't load this item's stock." onRetry={reload} retrying={loading} />
+      ) : message ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
           {message}
         </div>
       ) : item ? (
         <>
           {notice ? <Notice style={{ marginBottom: spacing[4] }}>{notice}</Notice> : null}
+          {failed || detailFailed ? (
+            <LoadError
+              message="Couldn't refresh this item's stock."
+              onRetry={() => {
+                if (failed) void reload();
+                setDetailKey((key) => key + 1);
+              }}
+              retrying={loading}
+              style={{ marginBottom: spacing[4] }}
+            />
+          ) : null}
           {owed > 0 ? (
             <Notice style={{ marginBottom: spacing[4] }}>
               Owed to till sales: {owed} {item.unit}. These were sold on a till before the stock was
               recorded. It settles by itself when stock is received, added or counted.
             </Notice>
           ) : null}
-          <div style={{ marginTop: spacing[8] }}>
+          <div style={{ marginTop: isMobile ? 0 : spacing[8] }}>
             <Tabs aria-label="Stock sections" tabs={TABS} value={tab} onChange={setTab} />
           </div>
-          <div role="tabpanel" aria-labelledby={`tab-${tab}`} style={{ marginTop: spacing[8] }}>
-            {tab === "overview" ? (
-              <StockOverviewTab
-                item={item}
-                lastPurchaseDate={lastPurchaseDate}
-                lastSaleDate={lastSaleDate}
-              />
-            ) : null}
+          <div
+            role="tabpanel"
+            aria-labelledby={`tab-${tab}`}
+            style={{ marginTop: isMobile ? spacing[5] : spacing[8] }}
+          >
+            {tab === "overview" ? <StockOverviewTab item={item} summary={summary} /> : null}
             {tab === "current" ? (
               <CurrentBatchesTab
                 item={item}
@@ -297,14 +264,14 @@ export default function CurrentStockView({
               />
             ) : null}
             {tab === "purchases" ? (
-              <PurchaseHistoryTab
-                item={item}
-                purchases={purchaseLines}
-                supplierName={supplierName}
-              />
+              <PurchaseHistoryTab item={item} variantId={variant?.id ?? ""} />
             ) : null}
             {tab === "movements" ? (
-              <StockMovementsTab item={item} movements={realMovements} />
+              <StockMovementsTab
+                variantId={variant?.id ?? ""}
+                unit={item.unit}
+                reloadSignal={stockMap}
+              />
             ) : null}
           </div>
           <RecordMovementSheet
@@ -312,7 +279,7 @@ export default function CurrentStockView({
             onClose={() => setRecording(false)}
             batches={localBatches}
             unit={item.unit}
-            newBatchUnitCost={item.purchasePrice}
+            newBatchUnitCost={summary?.latestCost ?? null}
             onSubmit={handleRecord}
           />
           <VariantSheet

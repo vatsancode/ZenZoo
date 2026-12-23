@@ -10,6 +10,7 @@ import {
   type Vendor,
   type VendorInput,
 } from "./vendors";
+import { cleanPhoneInput } from "../settings/users";
 import FormField from "../../components/FormField";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 
@@ -163,7 +164,7 @@ export default function VendorSheet({
               placeholder="+91 98765 43210"
               value={phone}
               aria-invalid={touched && phoneError ? true : undefined}
-              onChange={(event) => setPhone(event.target.value)}
+              onChange={(event) => setPhone(cleanPhoneInput(event.target.value))}
               onKeyDown={enterFrom("vendor-phone")}
             />
           </FormField>

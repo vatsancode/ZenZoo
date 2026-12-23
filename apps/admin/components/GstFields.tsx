@@ -2,7 +2,7 @@
 
 import { useTheme } from "@zenzoo/design-tokens";
 import { gstRateProblem, hsnProblem, priceCart, toPaise, toRupees } from "@zenzoo/pricing";
-import { Input, Switch, textStyle } from "@zenzoo/ui-web";
+import { NumberInput, Switch, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import type { KeyboardEvent } from "react";
 import { formatPrice } from "../lib/stock-display";
 import FormField from "./FormField";
@@ -59,13 +59,14 @@ export default function GstFields({
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   const error = gstProblem(value);
   const hint = preview(price, value);
   const caption = { ...textStyle("caption"), color: colors.inkMuted };
   return (
     <div
       style={{
-        gridColumn: `span ${span}`,
+        gridColumn: isMobile ? "1 / -1" : `span ${span}`,
         display: "flex",
         flexDirection: "column",
         gap: spacing[2],
@@ -97,15 +98,14 @@ export default function GstFields({
           />
         </span>
       </div>
-      <Input
+      <NumberInput
         id={`${idPrefix}-gst`}
-        inputMode="decimal"
         autoComplete="off"
         placeholder="0"
         value={value.rate}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
-        onChange={(event) => onChange({ ...value, rate: event.target.value })}
+        onChange={(typed) => onChange({ ...value, rate: typed })}
         onKeyDown={onKeyDown}
       />
       {error ? (
@@ -138,15 +138,15 @@ export function HsnField({
   const error = hsnProblem(value);
   return (
     <FormField id={`${idPrefix}-hsn`} label="HSN CODE (OPTIONAL)" span={span} error={error}>
-      <Input
+      <NumberInput
         id={`${idPrefix}-hsn`}
-        inputMode="numeric"
+        decimals={0}
         autoComplete="off"
         placeholder="e.g. 0901"
         value={value}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
         onKeyDown={onKeyDown}
       />
     </FormField>

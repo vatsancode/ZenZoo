@@ -144,7 +144,7 @@ export default function ExpenseCategoriesSettings() {
 
       {needle && visibleCategories.length === 0 ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-          No categories match "{query.trim()}".
+          No categories match &quot;{query.trim()}&quot;.
         </div>
       ) : null}
 

@@ -391,7 +391,7 @@ export default function UnitsSettings() {
           <p
             style={{ ...textStyle("body"), color: colors.inkMuted, margin: `${spacing[3]}px 0 0` }}
           >
-            If a product uses this unit, it can't be deleted. Switch it off instead.
+            If a product uses this unit, it can&apos;t be deleted. Switch it off instead.
           </p>
           <div
             style={{

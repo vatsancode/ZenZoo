@@ -12,9 +12,10 @@ import {
   SkeletonTable,
   Table,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccess } from "../../lib/access";
 import { addVendor, editVendor, listVendors, type Vendor, type VendorInput } from "./vendors";
@@ -23,7 +24,10 @@ import { useSingleFlight } from "../../lib/useSingleFlight";
 
 export default function VendorsTable() {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isTablet = screen === "tablet";
   const [vendors, setVendors] = useState<Vendor[] | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -111,12 +115,32 @@ export default function VendorsTable() {
   );
 
   const columns: TableColumn<Vendor>[] = [
-    { key: "name", header: "Vendor", width: "24%", render: (vendor) => vendor.name },
-    { key: "phone", header: "Phone", render: (vendor) => muted(vendor.phone) },
+    {
+      key: "name",
+      header: "Vendor",
+      width: "24%",
+      phone: "title",
+      render: (vendor) => vendor.name,
+    },
+    {
+      key: "phone",
+      header: isTablet ? "Contact" : "Phone",
+      render: (vendor) =>
+        // No room for an email column on a tablet, so it sits under the phone number.
+        isTablet && vendor.email ? (
+          <>
+            {vendor.phone ? <div>{muted(vendor.phone)}</div> : null}
+            <div style={{ overflowWrap: "anywhere" }}>{muted(vendor.email)}</div>
+          </>
+        ) : (
+          muted(vendor.phone)
+        ),
+    },
     { key: "email", header: "Email", render: (vendor) => muted(vendor.email) },
     {
       key: "status",
       header: "Status",
+      phone: "aside",
       render: (vendor) => (
         <Badge tone={vendor.status === "active" ? "success" : "neutral"}>
           {vendor.status === "active" ? "Active" : "Archived"}
@@ -128,6 +152,7 @@ export default function VendorsTable() {
       header: "Actions",
       align: "right",
       width: "88px",
+      phone: "actions",
       render: (vendor) => (
         <IconButton
           icon="edit"
@@ -140,6 +165,10 @@ export default function VendorsTable() {
       ),
     },
   ];
+
+  const shownColumns = columns.filter(
+    (column) => (canEdit || column.key !== "actions") && !(isTablet && column.key === "email"),
+  );
 
   const message = (text: string) => (
     <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
@@ -154,11 +183,13 @@ export default function VendorsTable() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          // On a phone the button goes under the search, each the full width.
+          flexWrap: isMobile ? "wrap" : undefined,
+          gap: isMobile ? spacing[3] : spacing[4],
           marginBottom: spacing[6],
         }}
       >
-        <div style={{ maxWidth: 360, width: "100%" }}>
+        <div style={isMobile ? { flex: "1 1 240px" } : { maxWidth: 360, width: "100%" }}>
           <Input
             type="search"
             placeholder="Search name, phone, email, GSTIN..."
@@ -171,7 +202,11 @@ export default function VendorsTable() {
           />
         </div>
         {canEdit ? (
-          <Button variant="primary" onClick={() => setAddOpen(true)}>
+          <Button
+            variant="primary"
+            onClick={() => setAddOpen(true)}
+            style={isMobile ? { flex: "1 1 auto" } : undefined}
+          >
             Add vendor
           </Button>
         ) : null}
@@ -196,16 +231,19 @@ export default function VendorsTable() {
         />
       ) : vendors === null || !isReady ? (
         // Same columns as the real table, so the headers are already in place.
-        <SkeletonTable
-          columns={canEdit ? columns : columns.filter((column) => column.key !== "actions")}
-          rows={5}
-        />
+        <SkeletonTable columns={shownColumns} rows={5} />
       ) : filtered.length === 0 ? (
-        message("No vendors match your search.")
+        message(
+          query.trim()
+            ? "No vendors match your search."
+            : canEdit
+              ? "No vendors yet. Add your first one."
+              : "No vendors yet.",
+        )
       ) : (
         <>
           <Table
-            columns={canEdit ? columns : columns.filter((column) => column.key !== "actions")}
+            columns={shownColumns}
             rows={visible}
             getRowKey={(vendor) => vendor.id}
             onRowClick={(vendor) => router.push(`/vendors/${encodeURIComponent(vendor.id)}`)}

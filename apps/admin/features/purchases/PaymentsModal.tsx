@@ -1,7 +1,16 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, DatePicker, IconButton, Input, Modal, Select, textStyle } from "@zenzoo/ui-web";
+import {
+  Button,
+  DatePicker,
+  IconButton,
+  Modal,
+  NumberInput,
+  Select,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import type { ReactNode } from "react";
 import { today } from "../../lib/date-ranges";
 
@@ -85,6 +94,9 @@ export default function PaymentsModal({
   accountOptions,
 }: PaymentsModalProps) {
   const { colors, spacing } = useTheme();
+  // On a phone each payment is two lines of two fields instead of one row of four.
+  const isMobile = useScreenSize() === "mobile";
+  const scrolls = rows.length > (isMobile ? 2 : SCROLL_AFTER);
 
   function update(index: number, patch: Partial<PayRow>) {
     onRowsChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -121,7 +133,7 @@ export default function PaymentsModal({
         >
           <div
             style={{
-              display: "grid",
+              display: isMobile ? "none" : "grid",
               gridTemplateColumns: COLUMNS,
               columnGap: spacing[3],
               ...textStyle("caption"),
@@ -140,9 +152,9 @@ export default function PaymentsModal({
               display: "flex",
               flexDirection: "column",
               gap: spacing[3],
-              ...(rows.length > SCROLL_AFTER
+              ...(scrolls
                 ? {
-                    maxHeight: SCROLL_AFTER * 56,
+                    maxHeight: isMobile ? "45vh" : SCROLL_AFTER * 56,
                     overflowY: "auto",
                     scrollbarWidth: "thin",
                     scrollbarColor: `${colors.border} transparent`,
@@ -160,19 +172,25 @@ export default function PaymentsModal({
                   key={index}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: COLUMNS,
+                    gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : COLUMNS,
                     columnGap: spacing[3],
                     alignItems: "center",
+                    ...(isMobile
+                      ? {
+                          rowGap: spacing[3],
+                          paddingTop: index === 0 ? 0 : spacing[3],
+                          borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                        }
+                      : null),
                   }}
                 >
-                  <Input
-                    inputMode="decimal"
+                  <NumberInput
                     autoComplete="off"
                     autoFocus={index === rows.length - 1 && row.amount === ""}
-                    placeholder="0.00"
+                    placeholder={isMobile ? "Amount (₹)" : "0.00"}
                     aria-label={`Payment ${index + 1} amount`}
                     value={row.amount}
-                    onChange={(event) => update(index, { amount: event.target.value })}
+                    onChange={(typed) => update(index, { amount: typed })}
                   />
                   <Select
                     options={methodOptions}
@@ -199,13 +217,23 @@ export default function PaymentsModal({
                     value={row.date}
                     onChange={(next) => update(index, { date: next })}
                   />
-                  {rows.length > 1 ? (
+                  {rows.length > 1 && isMobile ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      aria-label={`Remove payment ${index + 1}`}
+                      onClick={() => onRowsChange(rows.filter((_, i) => i !== index))}
+                      style={{ gridColumn: "1 / -1" }}
+                    >
+                      Remove
+                    </Button>
+                  ) : rows.length > 1 ? (
                     <IconButton
                       icon="close"
                       label={`Remove payment ${index + 1}`}
                       onClick={() => onRowsChange(rows.filter((_, i) => i !== index))}
                     />
-                  ) : (
+                  ) : isMobile ? null : (
                     <span />
                   )}
                 </div>

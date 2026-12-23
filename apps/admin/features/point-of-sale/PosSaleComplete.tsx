@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { textStyle } from "@zenzoo/ui-web";
+import { textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect } from "react";
 import { formatPrice } from "../../lib/stock-display";
 import PrintBillButton from "../sales/bill/PrintBillButton";
@@ -18,6 +18,7 @@ interface PosSaleCompleteProps {
 /** A line above the cart confirming the last sale; the next sale is already open underneath. */
 export default function PosSaleComplete({ sale, change, onDismiss }: PosSaleCompleteProps) {
   const { colors, radius, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
 
   // Keep it up long enough to hand over the change, then clear it away.
   useEffect(() => {
@@ -41,6 +42,15 @@ export default function PosSaleComplete({ sale, change, onDismiss }: PosSaleComp
         justifyContent: "space-between",
         alignItems: "center",
         gap: spacing[4],
+        // Wherever the cashier had scrolled to, the change to give back must be seen.
+        ...(isMobile
+          ? {
+              flexWrap: "wrap",
+              position: "sticky",
+              top: `calc(var(--app-top-bar) + ${spacing[2]}px)`,
+              zIndex: 6,
+            }
+          : null),
       }}
     >
       <span>

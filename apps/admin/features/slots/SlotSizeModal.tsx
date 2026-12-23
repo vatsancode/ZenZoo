@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Modal, textStyle } from "@zenzoo/ui-web";
+import { Button, Modal, NumberInput, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import FormField from "../../components/FormField";
 import { getSlotMinutes, MIN_SLOT_MINUTES } from "./businessHours";
@@ -53,16 +53,7 @@ export default function SlotSizeModal({ open, onClose, onSave }: SlotSizeModalPr
           span={12}
           error={valid || text === "" ? null : "Enter a whole number of minutes, 1 or more."}
         >
-          <Input
-            id="slot-size"
-            type="number"
-            inputMode="numeric"
-            min={MIN_SLOT_MINUTES}
-            step={1}
-            autoFocus
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
+          <NumberInput id="slot-size" decimals={0} autoFocus value={text} onChange={setText} />
         </FormField>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: spacing[2] }}>

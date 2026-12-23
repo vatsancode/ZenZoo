@@ -1,17 +1,16 @@
 "use client";
 
 import { chartCategorical, useTheme } from "@zenzoo/design-tokens";
-import { Card, Chips, textStyle } from "@zenzoo/ui-web";
+import { Card, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useMemo, useState } from "react";
-import type { CategoryRow } from "../lib/dashboard";
 import { formatPrice } from "../lib/stock-display";
 
-type Metric = "revenue" | "profit";
-
-const METRICS = [
-  { value: "revenue", label: "Revenue" },
-  { value: "profit", label: "Profit" },
-];
+/** One category: what it brought in or cost, and optionally how many units. */
+export interface CategoryAmount {
+  name: string;
+  amount: number;
+  units?: number;
+}
 
 const SIZE = 232;
 const THICKNESS = 30;
@@ -40,36 +39,54 @@ function arc(
 }
 
 /**
- * Where sales come from, by category. A donut for the shape of it, and underneath
- * (beside it) the full list with every figure, so nothing depends on reading the slices.
- * Switch between revenue and profit; the centre shows the total, or the slice hovered.
+ * Where sales come from, by category, as two cards: a donut for the shape of it on the left, and
+ * on the right the full list - one line per category with its quantity, money and share - so
+ * nothing depends on reading the slices. The centre of the donut shows the total, or the slice hovered.
  */
 export default function CategoryBreakdownCard({
   rows,
   periodLabel,
+  emptyText,
+  title = "Sales by category",
+  hint = "After returns and discounts,",
+  totalLabel = "Total revenue",
+  amountLabel = "REVENUE",
+  colors: sliceColors,
 }: {
-  rows: CategoryRow[];
+  rows: CategoryAmount[];
+  title?: string;
+  /** Shown before the period under the title. */
+  hint?: string;
+  totalLabel?: string;
+  amountLabel?: string;
+  /** The slice colours, biggest first; defaults to the shared chart palette. */
+  colors?: readonly string[];
   periodLabel: string;
+  /** Shown when there are no rows. */
+  emptyText: string;
 }) {
   const { colors, name: themeName, radius, spacing } = useTheme();
-  const [metric, setMetric] = useState<Metric>("revenue");
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isMobile = screen === "mobile";
   const [hover, setHover] = useState<string | null>(null);
+  const cardStyle = isMobile ? { padding: spacing[4] } : undefined;
 
-  const palette = chartCategorical[themeName];
-  const sorted = useMemo(() => [...rows].sort((a, b) => b[metric] - a[metric]), [rows, metric]);
-  // Only positive amounts make a slice: a category that lost money has nothing to show as a share.
-  const positive = sorted.filter((row) => row[metric] > 0);
-  const total = positive.reduce((sum, row) => sum + row[metric], 0);
-  const grandTotal = rows.reduce((sum, row) => sum + row[metric], 0);
+  const palette = sliceColors ?? chartCategorical[themeName];
+  const sorted = useMemo(() => [...rows].sort((a, b) => b.amount - a.amount), [rows]);
+  const positive = sorted.filter((row) => row.amount > 0);
+  const total = positive.reduce((sum, row) => sum + row.amount, 0);
+  const grandTotal = rows.reduce((sum, row) => sum + row.amount, 0);
+  const totalUnits = rows.reduce((sum, row) => sum + (row.units ?? 0), 0);
 
   // The first slots get a hue each; the rest are one neutral slice, still itemised in the list.
   const slices = positive.slice(0, palette.length).map((row, index) => ({
     key: row.name,
     label: row.name,
-    value: row[metric],
+    value: row.amount,
     color: palette[index] ?? colors.inkFaint,
   }));
-  const restValue = positive.slice(palette.length).reduce((sum, row) => sum + row[metric], 0);
+  const restValue = positive.slice(palette.length).reduce((sum, row) => sum + row.amount, 0);
   if (restValue > 0) {
     slices.push({
       key: "__rest",
@@ -119,14 +136,8 @@ export default function CategoryBreakdownCard({
   const hoveredRow =
     hover !== null && hover !== "__rest" ? rows.find((row) => row.name === hover) : undefined;
   const centreLabel =
-    hover === "__rest"
-      ? "Everything else"
-      : hoveredRow
-        ? hoveredRow.name
-        : metric === "revenue"
-          ? "Total revenue"
-          : "Total profit";
-  const centreValue = hover === "__rest" ? restValue : hoveredRow ? hoveredRow[metric] : grandTotal;
+    hover === "__rest" ? "Everything else" : hoveredRow ? hoveredRow.name : totalLabel;
+  const centreValue = hover === "__rest" ? restValue : hoveredRow ? hoveredRow.amount : grandTotal;
   const centreNote =
     hover === null
       ? periodLabel
@@ -136,243 +147,205 @@ export default function CategoryBreakdownCard({
           : `${activePath.share}% of the total`
         : "No share";
 
-  const number = (value: number, signed = false) => (
-    <span style={{ ...textStyle("data"), color: signed && value < 0 ? colors.danger : colors.ink }}>
-      {formatPrice(value)}
-    </span>
-  );
+  const shareOf = (row: CategoryAmount) =>
+    total > 0 && row.amount > 0 ? Math.round((row.amount / total) * 1000) / 10 : 0;
+
+  const showUnits = rows.some((row) => row.units !== undefined);
+  // One line per category: name, quantity (when there is one), money, share.
+  const columns = isMobile
+    ? `minmax(0, 1fr) ${showUnits ? "40px " : ""}auto 48px`
+    : `minmax(0, 1.6fr) ${showUnits ? "72px " : ""}minmax(96px, 1fr) 64px`;
+  const line = {
+    display: "grid",
+    gridTemplateColumns: columns,
+    columnGap: spacing[4],
+    alignItems: "center",
+    minHeight: 48,
+  } as const;
+  const right = { textAlign: "right", whiteSpace: "nowrap" } as const;
+
+  if (rows.length === 0) {
+    return (
+      <Card style={cardStyle}>
+        <div style={{ ...textStyle("headline"), color: colors.ink }}>{title}</div>
+        <div style={{ ...textStyle("callout"), color: colors.inkMuted, marginTop: spacing[3] }}>
+          {emptyText}
+        </div>
+      </Card>
+    );
+  }
 
   return (
-    <Card>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: spacing[4],
-          flexWrap: "wrap",
-          marginBottom: spacing[6],
-        }}
-      >
-        <div>
-          <div style={{ ...textStyle("headline"), color: colors.ink }}>Sales by category</div>
-          <div style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[1] }}>
-            After returns and discounts, {periodLabel}
-          </div>
-        </div>
-        <div style={{ width: 240 }}>
-          <Chips
-            aria-label="Show revenue or profit"
-            options={METRICS}
-            value={metric}
-            columns={2}
-            onChange={(next) => setMetric(next as Metric)}
-          />
+    <Card style={cardStyle}>
+      <div style={{ marginBottom: spacing[6] }}>
+        <div style={{ ...textStyle("headline"), color: colors.ink }}>{title}</div>
+        <div style={{ ...textStyle("footnote"), color: colors.inkMuted, marginTop: spacing[1] }}>
+          {hint} {periodLabel}
         </div>
       </div>
-
-      {rows.length === 0 ? (
-        <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-          Nothing sold in {periodLabel}.
-        </div>
-      ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "auto minmax(0, 1fr)",
-            gap: spacing[8],
-            alignItems: "center",
-          }}
-        >
-          <div style={{ position: "relative", width: SIZE, height: SIZE }}>
-            <svg
-              width={SIZE}
-              height={SIZE}
-              role="img"
-              aria-label={`${metric === "revenue" ? "Revenue" : "Profit"} by category`}
-            >
-              {total > 0 ? (
-                paths.map((path) => (
-                  <path
-                    key={path.key}
-                    d={path.d}
-                    fill={path.color}
-                    fillRule="evenodd"
-                    opacity={activeKey === null || activeKey === path.key ? 1 : 0.4}
-                    onPointerEnter={() => setHover(path.key)}
-                    onPointerLeave={() => setHover(null)}
-                    style={{ transition: "opacity 120ms ease", cursor: "default" }}
-                  >
-                    <title>{`${path.label}: ${formatPrice(path.value)} (${path.share}%)`}</title>
-                  </path>
-                ))
-              ) : (
-                <circle
-                  cx={cx}
-                  cy={cx}
-                  r={SIZE / 2 - 2 - THICKNESS / 2}
-                  fill="none"
-                  stroke={colors.surfaceSunken}
-                  strokeWidth={THICKNESS}
-                />
-              )}
-            </svg>
-            <div
-              style={{
-                position: "absolute",
-                inset: THICKNESS + 12,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                textAlign: "center",
-                gap: spacing[1],
-                pointerEvents: "none",
-              }}
-            >
-              <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-                {centreLabel}
-              </span>
-              <span style={{ ...textStyle("title2"), color: colors.ink }}>
-                {formatPrice(centreValue)}
-              </span>
-              <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>{centreNote}</span>
-            </div>
-          </div>
-
-          {/* Every category, with its figures: the table view of the chart. */}
+      <div
+        style={{
+          // Off desktop the list goes under the donut.
+          display: "grid",
+          gridTemplateColumns: isDesktop ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)",
+          gap: isMobile ? spacing[5] : spacing[8],
+          alignItems: "center",
+          justifyItems: isDesktop ? "stretch" : "center",
+        }}
+      >
+        <div style={{ position: "relative", width: SIZE, height: SIZE }}>
+          <svg width={SIZE} height={SIZE} role="img" aria-label={title}>
+            {total > 0 ? (
+              paths.map((path) => (
+                <path
+                  key={path.key}
+                  d={path.d}
+                  fill={path.color}
+                  fillRule="evenodd"
+                  opacity={activeKey === null || activeKey === path.key ? 1 : 0.4}
+                  onPointerEnter={() => setHover(path.key)}
+                  onPointerLeave={() => setHover(null)}
+                  style={{ transition: "opacity 120ms ease", cursor: "default" }}
+                >
+                  <title>{`${path.label}: ${formatPrice(path.value)} (${path.share}%)`}</title>
+                </path>
+              ))
+            ) : (
+              <circle
+                cx={cx}
+                cy={cx}
+                r={SIZE / 2 - 2 - THICKNESS / 2}
+                fill="none"
+                stroke={colors.surfaceSunken}
+                strokeWidth={THICKNESS}
+              />
+            )}
+          </svg>
           <div
             style={{
-              minWidth: 0,
-              // Scrolls on its own once there are more categories than fit beside the chart.
-              maxHeight: SIZE + spacing[2],
-              overflow: "auto",
+              position: "absolute",
+              inset: THICKNESS + 12,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              gap: spacing[1],
+              pointerEvents: "none",
+            }}
+          >
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>{centreLabel}</span>
+            <span style={{ ...textStyle("title2"), color: colors.ink }}>
+              {formatPrice(centreValue)}
+            </span>
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>{centreNote}</span>
+          </div>
+        </div>
+        <div style={{ width: "100%", minWidth: 0 }}>
+          {/* Scrolls on its own once there are more categories than fit. */}
+          <div
+            style={{
+              maxHeight: SIZE + spacing[10],
+              overflowY: "auto",
               scrollbarWidth: "thin",
               scrollbarColor: `${colors.border} transparent`,
             }}
           >
-            <div style={{ minWidth: 560 }}>
-              <div
-                style={{
-                  position: "sticky",
-                  top: 0,
-                  zIndex: 1,
-                  backgroundColor: colors.surfaceRaised,
-                  paddingTop: spacing[1],
-                  display: "grid",
-                  gridTemplateColumns: "minmax(0, 1.6fr) 64px 1fr 1fr 70px 64px",
-                  columnGap: spacing[4],
-                  padding: `0 ${spacing[3]}px ${spacing[2]}px`,
-                  ...textStyle("caption"),
-                  color: colors.inkMuted,
-                }}
-              >
-                <span>CATEGORY</span>
-                <span style={{ textAlign: "right" }}>UNITS</span>
-                <span style={{ textAlign: "right" }}>REVENUE</span>
-                <span style={{ textAlign: "right" }}>PROFIT</span>
-                <span style={{ textAlign: "right" }}>MARGIN</span>
-                <span style={{ textAlign: "right" }}>SHARE</span>
-              </div>
-              {sorted.map((row) => {
-                const slice = paths.find((path) => path.key === row.name);
-                const share =
-                  total > 0 && row[metric] > 0 ? Math.round((row[metric] / total) * 1000) / 10 : 0;
-                return (
-                  <div
-                    key={row.name}
-                    onPointerEnter={() => setHover(row.name)}
-                    onPointerLeave={() => setHover(null)}
+            <div
+              style={{
+                ...line,
+                minHeight: 0,
+                paddingBottom: spacing[2],
+                ...textStyle("caption"),
+                color: colors.inkMuted,
+                position: "sticky",
+                top: 0,
+                zIndex: 1,
+                backgroundColor: colors.surfaceRaised,
+              }}
+            >
+              <span>CATEGORY</span>
+              {showUnits ? <span style={right}>QTY</span> : null}
+              <span style={right}>{amountLabel}</span>
+              <span style={right}>SHARE</span>
+            </div>
+            {sorted.map((row) => {
+              const share = shareOf(row);
+              return (
+                <div
+                  key={row.name}
+                  onPointerEnter={() => setHover(row.name)}
+                  onPointerLeave={() => setHover(null)}
+                  style={{
+                    ...line,
+                    borderTop: `1px solid ${colors.border}`,
+                    backgroundColor: hover === row.name ? colors.surfaceSunken : "transparent",
+                    transition: "background-color 120ms ease",
+                  }}
+                >
+                  <span
                     style={{
-                      display: "grid",
-                      gridTemplateColumns: "minmax(0, 1.6fr) 64px 1fr 1fr 70px 64px",
-                      columnGap: spacing[4],
+                      display: "inline-flex",
                       alignItems: "center",
-                      minHeight: 52,
-                      padding: `0 ${spacing[3]}px`,
-                      borderRadius: radius.md,
-                      backgroundColor: hover === row.name ? colors.surfaceSunken : "transparent",
-                      transition: "background-color 120ms ease",
+                      gap: spacing[3],
+                      minWidth: 0,
                     }}
                   >
                     <span
+                      aria-hidden="true"
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: spacing[3],
-                        minWidth: 0,
+                        width: 10,
+                        height: 10,
+                        flex: "none",
+                        borderRadius: radius.full,
+                        backgroundColor: colorOf(row.name),
                       }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 10,
-                          height: 10,
-                          flex: "none",
-                          borderRadius: radius.full,
-                          backgroundColor: slice ? slice.color : colorOf(row.name),
-                        }}
-                      />
-                      <span style={{ ...textStyle("body"), color: colors.ink }}>{row.name}</span>
-                    </span>
-                    <span
-                      style={{ textAlign: "right", ...textStyle("data"), color: colors.inkMuted }}
-                    >
-                      {row.units}
-                    </span>
-                    <span style={{ textAlign: "right" }}>{number(row.revenue)}</span>
-                    <span style={{ textAlign: "right" }}>{number(row.profit, true)}</span>
+                    />
                     <span
                       style={{
-                        textAlign: "right",
-                        ...textStyle("data"),
-                        color: row.margin < 0 ? colors.danger : colors.inkMuted,
+                        ...textStyle("body"),
+                        color: colors.ink,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      {row.margin}%
+                      {row.name}
                     </span>
-                    <span style={{ textAlign: "right", ...textStyle("data"), color: colors.ink }}>
-                      {share > 0 ? `${share}%` : "-"}
-                    </span>
-                  </div>
-                );
-              })}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(0, 1.6fr) 64px 1fr 1fr 70px 64px",
-                  columnGap: spacing[4],
-                  alignItems: "center",
-                  minHeight: 52,
-                  padding: `0 ${spacing[3]}px`,
-                  marginTop: spacing[2],
-                  position: "sticky",
-                  bottom: 0,
-                  zIndex: 1,
-                  backgroundColor: colors.surfaceRaised,
-                  borderTop: `1px solid ${colors.border}`,
-                }}
-              >
-                <span style={{ ...textStyle("bodyMedium"), color: colors.ink }}>Total</span>
-                <span style={{ textAlign: "right", ...textStyle("data"), color: colors.inkMuted }}>
-                  {rows.reduce((sum, row) => sum + row.units, 0)}
-                </span>
-                <span style={{ textAlign: "right" }}>
-                  {number(rows.reduce((sum, row) => sum + row.revenue, 0))}
-                </span>
-                <span style={{ textAlign: "right" }}>
-                  {number(
-                    rows.reduce((sum, row) => sum + row.profit, 0),
-                    true,
-                  )}
-                </span>
-                <span />
-                <span />
-              </div>
+                  </span>
+                  <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
+                    {row.units}
+                  </span>
+                  <span style={{ ...right, ...textStyle("data"), color: colors.ink }}>
+                    {formatPrice(row.amount)}
+                  </span>
+                  <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
+                    {share > 0 ? `${share}%` : "-"}
+                  </span>
+                </div>
+              );
+            })}
+            <div
+              style={{
+                ...line,
+                borderTop: `1px solid ${colors.border}`,
+                position: "sticky",
+                bottom: 0,
+                backgroundColor: colors.surfaceRaised,
+              }}
+            >
+              <span style={{ ...textStyle("bodyMedium"), color: colors.ink }}>Total</span>
+              <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
+                {totalUnits}
+              </span>
+              <span style={{ ...right, ...textStyle("data"), color: colors.ink }}>
+                {formatPrice(grandTotal)}
+              </span>
+              <span />
             </div>
           </div>
         </div>
-      )}
+      </div>
     </Card>
   );
 }

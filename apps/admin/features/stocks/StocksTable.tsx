@@ -6,30 +6,61 @@ import {
   Button,
   IconButton,
   Input,
+  LoadError,
   Notice,
   Pagination,
   Table,
   textStyle,
   type TableColumn,
+  useScreenSize,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "../../lib/useNavigate";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAccess } from "../../lib/access";
 import {
   createProduct,
-  listRealProducts,
   updateProduct,
   updateProductUnit,
   updateVariant,
   type RealProduct,
 } from "../../lib/realProducts";
-import { listCurrentStock } from "../../lib/realStock";
+import { listStockPage, type StockPage, type StockRow } from "../../lib/realStock";
 import { formatPrice, stockStatus } from "../../lib/stock-display";
 import type { CategoryResponse } from "../../lib/catalogue";
 import { lookupCategories, lookupUnits } from "../../lib/lookups";
-import { addUnit, unitOptions, type Unit as RealUnit } from "../settings/units";
+import type { Unit as RealUnit } from "../settings/units";
 import AddStockSheet, { type StockFormInput } from "../../components/AddStockSheet";
-import { addQuantities } from "@zenzoo/pricing";
+
+const PAGE_SIZES = [10, 25, 50];
+
+interface ListState {
+  query: string;
+  page: number;
+  pageSize: number;
+}
+
+/** The search and page from the address, so Back from a product returns to where you were. */
+function readListState(params: URLSearchParams): ListState {
+  const page = Number(params.get("page"));
+  const size = Number(params.get("size"));
+  return {
+    query: params.get("q") ?? "",
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: PAGE_SIZES.includes(size) ? size : 10,
+  };
+}
+
+function writeListState(state: ListState): void {
+  const params = new URLSearchParams();
+  if (state.query) params.set("q", state.query);
+  if (state.page > 1) params.set("page", String(state.page));
+  if (state.pageSize !== 10) params.set("size", String(state.pageSize));
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`)
+    window.history.replaceState(window.history.state, "", next);
+}
 
 // A single price, or "low - high" when a product's variants are priced differently.
 function priceLabel(product: RealProduct): string {
@@ -52,31 +83,70 @@ function productHref(product: RealProduct): string {
 
 export default function StocksTable() {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   const { can } = useAccess();
   const canEdit = can("stocks", "edit");
   // Adding a unit or category is a Settings write, whatever the role may do in Stocks.
   const canCreateLookups = can("settings", "edit");
-  const [products, setProducts] = useState<RealProduct[] | null>(null);
-  // null while loading - distinct from an empty {}, so a row with real
-  // stock can't flash "Out of stock" before the real count has arrived.
-  const [stock, setStock] = useState<Record<string, number> | null>(null);
-  const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const router = useNavigate();
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => readListState(new URLSearchParams(searchParams.toString())));
+  const [query, setQuery] = useState(initial.query);
+  // The search sent to the server: typing waits a moment so every keystroke isn't a request.
+  const [search, setSearch] = useState(initial.query.trim());
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
+  // One page from the server, with each product's stock; null until the first answer arrives.
+  const [result, setResult] = useState<StockPage | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  // Bumped by Try again and after a save, so the same page is asked for once more.
+  const [refreshKey, setRefreshKey] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
-  const [editing, setEditing] = useState<RealProduct | null>(null);
+  const [editing, setEditing] = useState<StockRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [units, setUnits] = useState<RealUnit[]>([]);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
 
   function refresh() {
-    listRealProducts().then(setProducts);
+    setRefreshKey((key) => key + 1);
   }
 
   useEffect(() => {
-    refresh();
-    listCurrentStock().then(setStock);
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+
+  // One page at a time. Aborting the last request means a slow, older answer never overwrites a newer one.
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    listStockPage(search, page, pageSize, controller.signal)
+      .then((next) => {
+        setResult(next);
+        setLoadFailed(false);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [search, page, pageSize, refreshKey]);
+
+  useEffect(() => {
+    writeListState({ query: search, page, pageSize });
+  }, [search, page, pageSize]);
+
+  useEffect(() => {
     lookupUnits().then(setUnits);
     lookupCategories().then(setCategories);
   }, []);
@@ -100,7 +170,26 @@ export default function StocksTable() {
   // updates every variant, regardless of how many there are.
   async function handleSubmit(
     input: StockFormInput,
-  ): Promise<{ sku: string; error: string } | null> {
+  ): Promise<{ sku: string; error: string; field?: "name"; name?: string } | null> {
+    // The list holds one page, so a repeated product name is looked up on the server.
+    const name = input.name.trim();
+    if (!editing || editing.name.trim().toLowerCase() !== name.toLowerCase()) {
+      try {
+        const found = await listStockPage(name, 1, 50);
+        const taken = found.items.some(
+          (row) => row.id !== editing?.id && row.name.trim().toLowerCase() === name.toLowerCase(),
+        );
+        if (taken)
+          return {
+            sku: input.sku,
+            error: "A product with this name already exists.",
+            field: "name",
+            name: input.name,
+          };
+      } catch {
+        // Couldn't check: carry on; saving tells us if anything else is wrong.
+      }
+    }
     if (editing) {
       const productResult = await updateProduct(editing.id, {
         name: input.name,
@@ -162,48 +251,18 @@ export default function StocksTable() {
     return null;
   }
 
-  async function handleCreateUnit(input: {
-    code: string;
-    name: string;
-    allowDecimals: boolean;
-  }): Promise<{ id: string } | { error: string }> {
-    const created = await addUnit(input.code, input.name, input.allowDecimals);
-    if (typeof created === "string") return { error: created };
-    setUnits(await lookupUnits());
-    return { id: created.id };
-  }
-
-  const existingNames = (products ?? [])
-    .filter((product) => product.id !== editing?.id)
-    .map((product) => product.name);
-
-  const onHandFor = (product: RealProduct) =>
-    addQuantities(...product.variants.map((variant) => stock?.[variant.id] ?? 0));
-
-  const filtered = useMemo(() => {
-    if (!products) return [];
-    const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (product) =>
-        product.name.toLowerCase().includes(q) ||
-        product.variants.some(
-          (variant) =>
-            variant.name.toLowerCase().includes(q) || (variant.sku ?? "").toLowerCase().includes(q),
-        ),
-    );
-  }, [products, query]);
-
-  // Stay on a real page even if the list shrinks (e.g. after typing in the search box).
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-
-  const columns: TableColumn<RealProduct>[] = [
-    { key: "name", header: "Product", width: "28%", render: (product) => product.name },
+  const columns: TableColumn<StockRow>[] = [
+    {
+      key: "name",
+      header: "Product",
+      width: "28%",
+      phone: "title",
+      render: (product) => product.name,
+    },
     {
       key: "sku",
       header: "SKU",
+      phone: "subtitle",
       render: (product) => (
         <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
           {product.variants.length === 1
@@ -220,22 +279,25 @@ export default function StocksTable() {
     {
       key: "quantity",
       header: "Stock",
-      render: (product) => (
-        <span style={textStyle("data")}>{stock ? onHandFor(product) : "..."}</span>
-      ),
+      render: (product) => <span style={textStyle("data")}>{product.onHand}</span>,
     },
     {
       key: "status",
       header: "Status",
+      phone: "aside",
       render: (product) => {
-        if (!stock) return null;
-        const status = stockStatus(onHandFor(product));
-        return <Badge tone={status.tone}>{status.label}</Badge>;
+        const status = stockStatus(product.onHand);
+        return (
+          <Badge tone={status.tone} style={{ whiteSpace: "nowrap" }}>
+            {status.label}
+          </Badge>
+        );
       },
     },
     {
       key: "actions",
       header: "Actions",
+      phone: "actions",
       align: "right",
       width: "88px",
       render: (product) => (
@@ -256,21 +318,20 @@ export default function StocksTable() {
       <div
         style={{
           display: "flex",
-          alignItems: "center",
+          // On a phone the button goes under the search box, both full width.
+          flexDirection: isMobile ? "column" : undefined,
+          alignItems: isMobile ? "stretch" : "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          gap: isMobile ? spacing[3] : spacing[4],
           marginBottom: spacing[6],
         }}
       >
-        <div style={{ maxWidth: 360, width: "100%" }}>
+        <div style={{ maxWidth: isMobile ? undefined : 360, width: "100%" }}>
           <Input
             type="search"
             placeholder="Search products, SKUs..."
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
+            onChange={(event) => setQuery(event.target.value)}
             aria-label="Search products"
           />
         </div>
@@ -283,14 +344,24 @@ export default function StocksTable() {
 
       {notice ? <Notice style={{ marginBottom: spacing[4] }}>{notice}</Notice> : null}
 
-      {products === null ? (
+      {loadFailed && result !== null ? (
+        <LoadError
+          message="Couldn't refresh the products."
+          onRetry={refresh}
+          retrying={loading}
+          style={{ marginBottom: spacing[4] }}
+        />
+      ) : null}
+      {result === null && loadFailed ? (
+        <LoadError message="Couldn't load the products." onRetry={refresh} retrying={loading} />
+      ) : result === null ? (
         <EmptyState colors={colors} spacing={spacing} message="Loading products..." />
-      ) : filtered.length === 0 ? (
+      ) : result.items.length === 0 ? (
         <EmptyState
           colors={colors}
           spacing={spacing}
           message={
-            query.trim()
+            search
               ? "No products match your search."
               : canEdit
                 ? "No products yet. Add your first one."
@@ -301,16 +372,16 @@ export default function StocksTable() {
         <>
           <Table
             columns={canEdit ? columns : columns.filter((column) => column.key !== "actions")}
-            rows={visible}
+            rows={result.items}
             getRowKey={(product) => product.id}
             onRowClick={(product) => router.push(productHref(product))}
           />
           <Pagination
-            page={currentPage}
+            page={result.page}
             pageSize={pageSize}
-            total={filtered.length}
+            total={result.total}
             onPageChange={setPage}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={PAGE_SIZES}
             onPageSizeChange={(size) => {
               setPageSize(size);
               setPage(1);
@@ -320,13 +391,13 @@ export default function StocksTable() {
       )}
       <AddStockSheet
         open={addOpen || editing !== null}
-        existingNames={existingNames}
+        existingNames={[]}
         product={editing}
-        unitOptions={unitOptions(units)}
+        units={units}
+        onUnitsChanged={setUnits}
         categories={categories}
         canCreateUnit={canCreateLookups}
         canCreateCategory={canCreateLookups}
-        onCreateUnit={handleCreateUnit}
         onCategoryCreated={(row) => setCategories((current) => [...current, row])}
         onClose={closeSheet}
         onSubmit={handleSubmit}

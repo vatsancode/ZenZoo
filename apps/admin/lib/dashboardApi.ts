@@ -22,6 +22,11 @@ export interface Dashboard {
   /** The same figures for the stretch of equal length just before. */
   previous: DashboardTotals;
   series: DayPoint[];
+  /** The stretch before, day for day, to lay over `series`. */
+  previousSeries: DayPoint[];
+  /** Spending day by day, shaped like `series`: `revenue` is the amount spent, `orders` the bills. */
+  spendingSeries: DayPoint[];
+  previousSpendingSeries: DayPoint[];
   categories: CategoryRow[];
   topProducts: { label: string; value: number; units: number }[];
   spending: { label: string; value: number }[];

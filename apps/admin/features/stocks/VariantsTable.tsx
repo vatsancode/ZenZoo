@@ -6,22 +6,18 @@ import {
   Button,
   IconButton,
   Input,
+  LoadError,
   Table,
   textStyle,
   type TableColumn,
+  useScreenSize,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "../../lib/useNavigate";
+import { useMemo, useState } from "react";
 import { useAccess } from "../../lib/access";
 import { formatPrice, stockStatus } from "../../lib/stock-display";
-import {
-  createVariant,
-  listRealProducts,
-  updateVariant,
-  type RealProduct,
-  type RealVariant,
-} from "../../lib/realProducts";
-import { listCurrentStock } from "../../lib/realStock";
+import { createVariant, updateVariant, type RealVariant } from "../../lib/realProducts";
+import { useProductStock } from "./useStockData";
 import type { Variant, VariantInput } from "./stocks";
 import PageHeader from "../../components/PageHeader";
 import VariantSheet from "../../components/VariantSheet";
@@ -43,23 +39,15 @@ function toSheetVariant(variant: RealVariant, stock: Record<string, number> | nu
 
 export default function VariantsTable({ productId }: { productId: string }) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   const canEdit = useAccess().can("stocks", "edit");
-  const router = useRouter();
-  const [products, setProducts] = useState<RealProduct[] | undefined>(undefined);
-  // null while loading - distinct from an empty {}, so a row with real
-  // stock can't flash "Out of stock" before the real count has arrived.
-  const [stock, setStock] = useState<Record<string, number> | null>(null);
+  const router = useNavigate();
+  // Products and stock, loaded together; a failed load shows Try again instead of "Loading...".
+  // Only this product and its own stock.
+  const { product, setProduct, stock, failed, loading, reload } = useProductStock(productId);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<RealVariant | null>(null);
   const [adding, setAdding] = useState(false);
-
-  useEffect(() => {
-    listRealProducts().then(setProducts);
-    listCurrentStock().then(setStock);
-  }, []);
-
-  // undefined = still loading, null = no such product.
-  const product = products ? (products.find((row) => row.id === productId) ?? null) : undefined;
 
   // Stable references - VariantSheet re-seeds its fields whenever these
   // change identity, so recomputing them on every render (even when
@@ -100,8 +88,8 @@ export default function VariantsTable({ productId }: { productId: string }) {
           openingUnitCost: input.quantity ? input.purchasePrice : undefined,
         });
     if (typeof result === "string") return { sku: input.sku, error: result };
-    setProducts((current) => current?.map((row) => (row.id === result.id ? result : row)));
-    listCurrentStock().then(setStock);
+    setProduct(result);
+    void reload();
     closeSheet();
     return null;
   }
@@ -117,10 +105,17 @@ export default function VariantsTable({ productId }: { productId: string }) {
   }, [product, query]);
 
   const columns: TableColumn<RealVariant>[] = [
-    { key: "name", header: "Variant", width: "24%", render: (variant) => variant.name },
+    {
+      key: "name",
+      header: "Variant",
+      width: "24%",
+      phone: "title",
+      render: (variant) => variant.name,
+    },
     {
       key: "sku",
       header: "SKU",
+      phone: "subtitle",
       render: (variant) => (
         <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
           {variant.sku ?? "-"}
@@ -155,15 +150,21 @@ export default function VariantsTable({ productId }: { productId: string }) {
     {
       key: "status",
       header: "Status",
+      phone: "aside",
       render: (variant) => {
         if (!stock) return null;
         const status = stockStatus(stock[variant.id] ?? 0);
-        return <Badge tone={status.tone}>{status.label}</Badge>;
+        return (
+          <Badge tone={status.tone} style={{ whiteSpace: "nowrap" }}>
+            {status.label}
+          </Badge>
+        );
       },
     },
     {
       key: "actions",
       header: "Actions",
+      phone: "actions",
       align: "right",
       width: "88px",
       render: (variant) => (
@@ -181,7 +182,9 @@ export default function VariantsTable({ productId }: { productId: string }) {
 
   const message =
     product === undefined
-      ? "Loading variants..."
+      ? failed
+        ? null
+        : "Loading variants..."
       : product === null
         ? "We couldn't find this product."
         : null;
@@ -199,13 +202,15 @@ export default function VariantsTable({ productId }: { productId: string }) {
         <div
           style={{
             display: "flex",
-            alignItems: "center",
+            // On a phone the button goes under the search box, both full width.
+            flexDirection: isMobile ? "column" : undefined,
+            alignItems: isMobile ? "stretch" : "center",
             justifyContent: "space-between",
-            gap: spacing[4],
+            gap: isMobile ? spacing[3] : spacing[4],
             marginBottom: spacing[6],
           }}
         >
-          <div style={{ maxWidth: 360, width: "100%" }}>
+          <div style={{ maxWidth: isMobile ? undefined : 360, width: "100%" }}>
             <Input
               type="search"
               placeholder="Search variants, SKUs..."
@@ -222,7 +227,17 @@ export default function VariantsTable({ productId }: { productId: string }) {
         </div>
       ) : null}
 
-      {message ? (
+      {failed && product !== undefined ? (
+        <LoadError
+          message="Couldn't refresh the variants."
+          onRetry={reload}
+          retrying={loading}
+          style={{ marginBottom: spacing[4] }}
+        />
+      ) : null}
+      {product === undefined && failed ? (
+        <LoadError message="Couldn't load the variants." onRetry={reload} retrying={loading} />
+      ) : message ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
           {message}
         </div>

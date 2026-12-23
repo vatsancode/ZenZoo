@@ -1,8 +1,9 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Select, Sheet } from "@zenzoo/ui-web";
+import { Button, Input, NumberInput, Sheet } from "@zenzoo/ui-web";
 import { useEffect, useState, type KeyboardEvent } from "react";
+import { unitOptions, type Unit } from "../features/settings/units";
 import { priceProblem, toPrice } from "../features/stocks/stock-validation";
 import type { CategoryResponse } from "../lib/catalogue";
 import type { CreateProductInput } from "../lib/realProducts";
@@ -11,13 +12,16 @@ import FormField from "./FormField";
 import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
 import { hsnProblem } from "@zenzoo/pricing";
 import { useSingleFlight } from "../lib/useSingleFlight";
+import UnitPicker from "./UnitPicker";
 
 interface AddProductSheetProps {
   open: boolean;
   /** Names of products already in the catalogue, so a name can't be used twice. */
   existingNames: string[];
-  /** The active units to choose from - fetched by the caller, live. */
-  unitOptions: { value: string; label: string }[];
+  /** Every unit of the shop, switched-off ones included - fetched by the caller, live. */
+  units: Unit[];
+  /** The new list, after a unit was added or switched on from here. */
+  onUnitsChanged: (units: Unit[]) => void;
   /** This store's full category tree, flat - fetched by the caller, live. */
   categories: CategoryResponse[];
   /**
@@ -27,6 +31,11 @@ interface AddProductSheetProps {
    */
   canCreateCategory: boolean;
   onCategoryCreated: (row: CategoryResponse) => void;
+  /**
+   * Offers "Add new unit" - pass the Settings edit check, since creating a unit is a Settings
+   * write.
+   */
+  canCreateUnit?: boolean;
   onClose: () => void;
   /** Returns the SKU that clashed and why, or null on success. May be async. */
   onSubmit: (
@@ -59,10 +68,12 @@ function focusField(id: string) {
 export default function AddProductSheet({
   open,
   existingNames,
-  unitOptions,
+  units,
+  onUnitsChanged,
   categories,
   canCreateCategory,
   onCategoryCreated,
+  canCreateUnit = false,
   onClose,
   onSubmit,
 }: AddProductSheetProps) {
@@ -95,7 +106,7 @@ export default function AddProductSheet({
       setSkuError(null);
       setTouched(false);
     } else {
-      setUnitId((current) => current || unitOptions[0]?.value || "");
+      setUnitId((current) => current || unitOptions(units)[0]?.value || "");
       setCategoryId((current) => {
         if (current) return current;
         const others = topLevelCategories.find(
@@ -105,7 +116,7 @@ export default function AddProductSheet({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, unitOptions, categories]);
+  }, [open, units, categories]);
 
   const nameTaken = existingNames.some(
     (existing) => existing.trim().toLowerCase() === name.trim().toLowerCase(),
@@ -120,7 +131,13 @@ export default function AddProductSheet({
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
 
-  const valid = !nameError && !priceError && unitId !== "" && categoryId !== "" && !gstProblem(gst) && !hsnProblem(hsn);
+  const valid =
+    !nameError &&
+    !priceError &&
+    unitId !== "" &&
+    categoryId !== "" &&
+    !gstProblem(gst) &&
+    !hsnProblem(hsn);
 
   function submit() {
     return runSave(async () => {
@@ -169,7 +186,13 @@ export default function AddProductSheet({
           >
             Cancel
           </Button>
-          <Button type="submit" form="add-product-form" variant="primary" disabled={submitting} style={{ flex: 2 }}>
+          <Button
+            type="submit"
+            form="add-product-form"
+            variant="primary"
+            disabled={submitting}
+            style={{ flex: 2 }}
+          >
             {submitting ? "Saving..." : "Add product"}
           </Button>
         </div>
@@ -223,26 +246,27 @@ export default function AddProductSheet({
             />
           </FormField>
           <FormField id="product-price" label="SELLING PRICE (₹)" span={6} error={priceError}>
-            <Input
+            <NumberInput
               id="product-price"
-              inputMode="decimal"
               autoComplete="off"
               placeholder="0.00"
               value={price}
               aria-invalid={priceError ? true : undefined}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={setPrice}
               onKeyDown={enterFrom("product-price")}
             />
           </FormField>
-          <FormField id="product-unit" label="UNIT" span={6}>
-            <Select
-              id="product-unit"
-              options={unitOptions}
-              value={unitId}
-              onChange={setUnitId}
-              onKeyDown={enterFrom("product-unit")}
-            />
-          </FormField>
+          <UnitPicker
+            id="product-unit"
+            span={6}
+            units={units}
+            onUnitsChanged={onUnitsChanged}
+            value={unitId}
+            onChange={setUnitId}
+            canCreate={canCreateUnit}
+            disabled={submitting}
+            onKeyDown={enterFrom("product-unit")}
+          />
           <GstFields
             idPrefix="product"
             value={gst}

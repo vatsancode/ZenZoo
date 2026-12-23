@@ -3,7 +3,8 @@ import { rememberPaymentNames } from "./payment-options";
 import { ensureStoreId } from "./storeContext";
 import { toSale } from "./sales";
 import type { TillPaymentOptions } from "./till";
-import type { DueCollection, Sale } from "../features/sales/sales";
+import type { DueCollection, DueEntry, Sale } from "../features/sales/sales";
+import type { CreditEntry, Preferences } from "../features/customers/customer-insights";
 import { apiFetch } from "./apiFetch";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -121,16 +122,67 @@ export async function listCustomerPaymentOptions(): Promise<TillPaymentOptions> 
   return options;
 }
 
-/**
- * Customers' sales, newest first - requires "customers:view", not "sales:view". Without costs or
- * accounts (only what a customer's page shows). One customer's, or everyone's when none is named.
- */
-export async function listCustomerSales(customerId?: string): Promise<Sale[]> {
+export interface CustomerSalesPage {
+  items: Sale[];
+  /** All of the customer's sales, across every page. */
+  total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
+}
+
+/** One page of a customer's purchase history, newest first - requires "customers:view". */
+export async function listCustomerSalesPage(
+  customerId: string,
+  page: number,
+  pageSize: number,
+): Promise<CustomerSalesPage> {
   const storeId = await ensureStoreId();
-  const query = new URLSearchParams({ storeId });
-  if (customerId) query.set("customerId", customerId);
-  const rows = await read<Parameters<typeof toSale>[0][]>(`/customers/sales?${query}`);
-  return rows.map(toSale);
+  const query = new URLSearchParams({
+    storeId,
+    customerId,
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const data = await read<{ items: Parameters<typeof toSale>[0][]; total: number; page: number }>(
+    `/customers/sales?${query}`,
+  );
+  return { items: data.items.map(toSale), total: data.total, page: data.page };
+}
+
+export interface CustomerSalesInsights {
+  count: number;
+  /** The shop day of their last purchase, YYYY-MM-DD, or null. */
+  lastPurchase: string | null;
+  credit: CreditEntry[];
+  /** Sales left on account (payments received later come from listCollections). */
+  owed: DueEntry[];
+  preferences: Preferences;
+}
+
+/** Store credit, sales left on account and buying habits over all of a customer's sales. */
+export async function getCustomerSalesInsights(customerId: string): Promise<CustomerSalesInsights> {
+  const storeId = await ensureStoreId();
+  const query = new URLSearchParams({ storeId, customerId });
+  const data = await read<{
+    count: number;
+    lastPurchaseAt: string | null;
+    credit: (Omit<CreditEntry, "date"> & { at: string })[];
+    owed: { at: string; reference: string; amount: number }[];
+    preferences: Preferences;
+  }>(`/customers/sales/insights?${query}`);
+  return {
+    count: data.count,
+    lastPurchase: data.lastPurchaseAt ? localDay(data.lastPurchaseAt) : null,
+    credit: data.credit.map(({ at, ...entry }) => ({ ...entry, date: localDay(at) })),
+    owed: data.owed.map((entry) => ({
+      date: localDay(entry.at),
+      kind: "credit_sale" as const,
+      reference: entry.reference,
+      detail: "Left on account",
+      amount: entry.amount,
+    })),
+    preferences: data.preferences,
+  };
 }
 
 /** The server's CustomerPaymentDto (server/api/src/capabilities/customers/paymentDto.ts). */
@@ -257,9 +309,8 @@ interface StatementDto {
  * Everything on a customer's account, oldest first, with the running balance after each entry -
  * requires "customers:view". The ledger behind it is append-only: nothing here can be changed.
  */
-export async function listCustomerStatement(customerId: string): Promise<StatementEntry[]> {
-  const rows = await read<StatementDto[]>(`/customers/${encodeURIComponent(customerId)}/statement`);
-  return rows.map((row) => ({
+function toStatementEntry(row: StatementDto): StatementEntry {
+  return {
     id: row.id,
     at: row.createdAt,
     type: row.type,
@@ -275,5 +326,66 @@ export async function listCustomerStatement(customerId: string): Promise<Stateme
     reference: row.reference,
     note: row.note,
     enteredBy: row.enteredBy,
-  }));
+  };
+}
+
+export interface StatementPage {
+  /** This page, newest first, each with the real running balance after it. */
+  items: StatementEntry[];
+  /** Entries in the range, across every page. */
+  total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
+  /** Entries on the whole statement, whatever the range. */
+  allTime: number;
+  firstAt: string | null;
+  opening: number;
+  closing: number;
+  debits: number;
+  credits: number;
+  cashIn: number;
+  cashOut: number;
+}
+
+/** One page of a customer's statement for a range of days, with that range's totals - "customers:view". */
+export async function getCustomerStatementPage(
+  customerId: string,
+  range: { from: string; to: string },
+  page: number,
+  pageSize: number,
+): Promise<StatementPage> {
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  if (range.from) query.set("from", range.from);
+  if (range.to) query.set("to", range.to);
+  const data = await read<
+    Omit<
+      StatementPage,
+      "items" | "opening" | "closing" | "debits" | "credits" | "cashIn" | "cashOut"
+    > & {
+      items: StatementDto[];
+      opening: string;
+      closing: string;
+      debits: string;
+      credits: string;
+      cashIn: string;
+      cashOut: string;
+    }
+  >(`/customers/${encodeURIComponent(customerId)}/statement?${query}`);
+  return {
+    items: data.items.map(toStatementEntry),
+    total: data.total,
+    page: data.page,
+    allTime: data.allTime,
+    firstAt: data.firstAt,
+    opening: Number(data.opening),
+    closing: Number(data.closing),
+    debits: Number(data.debits),
+    credits: Number(data.credits),
+    cashIn: Number(data.cashIn),
+    cashOut: Number(data.cashOut),
+  };
 }

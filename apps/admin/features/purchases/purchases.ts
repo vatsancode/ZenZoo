@@ -64,6 +64,8 @@ export interface PurchaseItem {
 export interface Purchase {
   id: string;
   supplierId: string;
+  /** The vendor's name, as the server sends it. */
+  supplierName: string;
   reference: string | null;
   date: string;
   status: PurchaseStatus;
@@ -122,6 +124,7 @@ interface PurchaseItemResponse {
 interface PurchaseResponse {
   id: string;
   supplierId: string;
+  supplierName: string;
   referenceNumber: string | null;
   purchaseDate: string;
   status: PurchaseStatus;
@@ -143,6 +146,7 @@ function toPurchase(response: PurchaseResponse): Purchase {
   return {
     id: response.id,
     supplierId: response.supplierId,
+    supplierName: response.supplierName,
     reference: response.referenceNumber,
     date: dateOnly(response.purchaseDate),
     status: response.status,
@@ -187,24 +191,114 @@ async function parseError(response: Response): Promise<string> {
   }
 }
 
-/** Lists this store's purchases from the real API - requires at least "purchases:view". */
-export async function listPurchases(): Promise<Purchase[]> {
-  const storeId = await ensureStoreId();
-  const response = await apiFetch(`${API_URL}/purchases?storeId=${storeId}`, {
+/** Totals of what was bought (ordered or received), for one vendor or one variant. */
+export interface PurchasesSummary {
+  purchases: number;
+  spent: number;
+  /** Units of the variant bought; null when not asked for one variant. */
+  quantity: number | null;
+  lastDate: string | null;
+  lastSupplierName: string | null;
+}
+
+export async function getPurchasesSummary(
+  query: { supplierId?: string; variantId?: string },
+  signal?: AbortSignal,
+): Promise<PurchasesSummary> {
+  const params = new URLSearchParams({ storeId: await ensureStoreId() });
+  if (query.supplierId) params.set("supplierId", query.supplierId);
+  if (query.variantId) params.set("variantId", query.variantId);
+  const response = await apiFetch(`${API_URL}/purchases/summary?${params}`, {
     credentials: "include",
+    signal,
   });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
     throw new Error(await parseError(response));
   }
-  const data = (await response.json()) as PurchaseResponse[];
-  return data.map(toPurchase);
+  const data = (await response.json()) as {
+    purchases: number;
+    spent: string;
+    quantity: string | null;
+    lastDate: string | null;
+    lastSupplierName: string | null;
+  };
+  return {
+    purchases: data.purchases,
+    spent: Number(data.spent),
+    quantity: data.quantity === null ? null : Number(data.quantity),
+    lastDate: data.lastDate,
+    lastSupplierName: data.lastSupplierName,
+  };
 }
 
-/** No GET /purchases/:id route - the list is what the admin screens actually fetch from. */
+/** What the list is narrowed to. */
+export interface PurchaseQuery {
+  /** Invoice number, vendor name or status. */
+  q?: string;
+  supplierId?: string;
+  variantId?: string;
+  /** Only ordered and received purchases, leaving out drafts and cancelled ones. */
+  boughtOnly?: boolean;
+}
+
+export interface PurchasesPage {
+  items: Purchase[];
+  /** How many purchases match, across every page. */
+  total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
+  pageSize: number;
+}
+
+/** One page of the store's purchases, newest purchase date first - requires "purchases:view". */
+export async function listPurchasesPage(
+  query: PurchaseQuery,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<PurchasesPage> {
+  const params = new URLSearchParams({
+    storeId: await ensureStoreId(),
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.supplierId) params.set("supplierId", query.supplierId);
+  if (query.variantId) params.set("variantId", query.variantId);
+  if (query.boughtOnly) params.set("boughtOnly", "true");
+  const response = await apiFetch(`${API_URL}/purchases?${params}`, {
+    credentials: "include",
+    signal,
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new Error(await parseError(response));
+  }
+  const data = (await response.json()) as {
+    items: PurchaseResponse[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  return { ...data, items: data.items.map(toPurchase) };
+}
+
+/**
+ * One purchase - requires "purchases:view". Resolves to null when there is no such purchase
+ * (or it is in a shop this person can't open); throws when the server couldn't be reached.
+ */
 export async function getPurchase(id: string): Promise<Purchase | null> {
-  const purchases = await listPurchases();
-  return purchases.find((purchase) => purchase.id === id) ?? null;
+  const response = await apiFetch(`${API_URL}/purchases/${encodeURIComponent(id)}`, {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    // The server refuses a missing purchase, and one in a shop this person can't open, alike.
+    if (response.status === 400 || response.status === 403 || response.status === 404) return null;
+    throw new Error(await parseError(response));
+  }
+  return toPurchase((await response.json()) as PurchaseResponse);
 }
 
 /** Creates a draft - requires "purchases:edit". Returns the new purchase, or an error message. */
@@ -271,13 +365,21 @@ export async function recordReceivedPurchase(input: PurchaseInput): Promise<Purc
   return toPurchase((await response.json()) as PurchaseResponse);
 }
 
-/** Rewrites a draft wholesale - only while still draft. Returns the updated purchase, or an error message. */
-export async function updatePurchase(id: string, input: PurchaseInput): Promise<Purchase | string> {
+/**
+ * Rewrites a draft wholesale - only while still draft. With `alreadyReceived` it is also marked
+ * received, with stock counted immediately. Returns the updated purchase, or an error message.
+ */
+export async function updatePurchase(
+  id: string,
+  input: PurchaseInput,
+  alreadyReceived: boolean,
+): Promise<Purchase | string> {
   const response = await apiFetch(`${API_URL}/purchases/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     body: JSON.stringify({
+      alreadyReceived,
       supplierId: input.supplierId,
       referenceNumber: input.reference,
       purchaseDate: input.date,
@@ -419,24 +521,6 @@ export function canPay(purchase: Purchase): boolean {
   return purchase.status === "ordered" || purchase.status === "received";
 }
 
-/** The same supplier invoice can't be entered twice, unless the earlier one was cancelled. */
-export function referenceClash(
-  purchases: Purchase[],
-  supplierId: string,
-  reference: string,
-  ignoreId?: string,
-): boolean {
-  const wanted = reference.trim().toLowerCase();
-  if (!wanted) return false;
-  return purchases.some(
-    (purchase) =>
-      purchase.id !== ignoreId &&
-      purchase.supplierId === supplierId &&
-      purchase.status !== "cancelled" &&
-      purchase.reference?.toLowerCase() === wanted,
-  );
-}
-
 /** A purchase can take delivery once ordered, and until every line is complete. */
 export function canReceive(purchase: Purchase): boolean {
   return (
@@ -572,12 +656,13 @@ export interface VariantPurchaseLine {
   date: string;
   reference: string | null;
   supplierId: string;
+  supplierName: string;
   quantity: number;
   unitCost: number;
   total: number;
 }
 
-/** Every line, across every purchase, that ordered this variant - the real PurchaseHistoryTab's data source. */
+/** The lines in these purchases that ordered this variant, newest first. */
 export function purchaseLinesForVariant(
   purchases: Purchase[],
   variantId: string,
@@ -591,6 +676,7 @@ export function purchaseLinesForVariant(
           date: purchase.date,
           reference: purchase.reference,
           supplierId: purchase.supplierId,
+          supplierName: purchase.supplierName,
           quantity: item.quantity,
           unitCost: item.unitCost,
           total: item.lineTotal,

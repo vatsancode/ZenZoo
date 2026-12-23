@@ -2,6 +2,8 @@
 // Everything the components call is in this file and shaped like features/vendors/vendors.ts
 // (an Employee back, or an error message), so wiring the real API changes only this file.
 
+import { newId } from "../../lib/newId";
+
 export type Gender = "male" | "female" | "others";
 export type EmployeeStatus = "active" | "inactive" | "left";
 
@@ -282,7 +284,7 @@ export async function addEmployee(input: EmployeeInput): Promise<Employee | stri
   const rows = readAll();
   const problem = problemWith(input, rows);
   if (problem) return problem;
-  const created = fromInput(input, { id: crypto.randomUUID(), code: nextCode(rows) });
+  const created = fromInput(input, { id: newId(), code: nextCode(rows) });
   keepPhoto(created.id, input.photoUrl);
   writeAll([created, ...rows]);
   return { ...created, photoUrl: input.photoUrl || undefined };
@@ -421,7 +423,7 @@ export async function addSalaryPayment(
 ): Promise<SalaryPayment | string> {
   await pause();
   const created: SalaryPayment = {
-    id: crypto.randomUUID(),
+    id: newId(),
     employeeId,
     paidOn: input.paidOn,
     amount: input.amount,

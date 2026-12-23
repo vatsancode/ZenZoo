@@ -18,9 +18,11 @@ import {
   Table,
   Tabs,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { accountLabel, rememberPaymentNames } from "../../lib/payment-options";
 import {
   lookupAccounts,
@@ -32,16 +34,23 @@ import { useAccess } from "../../lib/access";
 import { addVendor } from "../vendors/vendors";
 import {
   addExpense,
-  categoriesOf,
   deleteExpense,
   editExpense,
   isOverdue,
-  listExpenses,
+  getExpensesSummary,
+  listExpensesPage,
+  type ExpenseQuery,
+  type ExpensesPage,
+  type ExpensesSummary,
   payExpense,
   type Expense,
   type ExpenseInput,
 } from "./expenses";
-import { listExpenseCategories, resolveExpenseCategories } from "./expenseCategories";
+import {
+  listExpenseCategories,
+  resolveExpenseCategories,
+  type ExpenseCategory,
+} from "./expenseCategories";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 import { datePresets, isoDate } from "../../lib/date-ranges";
 import ExpenseFilterSheet, { NO_EXPENSE_FILTERS, type ExpenseFilters } from "./ExpenseFilterSheet";
@@ -54,11 +63,10 @@ import { cleanName } from "../../lib/text";
 /** A line as typed: the amount stays a string until the bill is saved. */
 interface LineRow {
   description: string;
-  category: string;
   amount: string;
 }
 
-const blankLine = (): LineRow => ({ description: "", category: "", amount: "" });
+const blankLine = (): LineRow => ({ description: "", amount: "" });
 
 const accountName = (id: string | undefined) => (id ? accountLabel(id) : "-");
 
@@ -70,30 +78,120 @@ const STATUS_TABS: { id: StatusTab; label: string }[] = [
   { id: "paid", label: "Paid" },
 ];
 
-// Columns of a line in the form: description, category, amount, remove.
-const LINE_COLUMNS = "minmax(0, 1.3fr) minmax(0, 1fr) 110px 32px";
+// Columns of a line in the form: description, amount, remove. The category is the bill's.
+const LINE_COLUMNS = "minmax(0, 1fr) 160px 32px";
+// On a phone: the description and remove on one line, the amount on the next.
+const PHONE_LINE_COLUMNS = "minmax(0, 1fr) 36px";
 
-/** The bills the shop owes or has paid, each with the items it covered and their categories. */
+const categoryText = (expense: Expense) => expense.category;
+
+const PAGE_SIZES = [10, 25, 50];
+// Asked for when a category in the address no longer exists: matches no bill.
+const NO_SUCH_CATEGORY = "00000000-0000-0000-0000-000000000000";
+
+/** The page opens on this year so far: a wide view, and Filters narrows it. */
+function thisYear(): { from: string; to: string } {
+  const today = isoDate(new Date());
+  return { from: `${today.slice(0, 4)}-01-01`, to: today };
+}
+
+interface ListState {
+  query: string;
+  tab: StatusTab;
+  filters: ExpenseFilters;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * The search, tab, filters and page from the address, so Back returns to where you were. With no
+ * dates in it the page opens on this year; "dates=all" means every date.
+ */
+function readListState(params: URLSearchParams): ListState {
+  const day = (key: string) => {
+    const value = params.get(key) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  };
+  const dated = params.has("from") || params.has("to");
+  const dates =
+    params.get("dates") === "all"
+      ? { from: "", to: "" }
+      : dated
+        ? { from: day("from"), to: day("to") }
+        : thisYear();
+  const status = params.get("status");
+  const page = Number(params.get("page"));
+  const size = Number(params.get("size"));
+  return {
+    query: params.get("q") ?? "",
+    tab: status === "pending" || status === "paid" ? status : "all",
+    filters: {
+      ...NO_EXPENSE_FILTERS,
+      ...dates,
+      categories: params.getAll("category").filter(Boolean),
+      accounts: (params.get("accounts") ?? "").split(",").filter(Boolean),
+    },
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: PAGE_SIZES.includes(size) ? size : 10,
+  };
+}
+
+function writeListState(state: ListState): void {
+  const params = new URLSearchParams();
+  const year = thisYear();
+  if (state.query) params.set("q", state.query);
+  if (state.tab !== "all") params.set("status", state.tab);
+  if (!state.filters.from && !state.filters.to) params.set("dates", "all");
+  else if (state.filters.from !== year.from || state.filters.to !== year.to) {
+    if (state.filters.from) params.set("from", state.filters.from);
+    if (state.filters.to) params.set("to", state.filters.to);
+  }
+  for (const name of state.filters.categories) params.append("category", name);
+  if (state.filters.accounts.length) params.set("accounts", state.filters.accounts.join(","));
+  if (state.page > 1) params.set("page", String(state.page));
+  if (state.pageSize !== 10) params.set("size", String(state.pageSize));
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`)
+    window.history.replaceState(window.history.state, "", next);
+}
+
+/** The bills the shop owes or has paid, each under its one category with the items it covered. */
 export default function ExpensesTable() {
   const { colors, radius, spacing } = useTheme();
-  const [expenses, setExpenses] = useState<Expense[] | null>(null);
-  const [categories, setCategories] = useState<string[]>([]);
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isTablet = screen === "tablet";
+  const isMobile = screen === "mobile";
+  // On a phone the buttons share the row between them.
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
+  // The search, tab, filters and page live in the address too (see readListState).
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => readListState(new URLSearchParams(searchParams.toString())));
+  // null until the first answer; then the page on screen and the tiles over every matching bill.
+  const [result, setResult] = useState<ExpensesPage | null>(null);
+  const [summary, setSummary] = useState<ExpensesSummary | null>(null);
+  const [listError, setListError] = useState(false);
+  // Bumped after a save, so the page and tiles are asked for again.
+  const [refreshKey, setRefreshKey] = useState(0);
+  // null until loaded: the category filter waits for it, to turn names into ids.
+  const [categoryList, setCategoryList] = useState<ExpenseCategory[] | null>(null);
+  const categories = useMemo(() => (categoryList ?? []).map((item) => item.name), [categoryList]);
   const { can } = useAccess();
   const canAddVendor = can("vendors", "edit");
   const canEdit = can("expenses", "edit");
   const canDelete = can("expenses", "delete");
   const [vendors, setVendors] = useState<VendorLookup[]>([]);
   const [accounts, setAccounts] = useState<AccountLookup[]>([]);
-  const [tab, setTab] = useState<StatusTab>("all");
-  const [query, setQuery] = useState("");
-  // Starts on this month; Filters changes it.
-  const [filters, setFilters] = useState<ExpenseFilters>(() => {
-    const month = datePresets().find((preset) => preset.id === "month");
-    return { ...NO_EXPENSE_FILTERS, from: month?.from ?? "", to: month?.to ?? "" };
-  });
+  const [tab, setTab] = useState<StatusTab>(initial.tab);
+  const [query, setQuery] = useState(initial.query);
+  // The search sent to the server: typing waits a moment so every keystroke isn't a request.
+  const [search, setSearch] = useState(initial.query.trim());
+  // Starts on this year (or what the address says); Filters changes it.
+  const [filters, setFilters] = useState<ExpenseFilters>(initial.filters);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
   // null = closed; an Expense = editing it; "new" = adding.
   const [editing, setEditing] = useState<Expense | "new" | null>(null);
   const [deleting, setDeleting] = useState<Expense | null>(null);
@@ -115,6 +213,7 @@ export default function ExpensesTable() {
   const [dueDate, setDueDate] = useState("");
   const [paidDate, setPaidDate] = useState("");
   const [accountId, setAccountId] = useState("");
+  const [category, setCategory] = useState("");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<LineRow[]>([blankLine()]);
   const [touched, setTouched] = useState(false);
@@ -124,13 +223,21 @@ export default function ExpensesTable() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloading, setReloading] = useState(false);
 
-  async function reload() {
+  // True after a save until the list has been fetched again, so a failed refresh says the save
+  // itself went through.
+  const [savedSinceLoad, setSavedSinceLoad] = useState(false);
+
+  /** The pick lists the form and filters need. They rarely change, so they load once. */
+  async function loadLists() {
     setReloading(true);
     try {
-      setExpenses([...(await listExpenses())]);
-      setCategories((await listExpenseCategories()).map((item) => item.name));
-      setVendors([...(await lookupVendors())]);
-      const real = await lookupAccounts();
+      const [categoryItems, vendorItems, real] = await Promise.all([
+        listExpenseCategories(),
+        lookupVendors(),
+        lookupAccounts(),
+      ]);
+      setCategoryList(categoryItems);
+      setVendors([...vendorItems]);
       rememberPaymentNames([], real);
       setAccounts(real);
       setLoadFailed(false);
@@ -141,13 +248,24 @@ export default function ExpensesTable() {
     }
   }
 
+  /** After a save, payment or delete: only the page on screen and the tiles are asked for again. */
+  function refreshAfterSave() {
+    setSavedSinceLoad(true);
+    setRefreshKey((key) => key + 1);
+  }
+
+  function retry() {
+    if (loadFailed) void loadLists();
+    setRefreshKey((key) => key + 1);
+  }
+
   const accountOptions = accounts
     .filter((account) => account.status === "active")
     .map((account) => ({ value: account.id, label: account.name }));
   const today = isoDate(new Date());
 
   useEffect(() => {
-    void reload();
+    void loadLists();
   }, []);
 
   useEffect(() => {
@@ -156,69 +274,109 @@ export default function ExpensesTable() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (expenses ?? [])
-      .filter((expense) => {
-        if (tab !== "all" && expense.status !== tab) return false;
-        if (filters.from !== "" && expense.date < filters.from) return false;
-        if (filters.to !== "" && expense.date > filters.to) return false;
-        if (
-          filters.accounts.length > 0 &&
-          !(expense.accountId && filters.accounts.includes(expense.accountId))
-        )
-          return false;
-        if (
-          filters.categories.length > 0 &&
-          !expense.lines.some((line) => filters.categories.includes(line.category))
-        )
-          return false;
-        if (!q) return true;
-        return (
-          (expense.payee ?? "").toLowerCase().includes(q) ||
-          (expense.reference ?? "").toLowerCase().includes(q) ||
-          (expense.note ?? "").toLowerCase().includes(q) ||
-          accountName(expense.accountId).toLowerCase().includes(q) ||
-          expense.lines.some(
-            (line) =>
-              line.description.toLowerCase().includes(q) || line.category.toLowerCase().includes(q),
-          )
-        );
-      })
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  }, [expenses, query, filters, tab]);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
 
-  // Spending by category counts each line, so a mixed bill is split across its categories.
-  const byCategory = new Map<string, number>();
-  for (const expense of filtered) {
-    for (const line of expense.lines) {
-      if (filters.categories.length > 0 && !filters.categories.includes(line.category)) continue;
-      byCategory.set(line.category, (byCategory.get(line.category) ?? 0) + line.amount);
+  // What the server is asked for. Null while category names wait for their ids.
+  const expenseQuery = useMemo<ExpenseQuery | null>(() => {
+    let categoryIds: string[] = [];
+    if (filters.categories.length > 0) {
+      if (categoryList === null) return null;
+      const wanted = new Set(filters.categories.map((name) => name.toLowerCase()));
+      categoryIds = categoryList
+        .filter((item) => wanted.has(item.name.toLowerCase()))
+        .map((item) => item.id);
+      if (categoryIds.length === 0) categoryIds = [NO_SUCH_CATEGORY];
     }
-  }
-  const paidTotal = filtered
-    .filter((expense) => expense.status === "paid")
-    .reduce((sum, expense) => sum + expense.total, 0);
-  const owed = filtered.filter((expense) => expense.status === "pending");
-  const owedTotal = owed.reduce((sum, expense) => sum + expense.total, 0);
-  const overdueCount = owed.filter((expense) => isOverdue(expense, today)).length;
-  const biggest = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0];
+    return {
+      q: search,
+      status: tab === "all" ? undefined : tab,
+      from: filters.from || undefined,
+      to: filters.to || undefined,
+      categories: categoryIds,
+      accounts: filters.accounts,
+    };
+  }, [search, tab, filters, categoryList]);
+
+  // One page at a time. Aborting the last request means a slow, older answer never overwrites a newer one.
+  useEffect(() => {
+    if (!expenseQuery) return;
+    const controller = new AbortController();
+    listExpensesPage(expenseQuery, page, pageSize, controller.signal)
+      .then((next) => {
+        setResult(next);
+        setListError(false);
+        setSavedSinceLoad(false);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setListError(true);
+      });
+    return () => controller.abort();
+  }, [expenseQuery, page, pageSize, refreshKey]);
+
+  // The tiles cover every matching bill, so they change with the filters, not the page.
+  useEffect(() => {
+    if (!expenseQuery) return;
+    const controller = new AbortController();
+    getExpensesSummary(expenseQuery, controller.signal)
+      .then(setSummary)
+      .catch(() => {
+        if (!controller.signal.aborted) setSummary(null);
+      });
+    return () => controller.abort();
+  }, [expenseQuery, refreshKey]);
+
+  useEffect(() => {
+    writeListState({ query: search, tab, filters, page, pageSize });
+  }, [search, tab, filters, page, pageSize]);
+
+  const paidTotal = summary?.paid ?? 0;
+  const owedTotal = summary?.toPay ?? 0;
+  const owedBills = summary?.toPayBills ?? 0;
+  const overdueCount = summary?.overdueBills ?? 0;
+  const biggest = summary?.biggestCategory ?? null;
+  const total = result?.total ?? 0;
 
   const presetMatch = datePresets().find(
     (preset) => preset.from === filters.from && preset.to === filters.to,
   );
+  const year = thisYear();
   const rangeLabel =
     filters.from === "" && filters.to === ""
       ? ""
-      : presetMatch
-        ? presetMatch.label
-        : filters.from && filters.to
-          ? filters.from === filters.to
-            ? formatDate(filters.from)
-            : `${formatDate(filters.from)} - ${formatDate(filters.to)}`
-          : filters.from
-            ? `From ${formatDate(filters.from)}`
-            : `Until ${formatDate(filters.to)}`;
+      : filters.from === year.from && filters.to === year.to
+        ? "This year"
+        : presetMatch
+          ? presetMatch.label
+          : filters.from && filters.to
+            ? filters.from === filters.to
+              ? formatDate(filters.from)
+              : `${formatDate(filters.from)} - ${formatDate(filters.to)}`
+            : filters.from
+              ? `From ${formatDate(filters.from)}`
+              : `Until ${formatDate(filters.to)}`;
+  // Says why the table is empty. The page opens on this year, so the dates are named when
+  // they are the only thing narrowing it.
+  const onlyDates =
+    search === "" &&
+    tab === "all" &&
+    filters.accounts.length === 0 &&
+    filters.categories.length === 0;
+  const emptyMessage =
+    onlyDates && rangeLabel === ""
+      ? "No expenses yet."
+      : onlyDates
+        ? `No expenses in this period (${rangeLabel}).`
+        : "No expenses match your search or filters.";
   // One removable pill per active choice: the date range, each category, each account.
   // One pill per filter, however many values it holds.
   const groups: FilterGroup[] = [
@@ -228,7 +386,10 @@ export default function ExpensesTable() {
             key: "range",
             label: "Date",
             values: [rangeLabel],
-            onClear: () => setFilters({ ...filters, from: "", to: "" }),
+            onClear: () => {
+              setFilters({ ...filters, from: "", to: "" });
+              setPage(1);
+            },
           },
         ]
       : []),
@@ -238,7 +399,10 @@ export default function ExpensesTable() {
             key: "categories",
             label: "Category",
             values: filters.categories,
-            onClear: () => setFilters({ ...filters, categories: [] }),
+            onClear: () => {
+              setFilters({ ...filters, categories: [] });
+              setPage(1);
+            },
           },
         ]
       : []),
@@ -248,15 +412,14 @@ export default function ExpensesTable() {
             key: "accounts",
             label: "Paid from",
             values: filters.accounts.map((id) => accountName(id)),
-            onClear: () => setFilters({ ...filters, accounts: [] }),
+            onClear: () => {
+              setFilters({ ...filters, accounts: [] });
+              setPage(1);
+            },
           },
         ]
       : []),
   ];
-
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   function openForm(target: Expense | "new") {
     setEditing(target);
@@ -267,13 +430,13 @@ export default function ExpensesTable() {
     setDueDate(target === "new" ? "" : (target.dueDate ?? ""));
     setPaidDate(target === "new" ? isoDate(new Date()) : (target.paidDate ?? isoDate(new Date())));
     setAccountId(target === "new" ? "" : (target.accountId ?? ""));
+    setCategory(target === "new" ? "" : target.category);
     setNote(target === "new" ? "" : (target.note ?? ""));
     setLines(
       target === "new"
         ? [blankLine()]
         : target.lines.map((line) => ({
             description: line.description,
-            category: line.category,
             amount: String(line.amount),
           })),
     );
@@ -284,17 +447,15 @@ export default function ExpensesTable() {
   const formTotal =
     Math.round(lines.reduce((sum, row) => sum + (lineAmount(row) || 0), 0) * 100) / 100;
   const lineProblem = (row: LineRow) =>
-    row.category.trim() === ""
-      ? "Choose a category."
-      : Number.isNaN(lineAmount(row)) || lineAmount(row) <= 0
-        ? "Enter the amount."
-        : null;
+    Number.isNaN(lineAmount(row)) || lineAmount(row) <= 0 ? "Enter the amount." : null;
   const problems = {
     date: date === "" ? "Choose the date." : null,
+    category: category.trim() === "" ? "Choose a category." : null,
     account: status === "paid" && accountId === "" ? "Choose the account it was paid from." : null,
-    lines: lines.some((row) => lineProblem(row) !== null)
-      ? "Every item needs a category and an amount."
-      : null,
+    // The picker stops later days; this catches a date kept from before midnight passed.
+    paidDate:
+      status === "paid" && paidDate > today ? "The paid date can't be in the future." : null,
+    lines: lines.some((row) => lineProblem(row) !== null) ? "Every item needs an amount." : null,
   };
   const valid = Object.values(problems).every((item) => item === null);
 
@@ -302,8 +463,8 @@ export default function ExpensesTable() {
     return runSave(async () => {
       setTouched(true);
       if (!valid || !editing) return;
-      // Categories typed in on the fly are created for real before the bill is filed under them.
-      const ids = await resolveExpenseCategories(lines.map((row) => row.category));
+      // A category typed in on the fly is created for real before the bill is filed under it.
+      const ids = await resolveExpenseCategories([category]);
       if (typeof ids === "string") {
         setNotice(ids);
         return;
@@ -317,9 +478,9 @@ export default function ExpensesTable() {
         dueDate: status === "pending" ? dueDate : "",
         accountId: status === "paid" ? accountId : "",
         paidDate: status === "paid" ? paidDate : "",
+        categoryId: ids.get(cleanName(category).toLowerCase()) ?? "",
         lines: lines.map((row) => ({
           description: row.description,
-          categoryId: ids.get(cleanName(row.category).toLowerCase()) ?? "",
           amount: lineAmount(row),
         })),
       };
@@ -345,7 +506,13 @@ export default function ExpensesTable() {
         setNotice("Expense updated.");
       }
       setEditing(null);
-      void reload();
+      // A category typed in just now was created on saving; fetch the list so it can be picked.
+      if (!categories.some((name) => name.toLowerCase() === cleanName(category).toLowerCase())) {
+        listExpenseCategories()
+          .then(setCategoryList)
+          .catch(() => undefined);
+      }
+      refreshAfterSave();
     });
   }
 
@@ -366,6 +533,10 @@ export default function ExpensesTable() {
       setPayError("Choose the date it was paid.");
       return;
     }
+    if (payDate > today) {
+      setPayError("The paid date can't be in the future.");
+      return;
+    }
     return runPay(async () => {
       const message = await payExpense(paying, payAccountId, payDate);
       if (message) {
@@ -374,7 +545,7 @@ export default function ExpensesTable() {
       }
       setNotice(`${formatPrice(paying.total)} marked as paid from ${accountName(payAccountId)}.`);
       setPaying(null);
-      void reload();
+      refreshAfterSave();
     });
   }
 
@@ -384,7 +555,7 @@ export default function ExpensesTable() {
       const message = await deleteExpense(deleting);
       setDeleting(null);
       setNotice(message ?? "Expense deleted.");
-      void reload();
+      refreshAfterSave();
     });
   }
 
@@ -411,14 +582,42 @@ export default function ExpensesTable() {
     setLines((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
+  const markPaid = (expense: Expense) =>
+    expense.status === "pending" && canEdit ? (
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={(event) => {
+          event.stopPropagation();
+          openPay(expense);
+        }}
+        style={{
+          ...textStyle("callout"),
+          height: 32,
+          paddingInline: spacing[4],
+          whiteSpace: "nowrap",
+          border: `1px solid ${colors.border}`,
+          backgroundColor: "transparent",
+        }}
+      >
+        Mark paid
+      </Button>
+    ) : null;
+
   const columns: TableColumn<Expense>[] = [
-    { key: "date", header: "Date", width: "12%", render: (expense) => formatDate(expense.date) },
+    {
+      key: "date",
+      header: "Date",
+      width: "11%",
+      phone: "subtitle",
+      render: (expense) => formatDate(expense.date),
+    },
     {
       key: "payee",
-      header: "Paid to",
-      width: "22%",
-      render: (expense) =>
-        expense.payee ? (
+      header: "Vendor",
+      phone: "title",
+      render: (expense) => {
+        const payee = expense.payee ? (
           <span>
             {expense.payee}
             {expense.reference ? (
@@ -429,18 +628,35 @@ export default function ExpensesTable() {
           </span>
         ) : (
           <span style={{ color: colors.inkFaint }}>-</span>
-        ),
+        );
+        if (!isTablet) return payee;
+        // No room for a date column on a tablet, so the date sits under the payee.
+        return (
+          <>
+            {payee}
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+              {formatDate(expense.date)}
+            </span>
+          </>
+        );
+      },
     },
     {
       key: "items",
       header: "Items",
-      width: "26%",
       render: (expense) => (
         <span>
-          {expense.lines[0]?.description || expense.lines[0]?.category}
+          {expense.lines[0]?.description || expense.category}
           {expense.lines.length > 1 ? (
             <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
               + {expense.lines.length - 1} more {expense.lines.length === 2 ? "item" : "items"}
+            </span>
+          ) : null}
+          {/* A category column only fits on a phone's card, so elsewhere it sits here; not repeated
+              when the item has no name of its own. */}
+          {!isMobile && (expense.lines[0]?.description || expense.lines.length > 1) ? (
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+              {categoryText(expense)}
             </span>
           ) : null}
         </span>
@@ -449,14 +665,12 @@ export default function ExpensesTable() {
     {
       key: "category",
       header: "Category",
-      render: (expense) => {
-        const names = categoriesOf(expense);
-        return names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`;
-      },
+      render: categoryText,
     },
     {
       key: "status",
       header: "Status",
+      width: "142px",
       render: (expense) => {
         if (expense.status === "paid") {
           return (
@@ -477,14 +691,21 @@ export default function ExpensesTable() {
                 Due {formatDate(expense.dueDate)}
               </span>
             ) : null}
+            {isTablet && canEdit ? (
+              <span style={{ display: "block", marginTop: spacing[2] }}>{markPaid(expense)}</span>
+            ) : null}
           </span>
         );
       },
     },
+    // Phone only: the fourth place beside the status, where a desktop has it with the row's icons.
+    { key: "pay", header: "\u00a0", render: markPaid },
     {
       key: "total",
       header: "Total",
       align: "right",
+      width: "142px",
+      phone: "aside",
       render: (expense) => <span style={textStyle("data")}>{formatPrice(expense.total)}</span>,
     },
     {
@@ -492,39 +713,26 @@ export default function ExpensesTable() {
       header: "",
       align: "right",
       width: "220px",
+      phone: "actions",
       render: (expense) => (
         <span style={{ display: "inline-flex", alignItems: "center", gap: spacing[1] }}>
           {/* A fixed slot, so the edit and delete icons line up on paid and unpaid rows alike. */}
-          <span style={{ display: "inline-flex", justifyContent: "flex-end", width: 112 }}>
-            {expense.status === "pending" && canEdit ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openPay(expense);
-                }}
-                style={{
-                  ...textStyle("callout"),
-                  height: 32,
-                  paddingInline: spacing[4],
-                  whiteSpace: "nowrap",
-                  border: `1px solid ${colors.border}`,
-                  backgroundColor: "transparent",
-                }}
-              >
-                Mark paid
-              </Button>
-            ) : null}
-          </span>
-          <IconButton
-            icon="edit"
-            label={`Edit expense of ${formatPrice(expense.total)}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              openForm(expense);
-            }}
-          />
+          {isDesktop ? (
+            <span style={{ display: "inline-flex", justifyContent: "flex-end", width: 96 }}>
+              {markPaid(expense)}
+            </span>
+          ) : null}
+          {/* Tapping the row edits it too, so a phone leaves the icon out to fit the name. */}
+          {isMobile ? null : (
+            <IconButton
+              icon="edit"
+              label={`Edit expense of ${formatPrice(expense.total)}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                openForm(expense);
+              }}
+            />
+          )}
           {canDelete ? (
             <IconButton
               icon="close"
@@ -540,6 +748,13 @@ export default function ExpensesTable() {
     },
   ];
 
+  const shownColumns = columns.filter((column) => {
+    if (column.key === "actions") return canEdit && (!isMobile || canDelete);
+    if (column.key === "pay") return canEdit && isMobile;
+    if (column.key === "category") return isMobile;
+    return !(isTablet && column.key === "date");
+  });
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
       {/* One row: find on the left; filter and add on the right. */}
@@ -548,22 +763,28 @@ export default function ExpensesTable() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          // On a phone, search and Filters share the first line and Add expense takes the next.
+          flexWrap: isMobile ? "wrap" : undefined,
+          gap: isMobile ? spacing[3] : spacing[4],
         }}
       >
-        <div style={{ maxWidth: 360, width: "100%" }}>
+        <div style={isMobile ? { flex: "1 1 160px" } : { maxWidth: 360, width: "100%" }}>
           <Input
             type="search"
-            placeholder="Search payee, item, category..."
+            placeholder="Search vendor, item, category..."
             aria-label="Search expenses"
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
+            onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+        <div
+          style={{
+            display: isMobile ? "contents" : "flex",
+            alignItems: "center",
+            gap: spacing[3],
+            flexShrink: isDesktop ? undefined : 0,
+          }}
+        >
           <Button
             type="button"
             variant="secondary"
@@ -573,7 +794,12 @@ export default function ExpensesTable() {
             Filters{groups.length > 0 ? ` · ${groups.length}` : ""}
           </Button>
           {canEdit ? (
-            <Button type="button" variant="primary" onClick={() => openForm("new")}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => openForm("new")}
+              style={isMobile ? { flex: "1 1 100%" } : undefined}
+            >
               Add expense
             </Button>
           ) : null}
@@ -600,68 +826,72 @@ export default function ExpensesTable() {
       />
 
       <StatRow>
-        <StatTile label="Paid" value={formatPrice(paidTotal)} hint={rangeLabel || "All time"} />
+        <StatTile
+          label="Paid"
+          value={summary ? formatPrice(paidTotal) : "-"}
+          hint={rangeLabel || "All time"}
+        />
         <StatTile
           label="To pay"
-          value={formatPrice(owedTotal)}
+          value={summary ? formatPrice(owedTotal) : "-"}
           hint={
-            owed.length === 0
-              ? "Nothing owed"
-              : `${owed.length} ${owed.length === 1 ? "bill" : "bills"}${overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}`
+            // Every unpaid bill, whatever the dates: money owed shouldn't hide.
+            !summary
+              ? "All unpaid, any date"
+              : owedBills === 0
+                ? "Nothing owed"
+                : `${owedBills} ${owedBills === 1 ? "bill" : "bills"}${overdueCount > 0 ? ` · ${overdueCount} overdue` : ""} · any date`
           }
         />
         <StatTile
           label="Bills"
-          value={String(filtered.length)}
-          hint={`${filtered.reduce((sum, expense) => sum + expense.lines.length, 0)} items in all`}
+          value={summary ? String(summary.bills) : "-"}
+          hint={`${summary?.items ?? 0} items in all`}
         />
         <StatTile
           label="Biggest category"
-          value={biggest ? biggest[0] : "-"}
-          hint={biggest ? formatPrice(biggest[1]) : "Nothing spent"}
+          value={biggest?.name ?? "-"}
+          hint={biggest ? formatPrice(biggest.spent) : summary ? "Nothing spent" : ""}
         />
       </StatRow>
 
       {notice ? <Notice>{notice}</Notice> : null}
 
-      {loadFailed && expenses !== null ? (
+      {(loadFailed || listError) && result !== null ? (
         <LoadError
-          message="Couldn't refresh the expenses."
-          onRetry={() => void reload()}
+          message={
+            savedSinceLoad
+              ? "Saved, but couldn't refresh the list."
+              : "Couldn't refresh the expenses."
+          }
+          onRetry={retry}
           retrying={reloading}
         />
       ) : null}
 
-      {expenses === null && loadFailed ? (
-        <LoadError
-          message="Couldn't load the expenses."
-          onRetry={() => void reload()}
-          retrying={reloading}
-        />
-      ) : expenses === null ? (
-        <SkeletonTable
-          columns={canEdit ? columns : columns.filter((column) => column.key !== "actions")}
-          rows={5}
-        />
-      ) : filtered.length === 0 ? (
+      {result === null && (loadFailed || listError) ? (
+        <LoadError message="Couldn't load the expenses." onRetry={retry} retrying={reloading} />
+      ) : result === null ? (
+        <SkeletonTable columns={shownColumns} rows={5} />
+      ) : result.items.length === 0 ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
-          No expenses for this view.
+          {emptyMessage}
         </div>
       ) : (
         <div>
           <Table
-            columns={canEdit ? columns : columns.filter((column) => column.key !== "actions")}
-            rows={visible}
+            columns={shownColumns}
+            rows={result.items}
             getRowKey={(expense) => expense.id}
             // The form is for changing an expense, so a role that can only view gets no row action.
             onRowClick={canEdit ? openForm : undefined}
           />
           <Pagination
-            page={currentPage}
+            page={result.page}
             pageSize={pageSize}
-            total={filtered.length}
+            total={total}
             onPageChange={setPage}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={PAGE_SIZES}
             onPageSizeChange={(size) => {
               setPageSize(size);
               setPage(1);
@@ -743,23 +973,7 @@ export default function ExpensesTable() {
               alignItems: "start",
             }}
           >
-            <FormField id="expense-status" label="PAYMENT" span={2}>
-              <Chips
-                aria-label="Payment status"
-                options={[
-                  { value: "paid", label: "Paid now" },
-                  { value: "pending", label: "Pay later" },
-                ]}
-                value={status}
-                columns={2}
-                onChange={(next) => setStatus(next === "pending" ? "pending" : "paid")}
-              />
-            </FormField>
-            <FormField
-              id="expense-payee"
-              label={status === "paid" ? "PAID TO" : "OWED TO"}
-              span={1}
-            >
+            <FormField id="expense-payee" label="VENDOR" span={1}>
               <Select
                 id="expense-payee"
                 options={[
@@ -775,8 +989,33 @@ export default function ExpensesTable() {
                 // to a role that has it (the API refuses it for anyone else regardless).
                 creatable={canAddVendor}
                 createLabel="Create new vendor"
-                aria-label="Paid to"
+                aria-label="Vendor"
                 onChange={(next) => void pickPayee(next)}
+              />
+            </FormField>
+            {/* One category for the whole bill; items from another category are a bill of their own. */}
+            <FormField
+              id="expense-category"
+              label="CATEGORY"
+              span={1}
+              error={touched ? problems.category : null}
+            >
+              <Select
+                id="expense-category"
+                options={[
+                  ...categories.map((name) => ({ value: name, label: name })),
+                  // A name typed just now stays selectable until it is saved.
+                  ...(category !== "" && !categories.includes(category)
+                    ? [{ value: category, label: category }]
+                    : []),
+                ]}
+                value={category}
+                placeholder="Choose a category"
+                creatable
+                createLabel="Add new category"
+                aria-label="Category"
+                aria-invalid={touched && problems.category ? true : undefined}
+                onChange={setCategory}
               />
             </FormField>
             <FormField id="expense-reference" label="BILL NUMBER (OPTIONAL)" span={1}>
@@ -790,11 +1029,31 @@ export default function ExpensesTable() {
             </FormField>
             <FormField
               id="expense-date"
-              label="DATE"
+              label="BILL DATE"
               span={1}
               error={touched ? problems.date : null}
             >
-              <DatePicker id="expense-date" value={date} clearable={false} onChange={setDate} />
+              <DatePicker
+                id="expense-date"
+                value={date}
+                clearable={false}
+                align="right"
+                onChange={setDate}
+              />
+            </FormField>
+            {/* The choice sits right above the one row it changes, and both choices fill that row,
+                so nothing below moves when it is switched. */}
+            <FormField id="expense-status" label="PAYMENT" span={2}>
+              <Chips
+                aria-label="Payment status"
+                options={[
+                  { value: "paid", label: "Paid now" },
+                  { value: "pending", label: "Pay later" },
+                ]}
+                value={status}
+                columns={2}
+                onChange={(next) => setStatus(next === "pending" ? "pending" : "paid")}
+              />
             </FormField>
             {status === "paid" ? (
               <>
@@ -814,26 +1073,48 @@ export default function ExpensesTable() {
                     onChange={setAccountId}
                   />
                 </FormField>
-                <FormField id="expense-paid-date" label="PAID ON" span={1}>
+                <FormField
+                  id="expense-paid-date"
+                  label="PAID ON"
+                  span={1}
+                  error={touched ? problems.paidDate : null}
+                >
                   <DatePicker
                     id="expense-paid-date"
                     value={paidDate}
                     clearable={false}
+                    align="right"
+                    max={today}
                     onChange={setPaidDate}
                   />
                 </FormField>
               </>
             ) : (
-              <FormField id="expense-due-date" label="DUE ON (OPTIONAL)" span={1}>
-                <DatePicker
-                  id="expense-due-date"
-                  value={dueDate}
-                  placeholder="No due date"
-                  min={date || undefined}
-                  align="right"
-                  onChange={setDueDate}
-                />
-              </FormField>
+              <>
+                <FormField id="expense-due-date" label="DUE ON (OPTIONAL)" span={1}>
+                  <DatePicker
+                    id="expense-due-date"
+                    value={dueDate}
+                    placeholder="No due date"
+                    min={date || undefined}
+                    onChange={setDueDate}
+                  />
+                </FormField>
+                <div
+                  style={{
+                    ...textStyle("footnote"),
+                    color: colors.inkMuted,
+                    gridColumn: isMobile ? "1 / -1" : "span 1",
+                    // Level with the date box beside it, not its label.
+                    alignSelf: "end",
+                    minHeight: isMobile ? undefined : 44,
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  No money moves until you mark it paid.
+                </div>
+              </>
             )}
           </div>
 
@@ -841,7 +1122,7 @@ export default function ExpensesTable() {
             <div style={{ ...textStyle("headline"), color: colors.ink }}>Items</div>
             <div
               style={{
-                display: "grid",
+                display: isMobile ? "none" : "grid",
                 gridTemplateColumns: LINE_COLUMNS,
                 columnGap: spacing[3],
                 ...textStyle("caption"),
@@ -849,7 +1130,6 @@ export default function ExpensesTable() {
               }}
             >
               <span>DESCRIPTION</span>
-              <span>CATEGORY</span>
               <span>AMOUNT (₹)</span>
               <span />
             </div>
@@ -860,9 +1140,16 @@ export default function ExpensesTable() {
                   key={index}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: LINE_COLUMNS,
+                    gridTemplateColumns: isMobile ? PHONE_LINE_COLUMNS : LINE_COLUMNS,
                     columnGap: spacing[3],
                     alignItems: "center",
+                    ...(isMobile
+                      ? {
+                          rowGap: spacing[3],
+                          paddingTop: index === 0 ? 0 : spacing[4],
+                          borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                        }
+                      : null),
                   }}
                 >
                   <Input
@@ -870,22 +1157,18 @@ export default function ExpensesTable() {
                     placeholder="What was it"
                     aria-label={`Item ${index + 1} description`}
                     value={row.description}
+                    style={
+                      isMobile
+                        ? { gridColumn: lines.length > 1 ? "1 / 2" : "1 / -1", order: -2 }
+                        : undefined
+                    }
                     onChange={(event) => updateLine(index, { description: event.target.value })}
-                  />
-                  <Select
-                    options={categories.map((name) => ({ value: name, label: name }))}
-                    value={row.category}
-                    placeholder="Category"
-                    creatable
-                    createLabel="Add new category"
-                    aria-label={`Item ${index + 1} category`}
-                    aria-invalid={bad && row.category.trim() === "" ? true : undefined}
-                    onChange={(next) => updateLine(index, { category: next })}
                   />
                   <Input
                     inputMode="decimal"
                     autoComplete="off"
-                    placeholder="0.00"
+                    placeholder={isMobile ? "Amount (₹)" : "0.00"}
+                    style={isMobile ? { gridColumn: "1 / -1" } : undefined}
                     aria-label={`Item ${index + 1} amount`}
                     value={row.amount}
                     aria-invalid={
@@ -899,12 +1182,14 @@ export default function ExpensesTable() {
                     }}
                   />
                   {lines.length > 1 ? (
-                    <IconButton
-                      icon="close"
-                      label={`Remove item ${index + 1}`}
-                      onClick={() => setLines((current) => current.filter((_, i) => i !== index))}
-                    />
-                  ) : (
+                    <span style={isMobile ? { order: -1 } : { display: "contents" }}>
+                      <IconButton
+                        icon="close"
+                        label={`Remove item ${index + 1}`}
+                        onClick={() => setLines((current) => current.filter((_, i) => i !== index))}
+                      />
+                    </span>
+                  ) : isMobile ? null : (
                     <span />
                   )}
                 </div>
@@ -918,12 +1203,7 @@ export default function ExpensesTable() {
             <div>
               <button
                 type="button"
-                onClick={() =>
-                  setLines((current) => [
-                    ...current,
-                    { ...blankLine(), category: current[current.length - 1]?.category ?? "" },
-                  ])
-                }
+                onClick={() => setLines((current) => [...current, blankLine()])}
                 style={{
                   ...textStyle("callout"),
                   height: 36,
@@ -970,7 +1250,12 @@ export default function ExpensesTable() {
               marginTop: spacing[6],
             }}
           >
-            <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeleting(null)}
+              style={phoneButton}
+            >
               Keep it
             </Button>
             <Button
@@ -978,6 +1263,7 @@ export default function ExpensesTable() {
               variant="danger"
               loading={deletingNow}
               onClick={() => void confirmDelete()}
+              style={phoneButton}
             >
               Delete
             </Button>
@@ -1000,6 +1286,7 @@ export default function ExpensesTable() {
               display: "grid",
               gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
               columnGap: spacing[4],
+              rowGap: spacing[4],
               marginTop: spacing[5],
               alignItems: "start",
             }}
@@ -1024,6 +1311,7 @@ export default function ExpensesTable() {
                 value={payDate}
                 clearable={false}
                 align="right"
+                max={today}
                 onChange={setPayDate}
               />
             </FormField>
@@ -1044,7 +1332,12 @@ export default function ExpensesTable() {
               marginTop: spacing[6],
             }}
           >
-            <Button type="button" variant="secondary" onClick={() => setPaying(null)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPaying(null)}
+              style={phoneButton}
+            >
               Cancel
             </Button>
             <Button
@@ -1052,6 +1345,7 @@ export default function ExpensesTable() {
               variant="primary"
               loading={payingNow}
               onClick={() => void confirmPay()}
+              style={phoneButton}
             >
               Mark paid
             </Button>

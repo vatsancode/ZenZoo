@@ -10,6 +10,7 @@ import {
   Input,
   Modal,
   Notice,
+  NumberInput,
   Select,
   Switch,
   textStyle,
@@ -31,6 +32,7 @@ import {
 import { formatPrice } from "../../lib/stock-display";
 import FormField from "../../components/FormField";
 import PageHeader from "../../components/PageHeader";
+import AddMoneyInModal from "./AddMoneyInModal";
 
 /** The places money is received into and paid from: add, rename, correct the opening balance, switch on/off. */
 export default function AccountsSettings() {
@@ -47,6 +49,7 @@ export default function AccountsSettings() {
   const [error, setError] = useState<string | null>(null);
   const { busy: saving, run } = useSingleFlight();
   const [notice, setNotice] = useState<string | null>(null);
+  const [fundingAccount, setFundingAccount] = useState<Account | null>(null);
 
   async function reload() {
     setAccounts(await listAccounts());
@@ -167,6 +170,7 @@ export default function AccountsSettings() {
                   {account.name}
                   {account.scope === "global" ? <Badge tone="neutral">Business-wide</Badge> : null}
                   {disabled ? <Badge tone="neutral">Disabled</Badge> : null}
+                  {account.balance < 0 ? <Badge tone="danger">Check entries</Badge> : null}
                 </div>
                 <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
                   <span style={textStyle("dataSmall")}>{account.code}</span> · {count}{" "}
@@ -174,7 +178,12 @@ export default function AccountsSettings() {
                 </div>
               </div>
               <div style={{ textAlign: "right", minWidth: 150 }}>
-                <div style={{ ...textStyle("title3"), color: colors.ink }}>
+                <div
+                  style={{
+                    ...textStyle("title3"),
+                    color: account.balance < 0 ? colors.danger : colors.ink,
+                  }}
+                >
                   {formatPrice(account.balance)}
                 </div>
                 <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
@@ -182,6 +191,11 @@ export default function AccountsSettings() {
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+                {canEdit && !disabled ? (
+                  <Button type="button" variant="secondary" onClick={() => setFundingAccount(account)}>
+                    Add money in
+                  </Button>
+                ) : null}
                 <Switch
                   disabled={!canEdit}
                   checked={!disabled}
@@ -262,15 +276,14 @@ export default function AccountsSettings() {
               </FormField>
             ) : null}
             <FormField id="account-opening" label="OPENING BALANCE (₹)" span={12}>
-              <Input
+              <NumberInput
                 id="account-opening"
-                inputMode="decimal"
                 autoComplete="off"
                 placeholder="0.00"
                 value={opening}
                 disabled={saving || openingLocked}
-                onChange={(event) => {
-                  setOpening(event.target.value);
+                onChange={(typed) => {
+                  setOpening(typed);
                   setError(null);
                 }}
               />
@@ -303,6 +316,18 @@ export default function AccountsSettings() {
           </div>
         </form>
       </Modal>
+
+      {fundingAccount ? (
+        <AddMoneyInModal
+          account={fundingAccount}
+          onClose={() => setFundingAccount(null)}
+          onSaved={(message) => {
+            setFundingAccount(null);
+            setNotice(message);
+            void reload();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

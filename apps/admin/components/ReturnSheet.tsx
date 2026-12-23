@@ -1,7 +1,16 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Chips, DatePicker, Input, Select, Sheet, textStyle } from "@zenzoo/ui-web";
+import {
+  Button,
+  Chips,
+  DatePicker,
+  Input,
+  NumberInput,
+  Select,
+  Sheet,
+  textStyle,
+} from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import { today } from "../lib/date-ranges";
 import {
@@ -273,6 +282,7 @@ export default function ReturnSheet({
                 display: "flex",
                 alignItems: "baseline",
                 justifyContent: "space-between",
+                gap: spacing[4],
                 paddingBottom: spacing[3],
               }}
             >
@@ -292,6 +302,7 @@ export default function ReturnSheet({
                   background: "transparent",
                   color: colors.accent,
                   cursor: "pointer",
+                  whiteSpace: "nowrap",
                   padding: 0,
                 }}
               >
@@ -365,7 +376,7 @@ export default function ReturnSheet({
                   style={{ display: "flex", justifyContent: "space-between", gap: spacing[4] }}
                 >
                   <span style={{ ...textStyle("body"), color: colors.ink }}>{item.name}</span>
-                  <span style={{ ...textStyle("data"), color: colors.ink }}>
+                  <span style={{ ...textStyle("data"), color: colors.ink, whiteSpace: "nowrap" }}>
                     {quantity} {item.unit}
                   </span>
                 </div>
@@ -473,14 +484,13 @@ export default function ReturnSheet({
                     span={1}
                     error={touched ? detailProblems.amount : null}
                   >
-                    <Input
+                    <NumberInput
                       id="refund-amount"
-                      inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
                       value={refundAmount ?? String(credit)}
                       aria-invalid={touched && detailProblems.amount ? true : undefined}
-                      onChange={(event) => setRefundAmount(event.target.value)}
+                      onChange={setRefundAmount}
                     />
                   </FormField>
                   <FormField

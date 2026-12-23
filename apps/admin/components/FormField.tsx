@@ -1,12 +1,13 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { textStyle } from "@zenzoo/ui-web";
+import { textStyle, useScreenSize } from "@zenzoo/ui-web";
 import type { ReactNode } from "react";
 
 /**
  * A label, a control and an error message, placed on a 12-column form grid. A hint is a
- * heads-up that doesn't block saving; an error, when there is one, takes its place.
+ * heads-up that doesn't block saving; an error, when there is one, takes its place. On a phone every
+ * field takes the full width.
  */
 export default function FormField({
   id,
@@ -24,10 +25,11 @@ export default function FormField({
   children: ReactNode;
 }) {
   const { colors, spacing } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   return (
     <div
       style={{
-        gridColumn: `span ${span}`,
+        gridColumn: isMobile ? "1 / -1" : `span ${span}`,
         display: "flex",
         flexDirection: "column",
         gap: spacing[2],

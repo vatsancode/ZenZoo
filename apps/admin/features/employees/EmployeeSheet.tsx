@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, DatePicker, Input, Select, Sheet, textStyle } from "@zenzoo/ui-web";
+import { Button, DatePicker, Input, NumberInput, Select, Sheet, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import FormField from "../../components/FormField";
 import FormSection from "../../components/FormSection";
@@ -262,15 +262,15 @@ export default function EmployeeSheet({
               />
             </FormField>
             <FormField id="employee-age" label="AGE" span={4} error={shown(errors.age)}>
-              <Input
+              <NumberInput
                 id="employee-age"
-                inputMode="numeric"
+                decimals={0}
                 autoComplete="off"
                 maxLength={3}
                 placeholder="e.g. 28"
                 value={age}
                 aria-invalid={shown(errors.age) ? true : undefined}
-                onChange={(event) => setAge(event.target.value)}
+                onChange={setAge}
                 onKeyDown={enterFrom("employee-age")}
               />
             </FormField>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Icon, Input, textStyle } from "@zenzoo/ui-web";
+import { Icon, Input, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import {
   useEffect,
   useMemo,
@@ -15,6 +15,7 @@ import { formatPrice } from "../../lib/stock-display";
 
 interface PosProductGridProps {
   units: SellableUnit[];
+  loadState: "loading" | "failed" | "ready";
   /** Units already in the cart, so a tile can say how many. */
   inCart: Record<string, number>;
   onAdd: (unit: SellableUnit) => void;
@@ -41,8 +42,9 @@ const SOURCES: { value: Source; label: string; matches: (unit: SellableUnit) => 
  * from (inventory, made to order, quick adds). Typing filters too (by name, SKU or category), and Enter on an
  * exact SKU adds it, so a barcode scanner works without touching the screen.
  */
-export default function PosProductGrid({ units, inCart, onAdd }: PosProductGridProps) {
+export default function PosProductGrid({ units, loadState, inCart, onAdd }: PosProductGridProps) {
   const { colors, radius, spacing } = useTheme();
+  const isDesktop = useScreenSize() === "desktop";
   const [source, setSource] = useState<Source>("all");
   const [view, setView] = useState<View>("quick");
   const [category, setCategory] = useState("all");
@@ -135,7 +137,21 @@ export default function PosProductGrid({ units, inCart, onAdd }: PosProductGridP
         style={{ height: 52, paddingInline: spacing[5] }}
       />
 
-      <div style={{ display: "flex", alignItems: "center", gap: spacing[4] }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: spacing[4],
+          // Tablet and phone: a line and more room between the filters and the tiles.
+          ...(isDesktop
+            ? null
+            : {
+                paddingBottom: spacing[4],
+                marginBottom: spacing[1],
+                borderBottom: `1px solid ${colors.border}`,
+              }),
+        }}
+      >
         <div ref={menuRef} style={{ position: "relative", flex: "none" }}>
           <button
             type="button"
@@ -212,7 +228,13 @@ export default function PosProductGrid({ units, inCart, onAdd }: PosProductGridP
         <div
           role="group"
           aria-label={view === "categories" ? "Category" : "Where the item comes from"}
-          style={{ display: "flex", gap: spacing[2], overflowX: "auto", paddingBottom: spacing[1] }}
+          style={{
+            display: "flex",
+            gap: spacing[2],
+            overflowX: "auto",
+            // Swiped on a touch screen, so no scrollbar there to crowd the chips.
+            ...(isDesktop ? { paddingBottom: spacing[1] } : { scrollbarWidth: "none" }),
+          }}
         >
           {view === "categories"
             ? ["all", ...categories].map((name) => (
@@ -265,13 +287,19 @@ export default function PosProductGrid({ units, inCart, onAdd }: PosProductGridP
             borderRadius: radius.lg,
           }}
         >
-          {units.length === 0 ? "No products to sell yet." : "Nothing matches these filters."}
+          {units.length > 0
+            ? "Nothing matches these filters."
+            : loadState === "loading"
+              ? "Loading products..."
+              : loadState === "failed"
+                ? "Couldn't load the products. Refresh the page to try again."
+                : "No products to sell yet."}
         </div>
       ) : (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
+            gridTemplateColumns: `repeat(auto-fill, minmax(${isDesktop ? 230 : 140}px, 1fr))`,
             gap: spacing[2],
           }}
         >
@@ -290,8 +318,8 @@ export default function PosProductGrid({ units, inCart, onAdd }: PosProductGridP
                   flexDirection: "column",
                   justifyContent: "space-between",
                   gap: spacing[2],
-                  minHeight: 168,
-                  padding: spacing[5],
+                  minHeight: isDesktop ? 168 : 128,
+                  padding: isDesktop ? spacing[5] : spacing[4],
                   border: `1px solid ${count > 0 ? colors.accent : "transparent"}`,
                   borderRadius: radius.sm,
                   backgroundColor: colors.surfaceRaised,

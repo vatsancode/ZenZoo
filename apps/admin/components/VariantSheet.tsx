@@ -1,9 +1,14 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Sheet, Textarea } from "@zenzoo/ui-web";
+import { Button, Input, NumberInput, Sheet, Textarea } from "@zenzoo/ui-web";
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { priceProblem, quantityProblem, toPrice } from "../features/stocks/stock-validation";
+import {
+  priceProblem,
+  quantityProblem,
+  toPrice,
+  unitCostProblem,
+} from "../features/stocks/stock-validation";
 import type { Variant, VariantInput } from "../features/stocks/stocks";
 import FormField from "./FormField";
 import GstFields, { NO_GST, gstPayload, gstProblem } from "./GstFields";
@@ -26,7 +31,14 @@ interface VariantSheetProps {
 }
 
 // Enter moves to the next field, or saves from the last one.
-const ORDER = ["variant-name", "variant-sku", "variant-price", "variant-gst", "variant-purchase-price", "variant-quantity"];
+const ORDER = [
+  "variant-name",
+  "variant-sku",
+  "variant-price",
+  "variant-gst",
+  "variant-purchase-price",
+  "variant-quantity",
+];
 
 function focusField(id: string) {
   document.getElementById(id)?.focus();
@@ -90,12 +102,16 @@ export default function VariantSheet({
   // product shares the product's own unit, chosen elsewhere.
   const quantityError = isEditing ? null : quantityProblem(quantity, "", allowZeroStock);
   const priceError = priceProblem(price);
-  // Purchase price is only asked for when adding; editing leaves it as it was.
-  const purchasePriceError = isEditing ? null : priceProblem(purchasePrice);
+  // Purchase price is only asked for when adding, and only matters once there is opening stock.
+  const purchasePriceError =
+    isEditing || quantity.trim() === "" || Number(quantity) === 0
+      ? null
+      : unitCostProblem(purchasePrice);
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
 
-  const valid = !nameError && !quantityError && !priceError && !purchasePriceError && !gstProblem(gst);
+  const valid =
+    !nameError && !quantityError && !priceError && !purchasePriceError && !gstProblem(gst);
 
   function submit() {
     return runSave(async () => {
@@ -140,10 +156,22 @@ export default function VariantSheet({
       width={560}
       footer={
         <div style={{ display: "flex", gap: spacing[3] }}>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={submitting} style={{ flex: 1 }}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={submitting}
+            style={{ flex: 1 }}
+          >
             Cancel
           </Button>
-          <Button type="submit" form="variant-form" variant="primary" disabled={submitting} style={{ flex: 2 }}>
+          <Button
+            type="submit"
+            form="variant-form"
+            variant="primary"
+            disabled={submitting}
+            style={{ flex: 2 }}
+          >
             {submitting ? "Saving..." : isEditing ? "Save changes" : "Add variant"}
           </Button>
         </div>
@@ -182,12 +210,7 @@ export default function VariantSheet({
               onKeyDown={enterFrom("variant-name")}
             />
           </FormField>
-          <FormField
-            id="variant-sku"
-            label="SKU (OPTIONAL)"
-            span={6}
-            error={skuMessage}
-          >
+          <FormField id="variant-sku" label="SKU (OPTIONAL)" span={6} error={skuMessage}>
             <Input
               id="variant-sku"
               autoComplete="off"
@@ -208,14 +231,13 @@ export default function VariantSheet({
             span={isEditing ? 12 : 6}
             error={priceError}
           >
-            <Input
+            <NumberInput
               id="variant-price"
-              inputMode="decimal"
               autoComplete="off"
               placeholder="0.00"
               value={price}
               aria-invalid={priceError ? true : undefined}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={setPrice}
               onKeyDown={enterFrom("variant-price")}
             />
           </FormField>
@@ -226,14 +248,13 @@ export default function VariantSheet({
               span={6}
               error={purchasePriceError}
             >
-              <Input
+              <NumberInput
                 id="variant-purchase-price"
-                inputMode="decimal"
                 autoComplete="off"
                 placeholder="0.00"
                 value={purchasePrice}
                 aria-invalid={purchasePriceError ? true : undefined}
-                onChange={(event) => setPurchasePrice(event.target.value)}
+                onChange={setPurchasePrice}
                 onKeyDown={enterFrom("variant-purchase-price")}
               />
             </FormField>
@@ -261,18 +282,18 @@ export default function VariantSheet({
           {isEditing ? null : (
             <FormField
               id="variant-quantity"
-              label="AVAILABLE"
+              label="AVAILABLE QUANTITY"
               span={12}
               error={touched ? quantityError : null}
             >
-              <Input
+              <NumberInput
                 id="variant-quantity"
-                inputMode="decimal"
+                decimals={3}
                 autoComplete="off"
                 placeholder="0"
                 value={quantity}
                 aria-invalid={touched && quantityError ? true : undefined}
-                onChange={(event) => setQuantity(event.target.value)}
+                onChange={setQuantity}
                 onKeyDown={enterFrom("variant-quantity")}
               />
             </FormField>

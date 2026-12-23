@@ -27,10 +27,22 @@ export default function PosSearch({ units, inCart, onAdd }: PosSearchProps) {
   const [added, setAdded] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const results = useMemo(() => searchUnits(units, query).slice(0, MAX_RESULTS), [units, query]);
-  const showing = open && query.trim() !== "";
+  // With nothing typed the list is the whole catalogue, to browse; typing narrows it to the best.
+  const results = useMemo(
+    () => (query.trim() === "" ? units : searchUnits(units, query).slice(0, MAX_RESULTS)),
+    [units, query],
+  );
+  const showing = open;
 
   useEffect(() => setHighlight(0), [query]);
+
+  // Keep the arrow-key highlight visible once the list is long enough to scroll.
+  useEffect(() => {
+    if (!open) return;
+    rootRef.current
+      ?.querySelector('[role="option"][aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [open, highlight]);
 
   useEffect(() => {
     if (!added) return;
@@ -69,7 +81,8 @@ export default function PosSearch({ units, inCart, onAdd }: PosSearchProps) {
       const code = query.trim().toLowerCase();
       // A scanned code is an exact SKU: add it without needing to pick from the list.
       const exact = units.find((unit) => unit.code?.toLowerCase() === code);
-      const choice = exact ?? results[highlight];
+      // With the list closed and nothing typed, Enter has nothing on screen to pick.
+      const choice = exact ?? (showing || code !== "" ? results[highlight] : undefined);
       if (choice) pick(choice);
     } else if (event.key === "Escape") {
       setQuery("");
@@ -91,7 +104,8 @@ export default function PosSearch({ units, inCart, onAdd }: PosSearchProps) {
           setQuery(event.target.value);
           setOpen(true);
         }}
-        onFocus={() => setOpen(true)}
+        // Click rather than focus: the field takes focus on page load, and the list should stay shut.
+        onClick={() => setOpen(true)}
         onKeyDown={handleKeyDown}
         style={{ height: 56, paddingInline: spacing[5] }}
       />
@@ -120,11 +134,17 @@ export default function PosSearch({ units, inCart, onAdd }: PosSearchProps) {
             backgroundColor: colors.surfaceRaised,
             borderRadius: radius.lg,
             boxShadow: elevation.md.web,
+            maxHeight: "60vh",
+            overflowY: "auto",
           }}
         >
           {results.length === 0 ? (
             <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[5] }}>
-              Nothing matches &ldquo;{query.trim()}&rdquo;.
+              {query.trim() === "" ? (
+                "No products to show."
+              ) : (
+                <>Nothing matches &ldquo;{query.trim()}&rdquo;.</>
+              )}
             </div>
           ) : (
             results.map((unit, index) => {

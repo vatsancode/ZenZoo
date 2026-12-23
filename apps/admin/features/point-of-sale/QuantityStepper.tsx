@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { textStyle } from "@zenzoo/ui-web";
+import { textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { addQuantities, subtractQuantity } from "@zenzoo/pricing";
 import type { CartLine } from "../sales/sales";
 import { wholeNumbersOnly } from "../../lib/unitRules";
@@ -17,6 +17,9 @@ interface QuantityStepperProps {
 export default function QuantityStepper({ line, onChange, onRemove }: QuantityStepperProps) {
   const { colors, radius, spacing } = useTheme();
 
+  // Bigger under a finger than under a mouse.
+  const buttonSize = useScreenSize() === "desktop" ? 32 : 40;
+
   const stepButton = (text: string, aria: string, onClick: () => void, disabled = false) => (
     <button
       type="button"
@@ -25,8 +28,8 @@ export default function QuantityStepper({ line, onChange, onRemove }: QuantitySt
       onClick={onClick}
       style={{
         ...textStyle("bodyMedium"),
-        width: 32,
-        height: 32,
+        width: buttonSize,
+        height: buttonSize,
         border: "none",
         borderRadius: radius.full,
         background: "transparent",

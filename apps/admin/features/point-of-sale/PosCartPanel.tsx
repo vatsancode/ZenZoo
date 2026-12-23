@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Card, Icon, IconButton, Input, textStyle } from "@zenzoo/ui-web";
+import { Card, Icon, IconButton, Input, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { addQuantities } from "@zenzoo/pricing";
 import { useState } from "react";
 import {
@@ -22,6 +22,8 @@ interface PosCartPanelProps {
   onLineChange: (sku: string, patch: Partial<CartLine>) => void;
   onRemove: (sku: string) => void;
   onClear: () => void;
+  /** Drawn without its card and "Cart" heading, to sit inside a sheet that already has both. */
+  plain?: boolean;
 }
 
 /**
@@ -35,14 +37,16 @@ export default function PosCartPanel({
   onLineChange,
   onRemove,
   onClear,
+  plain = false,
 }: PosCartPanelProps) {
   const { colors, radius, spacing } = useTheme();
+  const isDesktop = useScreenSize() === "desktop";
   const [openSku, setOpenSku] = useState<string | null>(null);
   const units = addQuantities(...lines.map((line) => line.quantity));
   const gstLabels = lineGstLabels(lines, billValue, billType);
 
-  return (
-    <Card>
+  const content = (
+    <>
       <div
         style={{
           display: "flex",
@@ -52,10 +56,14 @@ export default function PosCartPanel({
         }}
       >
         <div style={{ ...textStyle("headline"), color: colors.ink }}>
-          Cart
+          {plain ? null : "Cart"}
           {lines.length > 0 ? (
             <span
-              style={{ ...textStyle("footnote"), color: colors.inkMuted, marginLeft: spacing[3] }}
+              style={{
+                ...textStyle("footnote"),
+                color: colors.inkMuted,
+                marginLeft: plain ? 0 : spacing[3],
+              }}
             >
               {lines.length} {lines.length === 1 ? "item" : "items"} · {units}{" "}
               {units === 1 ? "unit" : "units"}
@@ -256,7 +264,11 @@ export default function PosCartPanel({
                           placeholder="Discount"
                           aria-label={`Discount on ${line.name}`}
                           value={line.discountValue}
-                          style={{ height: 36, borderColor: colors.border }}
+                          style={{
+                            height: 36,
+                            borderColor: colors.border,
+                            ...(isDesktop ? null : { paddingInline: spacing[3] }),
+                          }}
                           onChange={(event) => {
                             if (/^\d*\.?\d*$/.test(event.target.value)) {
                               onLineChange(line.sku, { discountValue: event.target.value });
@@ -276,6 +288,12 @@ export default function PosCartPanel({
           })}
         </div>
       )}
-    </Card>
+    </>
+  );
+
+  return plain ? (
+    content
+  ) : (
+    <Card style={isDesktop ? undefined : { padding: spacing[4] }}>{content}</Card>
   );
 }

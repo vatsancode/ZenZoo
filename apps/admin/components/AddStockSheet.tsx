@@ -1,9 +1,15 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Input, Select, Sheet, Switch, Textarea, textStyle } from "@zenzoo/ui-web";
+import { Button, Input, NumberInput, Sheet, Switch, Textarea, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { priceProblem, quantityProblem, toPrice } from "../features/stocks/stock-validation";
+import { unitOptions, type Unit } from "../features/settings/units";
+import {
+  priceProblem,
+  quantityProblem,
+  toPrice,
+  unitCostProblem,
+} from "../features/stocks/stock-validation";
 import type { CategoryResponse } from "../lib/catalogue";
 import { DESCRIPTION_MAX, type RealProduct } from "../lib/realProducts";
 import CategoryPicker from "./CategoryPicker";
@@ -11,6 +17,7 @@ import FormField from "./FormField";
 import GstFields, { HsnField, NO_GST, gstPayload, gstProblem } from "./GstFields";
 import { hsnProblem } from "@zenzoo/pricing";
 import { useSingleFlight } from "../lib/useSingleFlight";
+import UnitPicker from "./UnitPicker";
 
 /** Everything this form collects, flat - the caller decides which real actions to call with it. */
 export interface StockFormInput {
@@ -38,27 +45,29 @@ interface AddStockSheetProps {
   product?: RealProduct | null;
   /** Starting name and price for a new product, e.g. a held till sale's missing item. */
   prefill?: { name: string; price: string } | null;
-  /** The active units to choose from - fetched by the caller, live. */
-  unitOptions: { value: string; label: string }[];
+  /** Every unit of the shop, switched-off ones included - fetched by the caller, live. */
+  units: Unit[];
+  /** The new list, after a unit was added or switched on from here. */
+  onUnitsChanged: (units: Unit[]) => void;
   /** This store's full category tree, flat - fetched by the caller, live. */
   categories: CategoryResponse[];
   /**
    * Quick-create of a unit / category from the dropdowns. Each is offered only when its flag is
-   * set - the caller passes the Settings write permission, not Stocks'. A unit is created when
-   * the product is saved and returns the new id, or the server's reason it failed. A category is
-   * saved as soon as it is named; the caller adds the new row to `categories`.
+   * set - the caller passes the Settings write permission, not Stocks'. Both are saved
+   * from their own dialog, before the product; the caller keeps `units` and `categories` current
+   * through `onUnitsChanged` and `onCategoryCreated`.
    */
   canCreateUnit?: boolean;
   canCreateCategory?: boolean;
-  onCreateUnit?: (input: {
-    code: string;
-    name: string;
-    allowDecimals: boolean;
-  }) => Promise<{ id: string } | { error: string }>;
   onCategoryCreated: (row: CategoryResponse) => void;
   onClose: () => void;
-  /** Returns the SKU that clashed and why, or null on success. */
-  onSubmit: (input: StockFormInput) => Promise<{ sku: string; error: string } | null>;
+  /**
+   * Returns what clashed and why, or null on success: the SKU by default, or the name when
+   * `field` is "name" (a product with that name was found on the server).
+   */
+  onSubmit: (
+    input: StockFormInput,
+  ) => Promise<{ sku: string; error: string; field?: "name"; name?: string } | null>;
 }
 
 function focusField(id: string) {
@@ -77,11 +86,11 @@ export default function AddStockSheet({
   existingNames,
   product = null,
   prefill = null,
-  unitOptions,
+  units,
+  onUnitsChanged,
   categories,
   canCreateUnit = false,
   canCreateCategory = false,
-  onCreateUnit,
   onCategoryCreated,
   onClose,
   onSubmit,
@@ -101,17 +110,13 @@ export default function AddStockSheet({
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
-  // A typed-in unit code that isn't in the list yet is created on save.
-  const [newUnitName, setNewUnitName] = useState("");
-  const [newUnitDecimals, setNewUnitDecimals] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [skuError, setSkuError] = useState<{ sku: string; message: string } | null>(null);
+  // A name the server says is taken, kept until the name is changed.
+  const [nameClash, setNameClash] = useState<{ name: string; message: string } | null>(null);
   const [touched, setTouched] = useState(false);
   const { busy: submitting, run: runSave } = useSingleFlight();
 
   const topLevelCategories = categories.filter((category) => category.parentId === null);
-
-  const pendingUnit = unitId !== "" && !unitOptions.some((option) => option.value === unitId);
 
   const isEditing = product !== null;
   // A product with more than its one starting variant keeps each variant's
@@ -138,10 +143,8 @@ export default function AddStockSheet({
       setDescription("");
       setCategoryId("");
       setSubcategoryId("");
-      setNewUnitName("");
-      setNewUnitDecimals(false);
-      setCreateError(null);
       setSkuError(null);
+      setNameClash(null);
       setTouched(false);
     } else if (product) {
       // Only when the sheet opens or switches product - not when the lists change, which would
@@ -172,7 +175,7 @@ export default function AddStockSheet({
   // once the lists arrive. `current ||` keeps whatever the user has already chosen.
   useEffect(() => {
     if (!open || product) return;
-    setUnitId((current) => current || unitOptions[0]?.value || "");
+    setUnitId((current) => current || unitOptions(units)[0]?.value || "");
     setCategoryId((current) => {
       if (current) return current;
       const others = topLevelCategories.find(
@@ -181,15 +184,13 @@ export default function AddStockSheet({
       return others?.id ?? topLevelCategories[0]?.id ?? "";
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, product, unitOptions, categories]);
+  }, [open, product, units, categories]);
 
-  const unitCode = pendingUnit
-    ? ""
-    : (unitOptions.find((option) => option.value === unitId)?.label ?? "");
+  const unitCode = units.find((unit) => unit.id === unitId)?.code ?? "";
 
-  const nameTaken = existingNames.some(
-    (existing) => existing.trim().toLowerCase() === name.trim().toLowerCase(),
-  );
+  const nameTaken =
+    existingNames.some((existing) => existing.trim().toLowerCase() === name.trim().toLowerCase()) ||
+    (nameClash !== null && nameClash.name.trim().toLowerCase() === name.trim().toLowerCase());
   const nameError =
     name.trim() === ""
       ? "Enter the product name."
@@ -204,23 +205,13 @@ export default function AddStockSheet({
   const quantityError =
     editingVariants || isEditing || quantity.trim() === ""
       ? null
-      : (quantityProblem(quantity, unitCode, true) ??
-        (pendingUnit && !newUnitDecimals && !Number.isInteger(Number(quantity))
-          ? `${unitId} is counted in whole numbers.`
-          : null));
-  const newUnitError = !pendingUnit
-    ? null
-    : !/^[A-Za-z0-9]{1,10}$/.test(unitId.trim())
-      ? "A unit code uses letters and numbers only, up to 10."
-      : newUnitName.trim() === ""
-        ? "Name the unit, like Dozen."
-        : null;
+      : quantityProblem(quantity, unitCode, true);
   const priceError = editingVariants ? null : priceProblem(price);
   // Purchase price only matters once a quantity is actually given.
   const purchasePriceError =
     isEditing || quantity.trim() === "" || Number(quantity) === 0
       ? null
-      : priceProblem(purchasePrice);
+      : unitCostProblem(purchasePrice);
   const categoryError = categoryId === "" ? "Choose a category." : null;
   const skuMessage =
     skuError && skuError.sku.toLowerCase() === sku.trim().toLowerCase() ? skuError.message : null;
@@ -233,32 +224,12 @@ export default function AddStockSheet({
     !purchasePriceError &&
     !categoryError &&
     (editingVariants || !gstProblem(gst)) &&
-    !hsnProblem(hsn) &&
-    !newUnitError;
+    !hsnProblem(hsn);
 
   function submit() {
     return runSave(async () => {
       setTouched(true);
       if (!valid) return;
-      setCreateError(null);
-
-      // A typed-in unit is created now. Swapping in the real id straight away means a retry
-      // after a failed save doesn't create it twice.
-      let finalUnitId = unitId;
-      if (pendingUnit) {
-        const created = await onCreateUnit?.({
-          code: unitId.trim(),
-          name: newUnitName.trim(),
-          allowDecimals: newUnitDecimals,
-        });
-        if (!created || "error" in created) {
-          setCreateError(created?.error ?? "You can't add units.");
-          return;
-        }
-        finalUnitId = created.id;
-        setUnitId(created.id);
-      }
-
       const clash = await onSubmit({
         name: name.trim(),
         hasVariants,
@@ -270,10 +241,13 @@ export default function AddStockSheet({
         description: description.trim(),
         openingUnitCost: toPrice(purchasePrice),
         openingQuantity: quantity.trim() === "" ? 0 : Number(quantity),
-        unitId: finalUnitId,
+        unitId,
         categoryId: subcategoryId || categoryId,
       });
-      if (clash) {
+      if (clash?.field === "name") {
+        setNameClash({ name: clash.name ?? name, message: clash.error });
+        focusField("add-stock-name");
+      } else if (clash) {
         setSkuError({ sku: clash.sku, message: clash.error });
         focusField("add-stock-sku");
       }
@@ -286,11 +260,7 @@ export default function AddStockSheet({
     ...(hasVariants && !isEditing ? ["add-stock-variant-name"] : []),
     ...(editingVariants
       ? []
-      : [
-          "add-stock-sku",
-          "add-stock-price",
-          ...(isEditing ? [] : ["add-stock-purchase-price"]),
-        ]),
+      : ["add-stock-sku", "add-stock-price", ...(isEditing ? [] : ["add-stock-purchase-price"])]),
     "add-stock-unit",
     ...(editingVariants ? [] : ["add-stock-gst"]),
     ...(isEditing ? [] : ["add-stock-quantity"]),
@@ -468,15 +438,14 @@ export default function AddStockSheet({
                 span={isEditing ? 12 : 6}
                 error={priceError}
               >
-                <Input
+                <NumberInput
                   id="add-stock-price"
-                  inputMode="decimal"
                   autoComplete="off"
                   placeholder="0.00"
                   value={price}
                   disabled={submitting}
                   aria-invalid={priceError ? true : undefined}
-                  onChange={(event) => setPrice(event.target.value)}
+                  onChange={setPrice}
                   onKeyDown={enterFrom("add-stock-price")}
                 />
               </FormField>
@@ -488,15 +457,14 @@ export default function AddStockSheet({
                     span={6}
                     error={purchasePriceError}
                   >
-                    <Input
+                    <NumberInput
                       id="add-stock-purchase-price"
-                      inputMode="decimal"
                       autoComplete="off"
                       placeholder="0.00"
                       value={purchasePrice}
                       disabled={submitting}
                       aria-invalid={purchasePriceError ? true : undefined}
-                      onChange={(event) => setPurchasePrice(event.target.value)}
+                      onChange={setPurchasePrice}
                       onKeyDown={enterFrom("add-stock-purchase-price")}
                     />
                   </FormField>
@@ -505,22 +473,23 @@ export default function AddStockSheet({
             </>
           )}
 
-          <FormField id="add-stock-unit" label="UNIT" span={editingVariants ? 12 : 6}>
-            <Select
-              id="add-stock-unit"
-              options={unitOptions}
-              value={unitId}
-              creatable={canCreateUnit}
-              createLabel="Add new unit"
-              onChange={setUnitId}
-              onKeyDown={enterFrom("add-stock-unit")}
-            />
+          <UnitPicker
+            id="add-stock-unit"
+            span={editingVariants ? 12 : 6}
+            units={units}
+            onUnitsChanged={onUnitsChanged}
+            value={unitId}
+            onChange={setUnitId}
+            canCreate={canCreateUnit}
+            disabled={submitting}
+            onKeyDown={enterFrom("add-stock-unit")}
+          >
             {editingVariants ? (
               <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
                 Applies to every variant of this product.
               </span>
             ) : null}
-          </FormField>
+          </UnitPicker>
 
           {editingVariants ? null : (
             <GstFields
@@ -533,64 +502,22 @@ export default function AddStockSheet({
             />
           )}
 
-          {pendingUnit ? (
-            <>
-              <FormField
-                id="add-stock-new-unit-name"
-                label={`NAME FOR "${unitId.trim()}"`}
-                span={6}
-                error={touched ? newUnitError : null}
-              >
-                <Input
-                  id="add-stock-new-unit-name"
-                  autoComplete="off"
-                  placeholder="e.g. Dozen"
-                  value={newUnitName}
-                  disabled={submitting}
-                  aria-invalid={touched && newUnitError ? true : undefined}
-                  onChange={(event) => setNewUnitName(event.target.value)}
-                />
-              </FormField>
-              <div
-                style={{
-                  gridColumn: "span 6",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: spacing[3],
-                }}
-              >
-                <label
-                  htmlFor="add-stock-new-unit-decimals"
-                  style={{ ...textStyle("body"), color: colors.ink }}
-                >
-                  Allows decimals
-                </label>
-                <Switch
-                  id="add-stock-new-unit-decimals"
-                  checked={newUnitDecimals}
-                  onChange={setNewUnitDecimals}
-                />
-              </div>
-            </>
-          ) : null}
-
           {isEditing ? null : (
             <FormField
               id="add-stock-quantity"
-              label="AVAILABLE (OPTIONAL)"
+              label="AVAILABLE QUANTITY (OPTIONAL)"
               span={12}
               error={touched ? quantityError : null}
             >
-              <Input
+              <NumberInput
                 id="add-stock-quantity"
-                inputMode="decimal"
+                decimals={3}
                 autoComplete="off"
                 placeholder="0"
                 value={quantity}
                 disabled={submitting}
                 aria-invalid={touched && quantityError ? true : undefined}
-                onChange={(event) => setQuantity(event.target.value)}
+                onChange={setQuantity}
                 onKeyDown={enterFrom("add-stock-quantity")}
               />
             </FormField>
@@ -662,14 +589,6 @@ export default function AddStockSheet({
               />
             </FormField>
           )}
-          {createError ? (
-            <div
-              role="alert"
-              style={{ ...textStyle("footnote"), gridColumn: "span 12", color: colors.danger }}
-            >
-              {createError}
-            </div>
-          ) : null}
         </div>
       </form>
     </Sheet>

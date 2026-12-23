@@ -54,8 +54,8 @@ export interface Movement {
   reference: string;
   /** Negative when stock goes down, positive when it comes back. */
   quantity: number;
-  /** Selling value of sales and returns; null for the rest. */
-  amount: number | null;
+  /** What those units cost, with the same sign as the quantity. */
+  costValue: number;
 }
 
 const VENDORS = [
@@ -169,7 +169,7 @@ export function consumptionHistory(item: StockItem): Movement[] {
             ? "Damaged in storage"
             : "Found in the back room",
       quantity,
-      amount: type === "Sale" || type === "Return" ? Math.abs(quantity) * item.price : null,
+      costValue: quantity * item.purchasePrice,
     });
     age += 1 + Math.floor(random() * 4);
   }
@@ -190,5 +190,5 @@ export type MovementAction = "remove" | "add" | "count";
 export const MOVEMENT_ACTIONS: { id: MovementAction; title: string; hint: string }[] = [
   { id: "remove", title: "Used/out", hint: "Some left without a sale" },
   { id: "add", title: "Add stock", hint: "Some turned up that we don't know about" },
-  { id: "count", title: "Fix the count", hint: "I counted the shelf" },
+  { id: "count", title: "Fix the count", hint: "I counted this batch" },
 ];

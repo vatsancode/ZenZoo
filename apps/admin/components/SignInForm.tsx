@@ -89,7 +89,14 @@ export default function SignInForm() {
                 aria-invalid={error ? true : undefined}
                 style={{ paddingRight: spacing[10] }}
               />
-              <div style={{ position: "absolute", right: spacing[2], top: "50%", transform: "translateY(-50%)" }}>
+              <div
+                style={{
+                  position: "absolute",
+                  right: spacing[2],
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                }}
+              >
                 <IconButton
                   icon={passwordVisible ? "eyeOff" : "eye"}
                   label={passwordVisible ? "Hide password" : "Show password"}

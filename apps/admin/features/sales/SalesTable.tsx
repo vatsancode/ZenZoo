@@ -8,22 +8,26 @@ import {
   Pagination,
   Table,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useEffect, useMemo, useState } from "react";
 import { accountLabel, paymentMethodLabel } from "../../lib/payment-options";
 import {
-  listSales,
-  saleMethods,
+  getSalesSummary,
+  listSalesPage,
   salePaymentLabel,
   SALE_STATUS_LABEL,
   saleDiscountTotal,
   saleProfitOf,
-  saleRefundTotal,
   saleStatus,
   type Sale,
+  type SalesPage,
+  type SalesQuery,
+  type SalesSummary,
 } from "./sales";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 import FilterPills, { type FilterGroup } from "../../components/FilterPills";
@@ -31,16 +35,78 @@ import SalesFilterSheet, { NO_FILTERS, type SalesFilters } from "./SalesFilterSh
 import StatTile, { StatRow } from "../../components/StatTile";
 import { getAttentionCount } from "../../lib/saleAttention";
 
+function itemCount(sale: Sale): string {
+  const count = sale.lines.reduce((sum, line) => sum + line.quantity, 0);
+  return `${count} ${count === 1 ? "item" : "items"}`;
+}
+
+const PAGE_SIZES = [10, 25, 50];
+
+interface ListState {
+  query: string;
+  filters: SalesFilters;
+  page: number;
+  pageSize: number;
+}
+
+/** The list's search, filters and page from the address, so Back returns to where you were. */
+function readListState(params: URLSearchParams): ListState {
+  const list = (key: string) => (params.get(key) ?? "").split(",").filter((part) => part !== "");
+  const day = (key: string) => {
+    const value = params.get(key) ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+  };
+  const page = Number(params.get("page"));
+  const size = Number(params.get("size"));
+  return {
+    query: params.get("q") ?? "",
+    filters: {
+      ...NO_FILTERS,
+      from: day("from"),
+      to: day("to"),
+      methods: list("methods"),
+      accounts: list("accounts"),
+    },
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: PAGE_SIZES.includes(size) ? size : 10,
+  };
+}
+
+function writeListState(state: ListState): void {
+  const params = new URLSearchParams();
+  if (state.query) params.set("q", state.query);
+  if (state.filters.from) params.set("from", state.filters.from);
+  if (state.filters.to) params.set("to", state.filters.to);
+  if (state.filters.methods.length) params.set("methods", state.filters.methods.join(","));
+  if (state.filters.accounts.length) params.set("accounts", state.filters.accounts.join(","));
+  if (state.page > 1) params.set("page", String(state.page));
+  if (state.pageSize !== 10) params.set("size", String(state.pageSize));
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`)
+    window.history.replaceState(window.history.state, "", next);
+}
+
 /** Every sale that has been made: totals up top, then a searchable, filterable list. */
 export default function SalesTable() {
   const { colors, spacing, radius } = useTheme();
-  const router = useRouter();
-  const [sales, setSales] = useState<Sale[] | null>(null);
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<SalesFilters>(NO_FILTERS);
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isDesktop = screen === "desktop";
+  // The search, filters and page live in the address too, so Back from a sale lands on the same spot.
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => readListState(new URLSearchParams(searchParams.toString())));
+  const [query, setQuery] = useState(initial.query);
+  const [filters, setFilters] = useState<SalesFilters>(initial.filters);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
+  // The search sent to the server: typing waits a moment so every keystroke isn't a request.
+  const [search, setSearch] = useState(initial.query.trim());
+  const [result, setResult] = useState<SalesPage | null>(null);
+  const [summary, setSummary] = useState<SalesSummary | null>(null);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Till sales flagged or held by the server, and stock still owed to them.
   const [attention, setAttention] = useState(0);
@@ -52,50 +118,75 @@ export default function SalesTable() {
   }, []);
 
   useEffect(() => {
-    listSales({ includeVoided: true })
-      .then(setSales)
-      .catch((reason: unknown) => {
-        setSales([]);
-        setLoadError(reason instanceof Error ? reason.message : "Couldn't load sales.");
-      });
-  }, []);
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (sales ?? []).filter((sale) => {
-      // A sale that spent any store credit counts under "Store credit", even if money paid the rest.
-      if (filters.methods.length > 0 && !saleMethods(sale).some((m) => filters.methods.includes(m)))
-        return false;
-      if (
-        filters.accounts.length > 0 &&
-        !sale.payments.some((payment) => filters.accounts.includes(payment.accountId))
-      )
-        return false;
-      if (filters.from !== "" && sale.date < filters.from) return false;
-      if (filters.to !== "" && sale.date > filters.to) return false;
-      if (!q) return true;
-      return (
-        sale.number.toLowerCase().includes(q) ||
-        sale.customerName.toLowerCase().includes(q) ||
-        sale.lines.some(
-          (line) =>
-            line.name.toLowerCase().includes(q) || (line.code ?? "").toLowerCase().includes(q),
-        )
-      );
-    });
-  }, [sales, query, filters]);
-
-  // The figures follow the filter, so "UPI only" shows what UPI brought in.
-  // A cancelled sale never happened, so it is listed but counts for nothing.
-  const counted = filtered.filter((sale) => !sale.voided);
-  const revenue = counted.reduce((sum, sale) => sum + sale.total - saleRefundTotal(sale), 0);
-  const refunds = counted.reduce((sum, sale) => sum + saleRefundTotal(sale), 0);
-  const discounts = counted.reduce((sum, sale) => sum + saleDiscountTotal(sale), 0);
-  const profit = counted.reduce((sum, sale) => sum + saleProfitOf(sale).profit, 0);
-  const units = counted.reduce(
-    (sum, sale) => sum + sale.lines.reduce((inner, line) => inner + line.quantity, 0),
-    0,
+  const salesQuery = useMemo<SalesQuery>(
+    () => ({
+      q: search,
+      from: filters.from || undefined,
+      to: filters.to || undefined,
+      methods: filters.methods,
+      accounts: filters.accounts,
+      includeVoided: true,
+    }),
+    [search, filters],
   );
+
+  // One page at a time. Aborting the last request means a slow, older answer never overwrites a newer one.
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    listSalesPage(salesQuery, page, pageSize, controller.signal)
+      .then((next) => {
+        setResult(next);
+        setLoadError(null);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadError(reason instanceof Error ? reason.message : "Couldn't load sales.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [salesQuery, page, pageSize]);
+
+  // The figures cover every matching sale, so they change with the filter, not the page.
+  useEffect(() => {
+    const controller = new AbortController();
+    getSalesSummary(salesQuery, controller.signal)
+      .then(setSummary)
+      .catch(() => {
+        if (!controller.signal.aborted) setSummary(null);
+      });
+    return () => controller.abort();
+  }, [salesQuery]);
+
+  useEffect(() => {
+    writeListState({ query: search, filters, page, pageSize });
+  }, [search, filters, page, pageSize]);
+
+  const revenue = summary?.revenue ?? 0;
+  const refunds = summary?.refunds ?? 0;
+  const discounts = summary?.discounts ?? 0;
+  const profit = summary?.profit ?? 0;
+  const units = summary?.units ?? 0;
+  const total = result?.total ?? 0;
+  const filtering =
+    search !== "" ||
+    filters.from !== "" ||
+    filters.to !== "" ||
+    filters.methods.length > 0 ||
+    filters.accounts.length > 0;
 
   const rangeLabel =
     filters.from && filters.to
@@ -116,7 +207,10 @@ export default function SalesTable() {
             key: "range",
             label: "Date",
             values: [rangeLabel],
-            onClear: () => setFilters({ ...filters, from: "", to: "" }),
+            onClear: () => {
+              setFilters({ ...filters, from: "", to: "" });
+              setPage(1);
+            },
           },
         ]
       : []),
@@ -126,7 +220,10 @@ export default function SalesTable() {
             key: "methods",
             label: "Payment",
             values: filters.methods.map((code) => paymentMethodLabel(code)),
-            onClear: () => setFilters({ ...filters, methods: [] }),
+            onClear: () => {
+              setFilters({ ...filters, methods: [] });
+              setPage(1);
+            },
           },
         ]
       : []),
@@ -136,16 +233,17 @@ export default function SalesTable() {
             key: "accounts",
             label: "Received into",
             values: filters.accounts.map((id) => accountLabel(id)),
-            onClear: () => setFilters({ ...filters, accounts: [] }),
+            onClear: () => {
+              setFilters({ ...filters, accounts: [] });
+              setPage(1);
+            },
           },
         ]
       : []),
   ];
   const activeCount = groups.length;
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const visible = result?.items ?? [];
 
   const muted = (value: string) => (
     <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>{value}</span>
@@ -156,6 +254,7 @@ export default function SalesTable() {
       key: "number",
       header: "Invoice",
       width: "13%",
+      phone: "title",
       render: (sale) => (
         <div style={{ display: "flex", flexDirection: "column", gap: spacing[1] }}>
           <span style={{ display: "flex", alignItems: "center", gap: spacing[2] }}>
@@ -170,6 +269,13 @@ export default function SalesTable() {
               </span>
             ) : null}
           </span>
+          {screen === "tablet" ? (
+            <span
+              style={{ ...textStyle("footnote"), color: colors.inkMuted, whiteSpace: "nowrap" }}
+            >
+              {formatDate(sale.date)}
+            </span>
+          ) : null}
           {sale.fromTill ? (
             <span style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
               Till{sale.tillName ? ` · ${sale.tillName}` : ""}
@@ -183,20 +289,28 @@ export default function SalesTable() {
       key: "customer",
       header: "Customer",
       width: "20%",
-      render: (sale) =>
-        sale.customerId ? (
+      phone: "subtitle",
+      render: (sale) => {
+        const name = sale.customerId ? (
           sale.customerName
         ) : (
           <span style={{ color: colors.inkMuted }}>{sale.customerName}</span>
-        ),
+        );
+        if (screen !== "tablet") return name;
+        return (
+          <>
+            {name}
+            <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+              {itemCount(sale)}
+            </span>
+          </>
+        );
+      },
     },
     {
       key: "items",
       header: "Items",
-      render: (sale) => {
-        const count = sale.lines.reduce((sum, line) => sum + line.quantity, 0);
-        return `${count} ${count === 1 ? "item" : "items"}`;
-      },
+      render: itemCount,
     },
     {
       key: "payment",
@@ -222,11 +336,13 @@ export default function SalesTable() {
       render: (sale) => {
         const status = saleStatus(sale);
         return (
-          <Badge
-            tone={status === "completed" ? "success" : status === "voided" ? "danger" : "warning"}
-          >
-            {SALE_STATUS_LABEL[status]}
-          </Badge>
+          <span style={isDesktop ? undefined : { whiteSpace: "nowrap" }}>
+            <Badge
+              tone={status === "completed" ? "success" : status === "voided" ? "danger" : "warning"}
+            >
+              {SALE_STATUS_LABEL[status]}
+            </Badge>
+          </span>
         );
       },
     },
@@ -247,6 +363,7 @@ export default function SalesTable() {
       key: "total",
       header: "Total",
       align: "right",
+      phone: "aside",
       render: (sale) => <span style={textStyle("data")}>{formatPrice(sale.total)}</span>,
     },
     {
@@ -271,6 +388,10 @@ export default function SalesTable() {
     },
   ];
 
+  const phoneLink = isMobile
+    ? ({ order: 2, flex: "1 1 auto", textAlign: "center", whiteSpace: "nowrap" } as const)
+    : undefined;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[6] }}>
       <div style={{ display: "flex", flexDirection: "column", gap: spacing[4] }}>
@@ -279,10 +400,12 @@ export default function SalesTable() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            // On a phone, search and Filters share the first line and the links take the next.
+            flexWrap: isMobile ? "wrap" : undefined,
             gap: spacing[3],
           }}
         >
-          <div style={{ maxWidth: 360, width: "100%" }}>
+          <div style={isMobile ? { flex: "1 1 200px" } : { maxWidth: 360, width: "100%" }}>
             <Input
               type="search"
               placeholder="Search invoice, customer, item..."
@@ -290,11 +413,17 @@ export default function SalesTable() {
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setPage(1);
               }}
             />
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+          <div
+            style={{
+              display: isMobile ? "contents" : "flex",
+              alignItems: "center",
+              gap: spacing[3],
+              ...(isDesktop ? null : { flexShrink: 0, whiteSpace: "nowrap" }),
+            }}
+          >
             {attention > 0 ? (
               <Link
                 href="/sales/attention"
@@ -302,6 +431,7 @@ export default function SalesTable() {
                   ...textStyle("callout"),
                   fontWeight: 700,
                   color: colors.warning,
+                  ...phoneLink,
                   padding: `${spacing[2]}px ${spacing[3]}px`,
                   border: `1px solid ${colors.border}`,
                   borderRadius: radius.full,
@@ -317,6 +447,7 @@ export default function SalesTable() {
                 ...textStyle("callout"),
                 fontWeight: 600,
                 color: colors.ink,
+                ...phoneLink,
                 padding: `${spacing[2]}px ${spacing[3]}px`,
                 border: `1px solid ${colors.border}`,
                 borderRadius: radius.full,
@@ -329,7 +460,11 @@ export default function SalesTable() {
               type="button"
               variant="secondary"
               onClick={() => setFiltersOpen(true)}
-              style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+              style={{
+                backgroundColor: "transparent",
+                border: `1px solid ${colors.border}`,
+                ...(isMobile ? { order: 1 } : null),
+              }}
             >
               Filters{activeCount > 0 ? ` · ${activeCount}` : ""}
             </Button>
@@ -349,7 +484,7 @@ export default function SalesTable() {
       <StatRow>
         <StatTile
           label="Sales"
-          value={String(filtered.length)}
+          value={summary ? String(summary.count) : "-"}
           hint={`${units} ${units === 1 ? "unit" : "units"} sold`}
         />
         <StatTile
@@ -365,31 +500,44 @@ export default function SalesTable() {
         <StatTile label="Profit" value={formatPrice(profit)} hint="Revenue less cost of goods" />
       </StatRow>
 
-      {sales === null ? (
+      {result === null ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
-          Loading sales...
+          {loadError ?? "Loading sales..."}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : total === 0 ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
           {loadError ??
-            (sales.length === 0
-              ? "No sales yet. Sales made at the Point of Sale appear here."
-              : "No sales match your search.")}
+            (filtering
+              ? "No sales match your search or filters."
+              : "No sales yet. Sales made at the Point of Sale appear here.")}
         </div>
       ) : (
-        <div>
+        <div style={{ opacity: loading ? 0.6 : 1, transition: "opacity 120ms" }}>
+          {loadError && (
+            <div
+              style={{ ...textStyle("callout"), color: colors.danger, paddingBottom: spacing[3] }}
+            >
+              {loadError}
+            </div>
+          )}
           <Table
-            columns={columns}
+            // On a tablet the date sits under the invoice number and the items under the customer,
+            // so every column fits.
+            columns={
+              screen === "tablet"
+                ? columns.filter((column) => column.key !== "date" && column.key !== "items")
+                : columns
+            }
             rows={visible}
             getRowKey={(sale) => sale.id}
             onRowClick={(sale) => router.push(`/sales/${encodeURIComponent(sale.id)}`)}
           />
           <Pagination
-            page={currentPage}
+            page={result.page}
             pageSize={pageSize}
-            total={filtered.length}
+            total={total}
             onPageChange={setPage}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={PAGE_SIZES}
             onPageSizeChange={(size) => {
               setPageSize(size);
               setPage(1);

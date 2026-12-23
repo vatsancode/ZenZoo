@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function CataloguePage() {
   return (
-    <main style={{ padding: spacing[10] }}>
+    <main style={{ padding: "var(--page-padding)" }}>
       <h1 style={{ ...textStyle("title1"), marginBottom: spacing[6] }}>Catalogue</h1>
       <CatalogueTable />
     </main>

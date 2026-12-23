@@ -27,6 +27,19 @@ export function priceProblem(value: string): string | null {
   return Number.isNaN(number) || number < 0 ? "Enter a price like 499 or 499.50." : null;
 }
 
+/** The least a batch started by hand may cost per unit - the server refuses less. */
+export const MIN_BATCH_UNIT_COST = 1;
+
+/** Cost per unit for a new batch of stock: required, at least ₹1, at most 2 decimal places. */
+export function unitCostProblem(value: string): string | null {
+  if (value.trim() === "") return "Enter the cost per unit, at least ₹1.";
+  const number = Number(value);
+  if (Number.isNaN(number)) return "Enter a price like 499 or 499.50.";
+  if (number < MIN_BATCH_UNIT_COST) return "The cost per unit must be at least ₹1.";
+  if (Number(number.toFixed(2)) !== number) return "Use at most 2 decimal places, like 49.50.";
+  return null;
+}
+
 export function toPrice(value: string): number {
   return value.trim() === "" ? 0 : Number(value);
 }

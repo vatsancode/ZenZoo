@@ -11,9 +11,10 @@ import {
   Table,
   Tabs,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccess } from "../../lib/access";
 import { useSingleFlight } from "../../lib/useSingleFlight";
@@ -33,7 +34,10 @@ interface Row {
 /** Everyone who has bought from you, with what they have spent and any store credit they hold. */
 export default function CustomersTable() {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isTablet = screen === "tablet";
   // Active and archived together - the tab only filters, so switching is instant.
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [status, setStatus] = useState<"active" | "archived">("active");
@@ -107,14 +111,29 @@ export default function CustomersTable() {
     <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>{value}</span>
   );
 
+  const underLine = (value: string) => (
+    <span
+      style={{
+        ...textStyle("footnote"),
+        color: colors.inkMuted,
+        display: "block",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {value}
+    </span>
+  );
+
   const columns: TableColumn<Row>[] = [
     {
       key: "name",
       header: "Customer",
       width: "26%",
+      phone: "title",
       render: ({ customer }) => (
         <span>
           {customer.name}
+          {isTablet && customer.phone ? underLine(customer.phone) : null}
           {customer.email ? (
             <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
               {customer.email}
@@ -127,7 +146,12 @@ export default function CustomersTable() {
     {
       key: "purchases",
       header: "Purchases",
-      render: ({ purchases }) => <span style={textStyle("data")}>{purchases}</span>,
+      render: ({ purchases, lastPurchase }) => (
+        <span>
+          <span style={textStyle("data")}>{purchases}</span>
+          {isTablet && lastPurchase ? underLine(`Last ${formatDate(lastPurchase)}`) : null}
+        </span>
+      ),
     },
     {
       key: "last",
@@ -188,11 +212,13 @@ export default function CustomersTable() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          // On a phone the button goes under the search, each the full width.
+          flexWrap: isMobile ? "wrap" : undefined,
+          gap: isMobile ? spacing[3] : spacing[4],
           marginBottom: spacing[6],
         }}
       >
-        <div style={{ maxWidth: 360, width: "100%" }}>
+        <div style={isMobile ? { flex: "1 1 240px" } : { maxWidth: 360, width: "100%" }}>
           <Input
             type="search"
             placeholder="Search name, phone, email..."
@@ -205,7 +231,12 @@ export default function CustomersTable() {
           />
         </div>
         {canEdit ? (
-          <Button type="button" variant="primary" onClick={() => setAddOpen(true)}>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => setAddOpen(true)}
+            style={isMobile ? { flex: "1 1 auto" } : undefined}
+          >
             Add customer
           </Button>
         ) : null}
@@ -227,12 +258,22 @@ export default function CustomersTable() {
             ? "No customers match your search."
             : status === "archived"
               ? "No archived customers."
-              : "No customers yet. Add one here, or at the till when they buy."}
+              : customers.length > 0
+                ? "No active customers. All of them are archived."
+                : canEdit
+                  ? "No customers yet. Add one here, or at the till when they buy."
+                  : "No customers yet."}
         </div>
       ) : (
         <div role="tabpanel" aria-labelledby={`tab-${status}`}>
           <Table
-            columns={columns}
+            // On a tablet the phone number sits under the name and the last purchase under the count,
+            // so every column fits.
+            columns={
+              isTablet
+                ? columns.filter((column) => column.key !== "phone" && column.key !== "last")
+                : columns
+            }
             rows={visible}
             getRowKey={({ customer }) => customer.id}
             onRowClick={({ customer }) =>

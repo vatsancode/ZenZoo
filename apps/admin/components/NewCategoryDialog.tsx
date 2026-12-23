@@ -58,7 +58,13 @@ export default function NewCategoryDialog({
   return (
     <Modal open={open} onClose={saving ? () => undefined : onClose}>
       <div
-        style={{ display: "flex", flexDirection: "column", gap: spacing[6], width: 360 }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: spacing[6],
+          width: 360,
+          maxWidth: "100%",
+        }}
         // The dialog sits inside a Sheet, which closes on Escape - this one closes first.
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;

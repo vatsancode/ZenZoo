@@ -7,12 +7,9 @@ import { apiFetch } from "../../lib/apiFetch";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
-/** One thing paid for on a bill: what it was, which category it belongs to, and what it cost. */
+/** One thing paid for on a bill: what it was and what it cost. Its category is the bill's. */
 export interface ExpenseLine {
   description: string;
-  /** The category's name, as shown. */
-  category: string;
-  categoryId: string;
   amount: number;
 }
 
@@ -36,13 +33,15 @@ export interface Expense {
   paidDate?: string;
   /** The account the money was paid from; absent while pending. */
   accountId?: string;
+  /** The bill's one category: every line sits under it. The name is as shown. */
+  category: string;
+  categoryId: string;
   lines: ExpenseLine[];
   total: number;
 }
 
 export interface ExpenseLineInput {
   description: string;
-  categoryId: string;
   amount: number;
 }
 
@@ -57,6 +56,7 @@ export interface ExpenseInput {
   /** Paid only. */
   accountId: string;
   paidDate: string;
+  categoryId: string;
   lines: ExpenseLineInput[];
 }
 
@@ -70,8 +70,10 @@ interface ExpenseResponse {
   dueDate: string | null;
   paidDate: string | null;
   accountId: string | null;
+  categoryId: string;
+  category: string;
   total: string;
-  lines: { description: string; categoryId: string; category: string; amount: string }[];
+  lines: { description: string; amount: string }[];
 }
 
 function toExpense(response: ExpenseResponse): Expense {
@@ -85,11 +87,11 @@ function toExpense(response: ExpenseResponse): Expense {
     dueDate: response.dueDate ?? undefined,
     paidDate: response.paidDate ?? undefined,
     accountId: response.accountId ?? undefined,
+    categoryId: response.categoryId,
+    category: response.category,
     total: Number(response.total),
     lines: response.lines.map((line) => ({
       description: line.description,
-      category: line.category,
-      categoryId: line.categoryId,
       amount: Number(line.amount),
     })),
   };
@@ -104,29 +106,117 @@ async function parseError(response: Response): Promise<string> {
   }
 }
 
-/** Every bill, newest first - requires at least "expenses:view". */
-export async function listExpenses(): Promise<Expense[]> {
-  const storeId = await ensureStoreId();
-  const response = await apiFetch(`${API_URL}/expenses?storeId=${storeId}`, {
-    credentials: "include",
+/** What the list is narrowed to. Categories and accounts are ids. */
+export interface ExpenseQuery {
+  q?: string;
+  status?: "pending" | "paid";
+  from?: string;
+  to?: string;
+  categories?: string[];
+  accounts?: string[];
+}
+
+export interface ExpensesPage {
+  items: Expense[];
+  /** How many bills match, across every page. */
+  total: number;
+  /** The page the server sent (asking past the end gets the last one). */
+  page: number;
+  pageSize: number;
+}
+
+/** The tiles above the list, over every matching bill. */
+export interface ExpensesSummary {
+  /** Paid bills dated in the period. */
+  paid: number;
+  /** Every unpaid bill, whatever the dates. */
+  toPay: number;
+  toPayBills: number;
+  overdueBills: number;
+  bills: number;
+  items: number;
+  biggestCategory: { name: string; spent: number } | null;
+}
+
+async function expenseQueryString(query: ExpenseQuery, extra: Record<string, string> = {}) {
+  const params = new URLSearchParams({
+    storeId: await ensureStoreId(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...extra,
   });
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.status) params.set("status", query.status);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.categories?.length) params.set("categories", query.categories.join(","));
+  if (query.accounts?.length) params.set("accounts", query.accounts.join(","));
+  return params;
+}
+
+async function readExpenses<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await apiFetch(`${API_URL}${path}`, { credentials: "include", signal });
   if (!response.ok) {
     redirectToSignInIfUnauthorized(response);
     throw new Error(await parseError(response));
   }
-  return ((await response.json()) as ExpenseResponse[]).map(toExpense);
+  return (await response.json()) as T;
+}
+
+/** One page of the store's bills, newest first - requires "expenses:view". */
+export async function listExpensesPage(
+  query: ExpenseQuery,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<ExpensesPage> {
+  const params = await expenseQueryString(query, {
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const data = await readExpenses<{
+    items: ExpenseResponse[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }>(`/expenses?${params}`, signal);
+  return { ...data, items: data.items.map(toExpense) };
+}
+
+/** The tiles over every bill the query matches - requires "expenses:view". */
+export async function getExpensesSummary(
+  query: ExpenseQuery,
+  signal?: AbortSignal,
+): Promise<ExpensesSummary> {
+  const params = await expenseQueryString(query);
+  const data = await readExpenses<{
+    paid: string;
+    toPay: string;
+    toPayBills: number;
+    overdueBills: number;
+    bills: number;
+    items: number;
+    biggestCategory: { name: string; spent: string } | null;
+  }>(`/expenses/summary?${params}`, signal);
+  return {
+    ...data,
+    paid: Number(data.paid),
+    toPay: Number(data.toPay),
+    biggestCategory: data.biggestCategory
+      ? { name: data.biggestCategory.name, spent: Number(data.biggestCategory.spent) }
+      : null,
+  };
 }
 
 /** The fields of a bill as the audit log shows them. */
 function snapshot(expense: Expense) {
   return {
     Date: formatDate(expense.date),
-    "Paid to": expense.payee ?? null,
+    Vendor: expense.payee ?? null,
     "Bill number": expense.reference ?? null,
     Items: expense.lines
-      .map((line) => `${line.description || line.category} ${formatPrice(line.amount)}`)
+      .map((line) => `${line.description || expense.category} ${formatPrice(line.amount)}`)
       .join(", "),
-    Category: categoriesOf(expense).join(", "),
+    Category: expense.category,
     Total: formatPrice(expense.total),
     Status: expense.status === "paid" ? "Paid" : "To pay",
     Due: expense.dueDate ? formatDate(expense.dueDate) : null,
@@ -137,7 +227,7 @@ function snapshot(expense: Expense) {
 }
 
 const labelOf = (expense: Expense) =>
-  `${expense.payee ?? expense.lines[0]?.category ?? "Expense"} · ${formatPrice(expense.total)}`;
+  `${expense.payee ?? expense.category} · ${formatPrice(expense.total)}`;
 
 /** Adds a bill - requires "expenses:edit". Returns the bill, or an error message. */
 export async function addExpense(input: ExpenseInput): Promise<Expense | string> {
@@ -235,11 +325,6 @@ export async function deleteExpense(expense: Expense): Promise<string | null> {
     after: null,
   });
   return null;
-}
-
-/** The distinct categories a bill touches, in the order they first appear. */
-export function categoriesOf(expense: Expense): string[] {
-  return Array.from(new Set(expense.lines.map((line) => line.category)));
 }
 
 /** A pending bill whose due date has passed. */

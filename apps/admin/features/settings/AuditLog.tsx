@@ -321,7 +321,7 @@ export default function AuditLog() {
         </div>
       ) : filtered.length === 0 ? (
         <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
-          No entries match.
+          {all.length === 0 ? "Nothing recorded yet." : "No entries match your search or filters."}
         </div>
       ) : (
         <div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Checkbox, Input, Modal, Select, textStyle } from "@zenzoo/ui-web";
+import { Button, Checkbox, Input, Modal, Select, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useEffect, useState } from "react";
 import type { TillPaymentOptions } from "../../lib/till";
 import { formatPrice } from "../../lib/stock-display";
@@ -43,6 +43,9 @@ export default function RecordPaymentModal({
   onSave: (input: CollectInput) => Promise<string | null>;
 }) {
   const { colors, spacing } = useTheme();
+  // On a phone any message gets its own line, with the two buttons sharing the one below.
+  const isMobile = useScreenSize() === "mobile";
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
   const methods = options?.methods ?? [];
   const accounts = options?.accounts ?? [];
   const [amount, setAmount] = useState("");
@@ -195,20 +198,32 @@ export default function RecordPaymentModal({
         <div
           style={{
             display: "flex",
-            alignItems: "center",
+            ...(isMobile ? { flexDirection: "column" } : { alignItems: "center" }),
             justifyContent: "space-between",
-            gap: spacing[4],
-            marginTop: spacing[6],
+            gap: isMobile ? spacing[3] : spacing[4],
+            marginTop: isMobile ? spacing[3] : spacing[6],
           }}
         >
           <span style={{ ...textStyle("footnote"), color: colors.danger }}>
             {serverError ?? (showErrors && problem ? problem : "")}
           </span>
           <div style={{ display: "flex", gap: spacing[3] }}>
-            <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving}
+              onClick={onClose}
+              style={phoneButton}
+            >
               Cancel
             </Button>
-            <Button type="button" variant="primary" disabled={saving} onClick={() => void save()}>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={saving}
+              onClick={() => void save()}
+              style={phoneButton}
+            >
               {saving ? "Saving..." : "Record payment"}
             </Button>
           </div>

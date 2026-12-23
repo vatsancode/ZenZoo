@@ -1,9 +1,19 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, Card, LoadError, Modal, Notice, Tabs, textStyle } from "@zenzoo/ui-web";
+import {
+  Badge,
+  Button,
+  Card,
+  LoadError,
+  Modal,
+  Notice,
+  Tabs,
+  textStyle,
+  useScreenSize,
+} from "@zenzoo/ui-web";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   cancelPurchase,
@@ -100,16 +110,22 @@ function Line({ label, value, strong }: { label: string; value: ReactNode; stron
   );
 }
 
+/** Returning goods to a vendor is hidden until the backend can save it. Set to true to show it. */
+const SHOW_RETURNS: boolean = false;
+
 /**
  * Payments and receiving stock are both real, fully wired here. Returns
  * have a real table (purchase_returns/purchase_return_items) but no
- * backend capability wired to it yet - the UI is back (ReturnSheet) so
- * the flow can be reviewed, but confirming a return only shows a notice
- * right now, it doesn't persist anything or touch stock.
+ * backend capability wired to it yet - the UI exists (ReturnSheet) but is
+ * hidden behind SHOW_RETURNS, because confirming a return only shows a
+ * notice: it doesn't persist anything or touch stock.
  */
 export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
   const { colors, radius, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isDesktop = screen === "desktop";
+  const isMobile = screen === "mobile";
   const [purchase, setPurchase] = useState<Purchase | null | undefined>(undefined);
   const { can } = useAccess();
   const canSeeVendors = can("vendors", "view");
@@ -152,7 +168,10 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
   }
 
   function refreshPayments() {
-    listPurchasePayments(purchaseId).then(setPayments);
+    // A missing purchase has no payments; the page already says it wasn't found.
+    listPurchasePayments(purchaseId)
+      .then(setPayments)
+      .catch(() => undefined);
   }
 
   useEffect(() => {
@@ -309,6 +328,9 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
     ...(hasDiscount ? ["100px"] : []),
     "120px",
   ].join(" ");
+  // On a phone the buttons share the row between them.
+  const phoneButton = isMobile ? { flex: "1 1 auto", paddingInline: spacing[3] } : undefined;
+  const phoneCard = isMobile ? { padding: spacing[4] } : undefined;
   const fullHeight: CSSProperties = { display: "flex", flexDirection: "column" };
 
   return (
@@ -318,15 +340,27 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
         subtitle={`${purchase.reference ? `Invoice ${purchase.reference} · ` : ""}${formatDate(purchase.date)}`}
         backHref="/purchases"
         backLabel="Back to purchases"
+        actionBelow
         action={
-          <div style={{ display: "flex", alignItems: "center", gap: spacing[3] }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: isDesktop ? undefined : "wrap",
+              gap: spacing[3],
+            }}
+          >
             <Badge tone={displayStatusTone(purchase)}>{displayStatusLabel(purchase)}</Badge>
-            {canEdit && canReturn(purchase) ? (
+            {SHOW_RETURNS && canEdit && canReturn(purchase) ? (
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => setReturnOpen(true)}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Return items
               </Button>
@@ -336,7 +370,11 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                 type="button"
                 variant="secondary"
                 onClick={() => setCancelOpen(true)}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Cancel purchase
               </Button>
@@ -345,8 +383,13 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               <Button
                 type="button"
                 variant="secondary"
+                loading={router.pending}
                 onClick={() => router.push(`/purchases/${encodeURIComponent(purchase.id)}/edit`)}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Edit
               </Button>
@@ -357,12 +400,18 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                 variant="primary"
                 loading={placingOrder}
                 onClick={() => void handlePlaceOrder()}
+                style={phoneButton}
               >
                 Place order
               </Button>
             ) : null}
             {receiving ? (
-              <Button type="button" variant="primary" onClick={() => setReceiveOpen(true)}>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => setReceiveOpen(true)}
+                style={phoneButton}
+              >
                 Receive stock
               </Button>
             ) : null}
@@ -371,7 +420,11 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                 type="button"
                 variant="secondary"
                 onClick={() => setPaymentsOpen(true)}
-                style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+                style={{
+                  backgroundColor: "transparent",
+                  border: `1px solid ${colors.border}`,
+                  ...phoneButton,
+                }}
               >
                 Record payment
               </Button>
@@ -421,7 +474,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
                 gap: spacing[6],
                 alignItems: "stretch",
               }}
@@ -465,10 +518,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                   ) : null}
                   {/* The bill-level discount is stored as a negative adjustment. */}
                   {purchase.adjustment < 0 ? (
-                    <Line
-                      label="Extra discount"
-                      value={`- ${formatPrice(-purchase.adjustment)}`}
-                    />
+                    <Line label="Extra discount" value={`- ${formatPrice(-purchase.adjustment)}`} />
                   ) : null}
                   {purchase.tax ? <Line label="Tax" value={formatPrice(purchase.tax)} /> : null}
                   {purchase.adjustment > 0 ? (
@@ -492,13 +542,14 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
 
         {tab === "items" ? (
           <>
-            <Card>
+            <Card style={phoneCard}>
               <div
                 style={{
                   display: "flex",
                   alignItems: "baseline",
                   justifyContent: "space-between",
-                  gap: spacing[4],
+                  flexWrap: isMobile ? "wrap" : undefined,
+                  gap: isMobile ? spacing[1] : spacing[4],
                   marginBottom: spacing[5],
                 }}
               >
@@ -514,7 +565,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               <div style={{ display: "flex", flexDirection: "column", gap: spacing[1] }}>
                 <div
                   style={{
-                    display: "grid",
+                    display: isDesktop ? "grid" : "none",
                     gridTemplateColumns: columns,
                     columnGap: spacing[3],
                     padding: `0 ${spacing[4]}px ${spacing[2]}px`,
@@ -531,7 +582,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                   <span style={{ textAlign: "right" }}>LINE TOTAL</span>
                 </div>
 
-                {items.map((item) => {
+                {items.map((item, index) => {
                   const complete = item.received >= item.quantity;
                   const tone = notExpected
                     ? colors.inkFaint
@@ -540,6 +591,90 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                       : item.received > 0
                         ? colors.warning
                         : colors.inkMuted;
+                  const bar = (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        height: 4,
+                        marginTop: spacing[2],
+                        borderRadius: radius.full,
+                        backgroundColor: colors.surfaceSunken,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(100, (item.received / item.quantity) * 100)}%`,
+                          height: "100%",
+                          backgroundColor: tone,
+                        }}
+                      />
+                    </div>
+                  );
+                  if (!isDesktop) {
+                    // Too narrow for the columns: the name and total, how many at what price, then what arrived.
+                    return (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: spacing[1],
+                          padding: `${spacing[4]}px 0`,
+                          borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: spacing[4],
+                          }}
+                        >
+                          <span
+                            style={{
+                              ...textStyle("bodyMedium"),
+                              color: colors.ink,
+                              minWidth: 0,
+                              overflowWrap: "anywhere",
+                            }}
+                          >
+                            {item.name}
+                          </span>
+                          <span style={{ ...textStyle("data"), color: colors.ink, flexShrink: 0 }}>
+                            {formatPrice(item.lineTotal)}
+                          </span>
+                        </div>
+                        {item.sku ? (
+                          <div style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+                            {item.sku}
+                          </div>
+                        ) : null}
+                        <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
+                          {item.quantity} ordered × {formatPrice(item.unitCost)}
+                          {item.discount ? ` · ${formatPrice(item.discount)} discount` : ""}
+                        </div>
+                        <div style={{ marginTop: spacing[2] }}>
+                          <div
+                            style={{
+                              ...textStyle("callout"),
+                              display: "flex",
+                              justifyContent: "space-between",
+                              gap: spacing[4],
+                            }}
+                          >
+                            <span style={{ color: tone }}>
+                              {item.received} of {item.quantity} received
+                            </span>
+                            {notExpected || complete ? null : (
+                              <span style={{ color: colors.inkMuted }}>{item.pending} pending</span>
+                            )}
+                          </div>
+                          {bar}
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <div
                       key={item.id}
@@ -575,24 +710,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                         <span style={{ ...textStyle("data"), color: tone }}>
                           {item.received} of {item.quantity}
                         </span>
-                        <div
-                          aria-hidden="true"
-                          style={{
-                            height: 4,
-                            marginTop: spacing[2],
-                            borderRadius: radius.full,
-                            backgroundColor: colors.surfaceSunken,
-                            overflow: "hidden",
-                          }}
-                        >
-                          <div
-                            style={{
-                              width: `${Math.min(100, (item.received / item.quantity) * 100)}%`,
-                              height: "100%",
-                              backgroundColor: tone,
-                            }}
-                          />
-                        </div>
+                        {bar}
                       </div>
                       <span
                         style={{
@@ -617,7 +735,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               </div>
             </Card>
 
-            <Card>
+            <Card style={phoneCard}>
               <CardTitle>Deliveries</CardTitle>
               {deliveries.length === 0 ? (
                 <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
@@ -634,8 +752,9 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                         key={`${delivery.date}-${index}`}
                         style={{
                           display: "grid",
-                          gridTemplateColumns: "140px minmax(0, 1fr)",
+                          gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "140px minmax(0, 1fr)",
                           columnGap: spacing[5],
+                          rowGap: isMobile ? spacing[3] : undefined,
                           paddingTop: index === 0 ? 0 : spacing[5],
                           borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
                         }}
@@ -661,7 +780,13 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                               <span style={{ ...textStyle("body"), color: colors.ink }}>
                                 {entry.name}
                               </span>
-                              <span style={{ ...textStyle("data"), color: colors.ink }}>
+                              <span
+                                style={{
+                                  ...textStyle("data"),
+                                  color: colors.ink,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
                                 + {entry.quantity}
                               </span>
                             </div>
@@ -677,7 +802,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
         ) : null}
 
         {tab === "payments" ? (
-          <Card>
+          <Card style={phoneCard}>
             <CardTitle>Payments</CardTitle>
             {payments.length === 0 ? (
               <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
@@ -687,7 +812,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               <div style={{ display: "flex", flexDirection: "column" }}>
                 <div
                   style={{
-                    display: "grid",
+                    display: isMobile ? "none" : "grid",
                     gridTemplateColumns: "110px minmax(0, 1fr) minmax(0, 1fr) auto",
                     columnGap: spacing[4],
                     padding: `0 ${spacing[4]}px ${spacing[2]}px`,
@@ -700,35 +825,64 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
                   <span>ACCOUNT</span>
                   <span style={{ textAlign: "right" }}>AMOUNT</span>
                 </div>
-                {payments.map((payment, index) => (
-                  <div
-                    key={payment.id}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "110px minmax(0, 1fr) minmax(0, 1fr) auto",
-                      columnGap: spacing[4],
-                      alignItems: "center",
-                      minHeight: 56,
-                      padding: `0 ${spacing[4]}px`,
-                      borderTop: index === 0 ? `1px solid ${colors.border}` : "none",
-                      borderBottom: `1px solid ${colors.border}`,
-                    }}
-                  >
-                    <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
-                      {formatDate(payment.date)}
-                    </span>
-                    <span style={{ ...textStyle("body"), color: colors.ink }}>
-                      {methods.find((method) => method.id === payment.paymentMethodId)?.name ?? "-"}
-                    </span>
-                    <span style={{ ...textStyle("body"), color: colors.ink }}>
-                      {accounts.find((account) => account.id === payment.paymentAccountId)?.name ??
-                        "-"}
-                    </span>
-                    <span style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}>
-                      {formatPrice(payment.amount)}
-                    </span>
-                  </div>
-                ))}
+                {payments.map((payment, index) => {
+                  const methodName =
+                    methods.find((method) => method.id === payment.paymentMethodId)?.name ?? "-";
+                  const accountName =
+                    accounts.find((account) => account.id === payment.paymentAccountId)?.name ??
+                    "-";
+                  if (isMobile) {
+                    return (
+                      <div
+                        key={payment.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: spacing[4],
+                          padding: `${spacing[3]}px 0`,
+                          borderTop: index === 0 ? "none" : `1px solid ${colors.border}`,
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ ...textStyle("body"), color: colors.ink }}>
+                            {methodName}
+                          </div>
+                          <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+                            {formatDate(payment.date)} · from {accountName}
+                          </div>
+                        </div>
+                        <span style={{ ...textStyle("data"), color: colors.ink, flexShrink: 0 }}>
+                          {formatPrice(payment.amount)}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={payment.id}
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "110px minmax(0, 1fr) minmax(0, 1fr) auto",
+                        columnGap: spacing[4],
+                        alignItems: "center",
+                        minHeight: 56,
+                        padding: `0 ${spacing[4]}px`,
+                        borderTop: index === 0 ? `1px solid ${colors.border}` : "none",
+                        borderBottom: `1px solid ${colors.border}`,
+                      }}
+                    >
+                      <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+                        {formatDate(payment.date)}
+                      </span>
+                      <span style={{ ...textStyle("body"), color: colors.ink }}>{methodName}</span>
+                      <span style={{ ...textStyle("body"), color: colors.ink }}>{accountName}</span>
+                      <span style={{ ...textStyle("data"), color: colors.ink, textAlign: "right" }}>
+                        {formatPrice(payment.amount)}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -795,7 +949,12 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               marginTop: spacing[6],
             }}
           >
-            <Button type="button" variant="secondary" onClick={() => setCancelOpen(false)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setCancelOpen(false)}
+              style={phoneButton}
+            >
               Keep it
             </Button>
             <Button
@@ -803,6 +962,7 @@ export default function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
               variant="danger"
               loading={cancelling}
               onClick={() => void handleCancel()}
+              style={phoneButton}
             >
               Cancel purchase
             </Button>

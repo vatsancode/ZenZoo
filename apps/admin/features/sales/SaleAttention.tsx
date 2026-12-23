@@ -340,7 +340,7 @@ function OwedList({ rows }: { rows: OwedStock[] }) {
       rows={rows}
       getRowKey={(row) => row.shortfallId}
       columns={[
-        { key: "item", header: "Item", render: (row) => row.itemName },
+        { key: "item", header: "Item", phone: "title", render: (row) => row.itemName },
         {
           key: "sale",
           header: "Sale",
@@ -349,6 +349,7 @@ function OwedList({ rows }: { rows: OwedStock[] }) {
         {
           key: "owed",
           header: "Owed",
+          phone: "aside",
           align: "right",
           render: (row) => (
             <span style={{ ...textStyle("data") }}>

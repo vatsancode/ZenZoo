@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Badge, Button, textStyle } from "@zenzoo/ui-web";
+import { Badge, Button, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import { useState } from "react";
 import { checkSaleFlag, type SaleFlag } from "../../lib/saleAttention";
 import { FLAG_TITLE, flagLines } from "./flagWords";
@@ -16,6 +16,7 @@ interface FlagCardProps {
 /** One thing the server noticed about a till sale, with "Mark as checked". */
 export default function FlagCard({ flag, canCheck, onChecked }: FlagCardProps) {
   const { colors, spacing, radius } = useTheme();
+  const isMobile = useScreenSize() === "mobile";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,7 +48,7 @@ export default function FlagCard({ flag, canCheck, onChecked }: FlagCardProps) {
       <div
         style={{
           flex: 1,
-          minWidth: 240,
+          minWidth: "min(240px, 100%)",
           display: "flex",
           flexDirection: "column",
           gap: spacing[1],
@@ -76,7 +77,9 @@ export default function FlagCard({ flag, canCheck, onChecked }: FlagCardProps) {
           variant="secondary"
           disabled={busy}
           onClick={() => void check()}
-          style={{ flexShrink: 0 }}
+          style={
+            isMobile ? { width: "100%", border: `1px solid ${colors.border}` } : { flexShrink: 0 }
+          }
         >
           {busy ? "Saving..." : "Mark as checked"}
         </Button>

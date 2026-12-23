@@ -10,100 +10,161 @@ import {
   SkeletonTable,
   Table,
   textStyle,
+  useScreenSize,
   type TableColumn,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { displayStatusLabel, displayStatusTone, listPurchases, type Purchase } from "./purchases";
+import { useNavigate } from "../../lib/useNavigate";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  displayStatusLabel,
+  displayStatusTone,
+  listPurchasesPage,
+  type Purchase,
+  type PurchasesPage,
+} from "./purchases";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 import { useAccess } from "../../lib/access";
-import { useSingleFlight } from "../../lib/useSingleFlight";
-import { lookupVendors, type VendorLookup } from "../../lib/lookups";
+
+const PAGE_SIZES = [10, 25, 50];
+
+interface ListState {
+  query: string;
+  page: number;
+  pageSize: number;
+}
+
+/** The search and page from the address, so Back from a purchase returns to where you were. */
+function readListState(params: URLSearchParams): ListState {
+  const page = Number(params.get("page"));
+  const size = Number(params.get("size"));
+  return {
+    query: params.get("q") ?? "",
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: PAGE_SIZES.includes(size) ? size : 10,
+  };
+}
+
+function writeListState(state: ListState): void {
+  const params = new URLSearchParams();
+  if (state.query) params.set("q", state.query);
+  if (state.page > 1) params.set("page", String(state.page));
+  if (state.pageSize !== 10) params.set("size", String(state.pageSize));
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`)
+    window.history.replaceState(window.history.state, "", next);
+}
 
 export default function PurchasesTable() {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
+  const screen = useScreenSize();
+  const isMobile = screen === "mobile";
+  const isTablet = screen === "tablet";
   const canEdit = useAccess().can("purchases", "edit");
-  const [purchases, setPurchases] = useState<Purchase[] | null>(null);
-  const [vendors, setVendors] = useState<VendorLookup[]>([]);
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => readListState(new URLSearchParams(searchParams.toString())));
+  const [query, setQuery] = useState(initial.query);
+  // The search sent to the server: typing waits a moment so every keystroke isn't a request.
+  const [search, setSearch] = useState(initial.query.trim());
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
+  // null until the first answer arrives.
+  const [result, setResult] = useState<PurchasesPage | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const { busy: loading, run: runLoad } = useSingleFlight();
-
-  const load = useCallback(
-    () =>
-      runLoad(async () => {
-        setLoadFailed(false);
-        try {
-          setPurchases(await listPurchases());
-        } catch {
-          setLoadFailed(true);
-        }
-      }),
-    [runLoad],
-  );
+  const [loading, setLoading] = useState(true);
+  // Bumped by Try again, so the same page is asked for once more.
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
-    void load();
-    lookupVendors().then(setVendors);
-  }, [load]);
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
 
-  const vendorName = useMemo(() => {
-    const names = new Map(vendors.map((vendor) => [vendor.id, vendor.name]));
-    return (id: string) => names.get(id) ?? "Unknown vendor";
-  }, [vendors]);
+  // One page at a time. Aborting the last request means a slow, older answer never overwrites a newer one.
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    listPurchasesPage({ q: search }, page, pageSize, controller.signal)
+      .then((next) => {
+        setResult(next);
+        setLoadFailed(false);
+        // The server sends the last real page when asked past the end; follow it.
+        if (next.page !== page) setPage(next.page);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [search, page, pageSize, retryKey]);
 
-  const filtered = useMemo(() => {
-    if (!purchases) return [];
-    const q = query.trim().toLowerCase();
-    if (!q) return purchases;
-    return purchases.filter(
-      (purchase) =>
-        (purchase.reference ?? "").toLowerCase().includes(q) ||
-        vendorName(purchase.supplierId).toLowerCase().includes(q) ||
-        displayStatusLabel(purchase).toLowerCase().includes(q),
-    );
-  }, [purchases, query, vendorName]);
-
-  // Stay on a real page even if the list shrinks (e.g. after typing in the search box).
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => {
+    writeListState({ query: search, page, pageSize });
+  }, [search, page, pageSize]);
 
   const columns: TableColumn<Purchase>[] = [
     {
       key: "reference",
       header: "Invoice",
-      render: (purchase) => (
-        <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
-          {purchase.reference ?? "-"}
-        </span>
-      ),
+      render: (purchase) => {
+        const invoice = (
+          <span style={{ ...textStyle("dataSmall"), color: colors.inkMuted }}>
+            {purchase.reference ?? "-"}
+          </span>
+        );
+        if (!isTablet) return invoice;
+        // No room for a date column on a tablet, so the date sits under the invoice number.
+        return (
+          <div style={{ whiteSpace: "nowrap" }}>
+            {invoice}
+            <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+              {formatDate(purchase.date)}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: "vendor",
       header: "Vendor",
       width: "28%",
-      render: (purchase) => vendorName(purchase.supplierId),
+      phone: "title",
+      render: (purchase) => purchase.supplierName,
     },
-    { key: "date", header: "Date", render: (purchase) => formatDate(purchase.date) },
+    {
+      key: "date",
+      header: "Date",
+      phone: "subtitle",
+      render: (purchase) => formatDate(purchase.date),
+    },
     {
       key: "status",
       header: "Status",
       render: (purchase) => (
-        <Badge tone={displayStatusTone(purchase)}>{displayStatusLabel(purchase)}</Badge>
+        <span style={isTablet || isMobile ? { whiteSpace: "nowrap" } : undefined}>
+          <Badge tone={displayStatusTone(purchase)}>{displayStatusLabel(purchase)}</Badge>
+        </span>
       ),
     },
     {
       key: "total",
       header: "Total",
       align: "right",
+      phone: "aside",
       render: (purchase) => <span style={textStyle("data")}>{formatPrice(purchase.total)}</span>,
     },
   ];
+
+  const shownColumns = isTablet ? columns.filter((column) => column.key !== "date") : columns;
 
   const message = (text: string) => (
     <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
@@ -118,53 +179,72 @@ export default function PurchasesTable() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: spacing[4],
+          // On a phone the button goes under the search, each the full width.
+          flexWrap: isMobile ? "wrap" : undefined,
+          gap: isMobile ? spacing[3] : spacing[4],
           marginBottom: spacing[6],
         }}
       >
-        <div style={{ maxWidth: 360, width: "100%" }}>
+        <div style={isMobile ? { flex: "1 1 240px" } : { maxWidth: 360, width: "100%" }}>
           <Input
             type="search"
             placeholder="Search invoice, vendor, status..."
             value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
+            onChange={(event) => setQuery(event.target.value)}
             aria-label="Search purchases"
           />
         </div>
         {canEdit ? (
-          <Button variant="primary" onClick={() => router.push("/purchases/new")}>
+          <Button
+            variant="primary"
+            loading={router.pending}
+            onClick={() => router.push("/purchases/new")}
+            style={isMobile ? { flex: "1 1 auto" } : undefined}
+          >
             Add purchase
           </Button>
         ) : null}
       </div>
 
-      {purchases === null && loadFailed ? (
+      {loadFailed && result !== null ? (
+        <div style={{ marginBottom: spacing[4] }}>
+          <LoadError
+            message="Couldn't refresh the purchases."
+            onRetry={() => setRetryKey((key) => key + 1)}
+            retrying={loading}
+          />
+        </div>
+      ) : null}
+      {result === null && loadFailed ? (
         <LoadError
           message="Couldn't load the purchases."
-          onRetry={() => void load()}
+          onRetry={() => setRetryKey((key) => key + 1)}
           retrying={loading}
         />
-      ) : purchases === null ? (
-        <SkeletonTable columns={columns} rows={5} />
-      ) : filtered.length === 0 ? (
-        message("No purchases match your search.")
+      ) : result === null ? (
+        <SkeletonTable columns={shownColumns} rows={5} />
+      ) : result.items.length === 0 ? (
+        message(
+          search
+            ? "No purchases match your search."
+            : canEdit
+              ? "No purchases yet. Add your first one."
+              : "No purchases yet.",
+        )
       ) : (
         <>
           <Table
-            columns={columns}
-            rows={visible}
+            columns={shownColumns}
+            rows={result.items}
             getRowKey={(purchase) => purchase.id}
             onRowClick={(purchase) => router.push(`/purchases/${encodeURIComponent(purchase.id)}`)}
           />
           <Pagination
-            page={currentPage}
+            page={result.page}
             pageSize={pageSize}
-            total={filtered.length}
+            total={result.total}
             onPageChange={setPage}
-            pageSizeOptions={[10, 25, 50]}
+            pageSizeOptions={PAGE_SIZES}
             onPageSizeChange={(size) => {
               setPageSize(size);
               setPage(1);

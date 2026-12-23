@@ -2,6 +2,7 @@
 
 import { useTheme } from "@zenzoo/design-tokens";
 import {
+  Badge,
   Button,
   Card,
   DatePicker,
@@ -9,6 +10,7 @@ import {
   Input,
   Modal,
   Notice,
+  NumberInput,
   Select,
   textStyle,
 } from "@zenzoo/ui-web";
@@ -90,12 +92,8 @@ export default function TransfersSettings() {
         : toId === fromId
           ? "Choose a different account."
           : null,
-    amount:
-      Number.isNaN(value) || value <= 0
-        ? "Enter the amount."
-        : from && value > available
-          ? `${from.name} only has ${formatPrice(available)}.`
-          : null,
+    // More than the account holds is allowed: saving asks the person to confirm it.
+    amount: Number.isNaN(value) || value <= 0 ? "Enter the amount." : null,
     date: date === "" ? "Choose the date." : null,
   };
   const valid = Object.values(problems).every((item) => item === null);
@@ -220,9 +218,17 @@ export default function TransfersSettings() {
                   {account.status === "disabled" ? " · disabled" : ""}
                 </span>
               </span>
-              <span style={{ ...textStyle("title1"), color: colors.ink }}>
+              <span
+                style={{
+                  ...textStyle("title1"),
+                  color: (balances.get(account.id) ?? 0) < 0 ? colors.danger : colors.ink,
+                }}
+              >
                 {formatPrice(balances.get(account.id) ?? 0)}
               </span>
+              {(balances.get(account.id) ?? 0) < 0 ? (
+                <Badge tone="danger">Check entries</Badge>
+              ) : null}
             </button>
           );
         })}
@@ -360,16 +366,15 @@ export default function TransfersSettings() {
               span={1}
               error={touched ? problems.amount : null}
             >
-              <Input
+              <NumberInput
                 id="transfer-amount"
-                inputMode="decimal"
                 autoComplete="off"
                 placeholder="0.00"
                 value={amount}
                 aria-invalid={touched && problems.amount ? true : undefined}
-                onChange={(event) => setAmount(event.target.value)}
+                onChange={setAmount}
               />
-              {from ? (
+              {from && available > 0 ? (
                 <button
                   type="button"
                   onClick={() => setAmount(String(available))}

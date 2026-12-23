@@ -215,7 +215,7 @@ export default function StoresSettings() {
 
       {failed ? (
         <Notice>
-          We couldn't load your stores.{" "}
+          We couldn&apos;t load your stores.{" "}
           <button
             type="button"
             onClick={() => void reload()}

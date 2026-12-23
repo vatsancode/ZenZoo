@@ -15,7 +15,7 @@ import {
   textStyle,
   type TableColumn,
 } from "@zenzoo/ui-web";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "../../lib/useNavigate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDate } from "../../lib/stock-display";
 import { useSingleFlight } from "../../lib/useSingleFlight";
@@ -46,7 +46,7 @@ const STATUS_FILTER_OPTIONS = [
 
 export default function EmployeesTable() {
   const { colors, spacing } = useTheme();
-  const router = useRouter();
+  const router = useNavigate();
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [jobRoles, setJobRoles] = useState<string[]>([]);
   const [idTypes, setIdTypes] = useState<string[]>([]);
