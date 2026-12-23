@@ -63,6 +63,62 @@ Added 15 Dec 2026. Research only for now; no code until the findings are agreed.
 - [ ] Decide whether the Audit log gets real server entries as part of this.
 - [ ] Write the findings (`docs/usage-findings.md`): what people do, where they struggle, and improvements ranked by how many people they help. Include what is already known from [loader-audit-report.md](loader-audit-report.md).
 
+## 5. Ingredient consumption for made-to-order items
+
+**Goal:** selling a made-to-order item (for example a custard cake slice or a sundae) uses up its ingredients from stock, so stock, cost and profit stay right without anyone counting by hand.
+
+**Today:** nothing links a made-to-order item to the ingredients it uses, so selling one takes no ingredient stock. The design notes already plan for this: it's the "Made" facet (recipe) in `docs/requirements.md` (F-17), and recipe consumption is a new stock movement type, not a redesign (`docs/db-design.md`).
+
+- [ ] Write the plan (`docs/ingredient-consumption-plan.md`): the data model, the edge cases and the order of work.
+- [ ] Data: a recipe per made-to-order item, listing each ingredient and the quantity used per one item (ingredients are ordinary stocked items; units can be decimal, such as 0.25 kg).
+- [ ] Data: a new stock movement type for "used in a recipe", so stock history shows why an ingredient went down. Additive migration only.
+- [ ] Server: completing a sale takes each ingredient's quantity from its batches (oldest first, as sales do now), inside the same transaction as the sale.
+- [ ] Server: the item's cost is the cost of the ingredients actually used, so profit on made-to-order items is right.
+- [ ] Server: voiding a sale or returning an item puts the ingredients back (a reversal movement, as for normal stock).
+- [ ] Admin: set up the recipe on a made-to-order item (add ingredients and quantities, see the cost it works out to).
+- [ ] Edge cases to cover: an ingredient runs short mid-sale (block, or sell and flag it like short stock on the till), a recipe changed after sales were made (old sales keep their old cost), the same ingredient used by several items, and decimal quantities.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** if an ingredient is out of stock, should the sale be blocked or allowed with a warning?
+
+## 6. Batch preparation for ingredients made ahead (prepared ingredients)
+
+**Goal:** some ingredients are made in advance for the day, such as custard cream cooked in the morning. Record that batch once ("made 5 kg of custard cream from these raw items"), and let made-to-order items use the prepared ingredient from it all day.
+
+**Why it matters:** without this, the raw items (milk, sugar, custard powder) are used up when someone remembers to note it, and the custard cream itself is invisible to stock. With it, raw stock goes down when the batch is made, and the prepared batch is counted, costed and can run out.
+
+- [ ] Write the plan (`docs/prepared-batch-plan.md`). Build it together with item 5, because a recipe can use a prepared ingredient as well as a raw one.
+- [ ] Data: mark an item as "prepared in-house" and give it its own recipe (raw items in, a yield out, such as 2 kg milk + 300 g sugar + 150 g powder make 2.4 kg of custard cream).
+- [ ] Data: a "preparation" record per batch made: date and time, who made it, quantity made, and the raw items used. The result is a normal stock batch with its own barcode and label, so it can be counted and sold from like any other batch.
+- [ ] Server: making a batch takes the raw items out of stock (a "used in preparation" movement) and adds the prepared batch in one transaction. Its unit cost is the raw cost divided by the yield.
+- [ ] Server: made-to-order items take the prepared ingredient from its own batch (oldest first) when a sale completes, same as item 5.
+- [ ] Expiry: a prepared batch carries a short "use by" time (for example the same day), and expired batches stop being used and show up for write-off.
+- [ ] Admin: a "Prepare a batch" screen (pick the prepared item, enter how much to make, see the raw items it will use), plus a list of today's batches with what is left.
+- [ ] Wastage: write off or adjust what is left at close (spoilage, spills), with a reason, so the numbers stay honest.
+- [ ] Edge cases to cover: raw item short when preparing, making a batch with a different yield than the recipe says, a batch only part used at close, a prepared item used by several made-to-order items, and decimal quantities.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** is a prepared batch tracked separately per day, or topped up into one running "custard cream" stock? I'd suggest one batch per preparation, because it gives a clean cost, expiry and write-off for each.
+
+## 7. Super admin module: manage many stores under one business
+
+**Goal:** the business Owner (the "super admin" of one tenant) gets one place to run every store: see them side by side, add or switch off a store, decide who works where, and compare how each is doing, without switching store one at a time.
+
+**Today:** the pieces exist but are scattered. Stores can be created, edited, given GST details and switched on or off from Settings (`StoresSettings.tsx`, `createStore`, `updateStore`). The store switcher shows one store at a time, and every report is for the store you are in. The platform admin pages (`/platform/tenants`) are a different thing: they are for ZenZoo staff across all businesses, not for one business's Owner.
+
+- [ ] Write the plan (`docs/super-admin-plan.md`): who counts as super admin, what the module shows, and the order of work. Settle the open questions below first.
+- [ ] Permission: a business-wide "all stores" level that only the Owner has by default, so a Manager of one store can't see the others. Builds on item 1 (a role per store).
+- [ ] Admin: a **Stores** overview page listing every store with its status, type, today's sales, stock value and open flags (held sales, owed stock from "Needs attention").
+- [ ] Admin: add, edit and switch off a store from this page (reusing the existing store capabilities), with the till pairing and users of each store one click away.
+- [ ] Admin: a combined view across all stores, with a store filter on the dashboard and on sales, purchases, stock and expense reports (all stores, or a chosen few).
+- [ ] Admin: who works where, listing every user with their store and role, and editing it in one place (builds on item 1).
+- [ ] Server: reads that add up across stores for the Owner only, always inside the one tenant, and tested so no store outside the business can ever appear.
+- [ ] Server: record who added, edited or switched off a store and when.
+- [ ] Edge cases to cover: the last active store can't be switched off, a store with open sales or stock on hand, a store with paired tills, and one store's GST or currency differing from another's in a combined total.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** (1) Is "super admin" the business Owner only, or a separate role the Owner can give out? (2) Should stock move between stores (transfers) be part of this module or come later? The design notes list transfers as a future addition. (3) Do combined reports show one total when stores use different GST or currencies, or keep them separate?
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
