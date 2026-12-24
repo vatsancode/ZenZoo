@@ -3,11 +3,13 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Badge, Card, LoadError, textStyle, useScreenSize } from "@zenzoo/ui-web";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAccess } from "../lib/access";
 import {
   changePercent,
   describeRange,
+  MAX_RANGE_DAYS,
   rangeDays,
   rangeFor,
   shortDate,
@@ -112,6 +114,7 @@ function PeriodSummary({
   days,
   previousRange,
   periodLabel,
+  detail,
 }: {
   /** "Total revenue" or "Total expenses". */
   label: string;
@@ -124,6 +127,8 @@ function PeriodSummary({
   days: number;
   previousRange?: DateRange;
   periodLabel: string;
+  /** What the total is made of, in a line under it. */
+  detail?: string;
 }) {
   const { colors, radius, spacing } = useTheme();
   const difference = Math.round((current - previous) * 100) / 100;
@@ -189,11 +194,16 @@ function PeriodSummary({
           {label}
         </div>
         <div style={{ ...textStyle("display"), color: colors.ink }}>{formatPrice(current)}</div>
+        {detail ? (
+          <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>{detail}</div>
+        ) : null}
         <div style={{ display: "flex", alignItems: "center", gap: spacing[3], flexWrap: "wrap" }}>
           <Badge tone={tone}>
             {difference === 0
               ? "No change"
-              : `${difference > 0 ? "▲" : "▼"} ${change !== null ? `${Math.abs(change)}%` : formatPrice(Math.abs(difference))}`}
+              : change === null
+                ? "Nothing before"
+                : `${difference > 0 ? "▲" : "▼"} ${Math.abs(change)}%`}
           </Badge>
           <span style={{ ...textStyle("callout"), color: toneColor }}>
             {difference === 0
@@ -219,17 +229,57 @@ function PeriodSummary({
   );
 }
 
+// What the server calls stock purchases among the spending categories (PURCHASES_LABEL).
+const PURCHASES_LABEL = "Stock purchases";
+
+type Segment = "revenue" | "expenses";
+
+/** The tab and dates from the address, so Back from a list returns to what you were looking at. */
+function readPlace(params: { get(key: string): string | null }): {
+  range: DateRange;
+  segment: Segment;
+} {
+  const from = params.get("from") ?? "";
+  const to = params.get("to") ?? "";
+  const isDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day));
+  const valid = isDay(from) && isDay(to) && from <= to && rangeDays({ from, to }) <= MAX_RANGE_DAYS;
+  return {
+    range: valid ? { from, to } : rangeFor("7d"),
+    segment: params.get("tab") === "expenses" ? "expenses" : "revenue",
+  };
+}
+
+function writePlace(range: DateRange, segment: Segment): void {
+  const params = new URLSearchParams();
+  if (segment === "expenses") params.set("tab", segment);
+  const usual = rangeFor("7d");
+  if (range.from !== usual.from || range.to !== usual.to) {
+    params.set("from", range.from);
+    params.set("to", range.to);
+  }
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`)
+    window.history.replaceState(window.history.state, "", next);
+}
+
 /** Where the business stands: the figures that matter, how sales are moving, and what needs attention. */
 export default function DashboardScreen() {
   const { colors, name: themeName, radius, spacing } = useTheme();
   const { canOpen } = useAccess();
   const screen = useScreenSize();
   const phoneCard = screen === "mobile" ? { padding: spacing[4] } : undefined;
-  const [range, setRange] = useState<DateRange>(() => rangeFor("7d"));
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => readPlace(searchParams));
+  const [range, setRange] = useState<DateRange>(initial.range);
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [segment, setSegment] = useState<"revenue" | "expenses">("revenue");
+  const [segment, setSegment] = useState<Segment>(initial.segment);
+
+  useEffect(() => {
+    writePlace(range, segment);
+  }, [range, segment]);
 
   // Everything comes from one read, worked out by the server - see getDashboard.
   useEffect(() => {
@@ -250,7 +300,7 @@ export default function DashboardScreen() {
 
   // The figures on screen belong to the range they were asked for; until the new ones arrive, say so.
   const loaded = data !== null && data.range.from === range.from && data.range.to === range.to;
-  const none = { revenue: 0, orders: 0, profit: 0, expenses: 0, net: 0 };
+  const none = { revenue: 0, orders: 0, profit: 0, expenses: 0, purchases: 0, net: 0 };
   const now = data?.totals ?? none;
   const prior = data?.previous ?? none;
   const cash = (data?.accounts ?? []).reduce((sum, account) => sum + account.balance, 0);
@@ -270,6 +320,17 @@ export default function DashboardScreen() {
     ? [expenseTone, "#ffc35c", "#ef5a5a", "#ffa98a", "#d19a52"]
     : [expenseTone, "#f2a900", "#c92a2a", "#f48a5f", "#a8631a"];
   const hasExpenses = (data?.expenseCount ?? 0) > 0;
+
+  // A category opens its list for the same dates, if this person may open that list.
+  const listHref = (path: string, filter: Record<string, string>) =>
+    canOpen(path)
+      ? `${path}?${new URLSearchParams({ from: range.from, to: range.to, ...filter })}`
+      : undefined;
+  const spendingHref = (label: string) => {
+    if (label !== PURCHASES_LABEL) return listHref("/expenses", { category: label });
+    // The Expenses list leaves purchases out for someone who can't see them.
+    return canOpen("/purchases") ? listHref("/expenses", { type: "purchase" }) : undefined;
+  };
 
   // "Nothing here" is only true once the figures have arrived; until then, say what is happening.
   const waiting = error ? "Couldn't load this." : "Loading...";
@@ -401,6 +462,7 @@ export default function DashboardScreen() {
                   name: row.name,
                   amount: row.revenue,
                   units: row.units,
+                  href: listHref("/sales", { category: row.name }),
                 }))}
                 periodLabel={periodLabel}
                 colors={revenuePalette}
@@ -424,8 +486,9 @@ export default function DashboardScreen() {
                   label="Total expenses"
                   accent={expenseTone}
                   upIsGood={false}
-                  current={now.expenses}
-                  previous={prior.expenses}
+                  current={now.expenses + now.purchases}
+                  previous={prior.expenses + prior.purchases}
+                  detail={`Bills ${formatPrice(now.expenses)} · Purchases ${formatPrice(now.purchases)}`}
                   days={rangeDays(range)}
                   previousRange={data?.previousRange}
                   periodLabel={periodLabel}
@@ -455,7 +518,7 @@ export default function DashboardScreen() {
                       color={expenseTone}
                       data={data?.spendingSeries ?? []}
                       previous={data?.previousSpendingSeries}
-                      noun={["bill", "bills"]}
+                      noun={["bill or purchase", "bills and purchases"]}
                       label="Spending by day"
                     />
                   </>
@@ -463,7 +526,7 @@ export default function DashboardScreen() {
                   <OverviewEmpty
                     icon="card"
                     title={`No expenses in ${periodLabel}`}
-                    text="Rent, salaries, bills - add what you spend and you will see where the money goes."
+                    text="Rent, salaries, bills, stock - add what you spend and you will see where the money goes."
                     actionHref="/expenses"
                     actionLabel="Add an expense"
                   />
@@ -473,7 +536,11 @@ export default function DashboardScreen() {
 
             {hasExpenses ? (
               <CategoryBreakdownCard
-                rows={(data?.spending ?? []).map((row) => ({ name: row.label, amount: row.value }))}
+                rows={(data?.spending ?? []).map((row) => ({
+                  name: row.label,
+                  amount: row.value,
+                  href: spendingHref(row.label),
+                }))}
                 periodLabel={periodLabel}
                 emptyText={`No expenses in ${periodLabel}.`}
                 colors={expensePalette}
@@ -492,6 +559,16 @@ export default function DashboardScreen() {
           </>
         )}
       </section>
+
+      {/* Splits the chosen segment from the cards below, which don't change with it. */}
+      <hr
+        style={{
+          width: "100%",
+          margin: `${spacing[2]}px 0`,
+          border: "none",
+          borderTop: `1px solid ${colors.border}`,
+        }}
+      />
 
       <div
         style={{
@@ -541,7 +618,7 @@ export default function DashboardScreen() {
                 }}
               >
                 <span style={{ ...textStyle("body"), color: colors.ink }}>
-                  {account.name}{" "}
+                  {account.name} {account.scope === "global" ? <Badge>All stores</Badge> : null}{" "}
                   {account.balance < 0 ? <Badge tone="danger">Check entries</Badge> : null}
                 </span>
                 <span

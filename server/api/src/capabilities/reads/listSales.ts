@@ -38,6 +38,12 @@ const filterShape = {
   to: z.string().optional().describe("Sold on or before this day, YYYY-MM-DD."),
   methods: z.array(z.string()).optional().describe("Payment method codes, such as CASH or UPI."),
   accounts: z.array(z.string()).optional().describe("Account ids money was received into."),
+  categories: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Main product category names: sales with at least one item from any of them or their subcategories. A subcategory's own name matches nothing.",
+    ),
   includeVoided: z.boolean().optional().describe("Include cancelled sales."),
   timeZone: z.string().optional().describe("The shop's time zone, such as Asia/Kolkata."),
 };
@@ -116,7 +122,7 @@ export const listSales = defineCapability<ListSalesPageInput, SalesPageDto>({
   name: "listSales",
   kind: "read",
   description:
-    "One page of a store's sales, newest first, each with its lines, payments and returns, plus `total` - how many sales match in all. Pages hold up to 50 (pageSize, default 10); while page x pageSize is below total there are more, so ask for the next page. For totals over many sales (revenue, profit, refunds, units) use getSalesSummary instead of adding up pages. Get storeId from listStores. Narrow by search text (invoice number, customer name, item name or code), shop days (YYYY-MM-DD, pass timeZone such as Asia/Kolkata, or days are UTC), payment method codes (CASH, UPI, STORE_CREDIT, ON_ACCOUNT...) and account ids. Cancelled sales are left out unless includeVoided is true. Money amounts are decimal text in rupees.",
+    "One page of a store's sales, newest first, each with its lines, payments and returns, plus `total` - how many sales match in all. Pages hold up to 50 (pageSize, default 10); while page x pageSize is below total there are more, so ask for the next page. For totals over many sales (revenue, profit, refunds, units) use getSalesSummary instead of adding up pages. Get storeId from listStores. Narrow by search text (invoice number, customer name, item name or code), shop days (YYYY-MM-DD, pass timeZone such as Asia/Kolkata, or days are UTC), payment method codes (CASH, UPI, STORE_CREDIT, ON_ACCOUNT...), account ids and main product category names (subcategories included). Cancelled sales are left out unless includeVoided is true. Money amounts are decimal text in rupees.",
   input: z.object({
     ...filterShape,
     page: z.number().int().min(1).optional().describe("Page number, from 1."),
@@ -133,7 +139,7 @@ export const getSalesSummary = defineCapability<SalesFilterInput, SalesSummaryDt
   name: "getSalesSummary",
   kind: "read",
   description:
-    "Totals over every one of a store's sales that match the same filters as listSales (no page limit): how many, revenue after refunds, refunds, discounts, profit and units. Cancelled sales are counted but add nothing. Money is decimal text in rupees.",
+    "Totals over every one of a store's sales that match the same filters as listSales (no page limit): how many, revenue after refunds, refunds, discounts, profit and units. Cancelled sales are counted but add nothing. With a category, the figures still cover the whole of each matching bill, not only that category's items (getDashboard has sales by category). Money is decimal text in rupees.",
   input: z.object(filterShape),
   requiredPermission: "sales:view",
   async handler(actor, input) {

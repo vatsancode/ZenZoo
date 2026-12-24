@@ -119,6 +119,40 @@ Added 15 Dec 2026. Research only for now; no code until the findings are agreed.
 
 **Decide:** (1) Is "super admin" the business Owner only, or a separate role the Owner can give out? (2) Should stock move between stores (transfers) be part of this module or come later? The design notes list transfers as a future addition. (3) Do combined reports show one total when stores use different GST or currencies, or keep them separate?
 
+## 8. Daily selling limit per item (items that need prep)
+
+Added 24 Dec 2026. Plan agreed in outline; nothing built.
+
+**Goal:** set the most of an item a store can sell in a day (for example 20 custard cream slices), because it has to be prepared. Billing shows what is left and stops at the limit, even when the till is offline.
+
+**Today:** there is no limit. Stocked items stop at the stock on hand in Admin; made-to-order items are never counted. The till app doesn't know stock or what sold today.
+
+**Rules:**
+
+- The limit is optional: empty means no limit. Items belong to one store, so the limit is per store. Written here as one limit per size (variant); see Decide.
+- What is left = the limit minus what sold today, worked out from the sales themselves, with no separate counter to drift.
+- A day runs from the shop's midnight to the next.
+- Returns and cancelled sales don't free up a portion, as the food was already prepared. Raise the limit if more is made.
+- It is separate from stock: a stocked item needs both stock and limit left.
+- One till per store for now. A second till could go over the limit while offline.
+
+**Steps:**
+
+- [ ] Data: an optional daily limit on the variant and a new "over daily limit" sale flag. Additive migration only.
+- [ ] Server: `recordSale` (Admin Point of Sale) refuses a sale over the limit, checked under a lock so two people can't both sell the last one. `lockItems` covers only stocked items today, so made-to-order items with a limit need it too.
+- [ ] Server: `recordTillSale` (till uploads) never refuses for this, as the customer has already paid. It saves the sale and flags it. Count by when the sale was made, not when it was uploaded.
+- [ ] Admin Catalogue: set, change and clear the limit.
+- [ ] Admin Point of Sale: show "5 left" or "Sold out today", and block at the limit.
+- [ ] Admin Sales: wording for the new flag in "Needs attention".
+- [ ] Till sync: send the limit with each variant, and today's sold count so a reinstalled till starts right.
+- [ ] Till app storage: a count per item per day, saved together with the sale (new local database version).
+- [ ] Till app Billing: show what is left and block at the limit, when an item is added and again at payment, as two open bills could both want the last one.
+- [ ] Release a new till app version. Older versions ignore limits.
+- [ ] Edge cases to cover: offline all day, a bill open across midnight, a wrong tablet clock, two open bills, a limit lowered below what has already sold, late uploads, a reinstalled till with sales not yet uploaded, and decimal quantities.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** one limit per size, or one shared by every size of a product? Sharing fits better if Large and Small come from the same prepared batch. Settle this first, because it changes how the limit is stored. Item 6 (prepared batches) overlaps: once a prepared batch is counted as stock, it can run out by itself, so check whether both are needed.
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).

@@ -12,12 +12,20 @@ export interface SalesFilters {
   methods: string[];
   /** Accounts the money was received into to show; empty means every account. */
   accounts: string[];
+  /** Product category names, set by clicking one on the dashboard; empty means every category. */
+  categories: string[];
   /** ISO dates, YYYY-MM-DD, or "" for no limit on that side. */
   from: string;
   to: string;
 }
 
-export const NO_FILTERS: SalesFilters = { methods: [], accounts: [], from: "", to: "" };
+export const NO_FILTERS: SalesFilters = {
+  methods: [],
+  accounts: [],
+  categories: [],
+  from: "",
+  to: "",
+};
 
 interface SalesFilterSheetProps {
   open: boolean;

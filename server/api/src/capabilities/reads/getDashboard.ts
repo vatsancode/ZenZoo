@@ -1,17 +1,18 @@
-import { returnTaxes, toPaise } from "@zenzoo/pricing";
 import { UserFacingError } from "../../shared/errors";
 import { z } from "zod";
 import { defineCapability } from "../capability";
-import { runInTenantContext } from "../../shared/tenantContext";
+import { loadSalesFacts } from "../dashboard/salesFacts";
+import { shopDayOf } from "../sales/salesFilter";
+import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import {
-  addDays,
   categoryBreakdown,
   dailySeries,
   dailySpending,
   LOW_STOCK_AT,
   lowStock,
   previousRange,
+  PURCHASES_LABEL,
   rangeDays,
   round,
   spendingByCategory,
@@ -19,7 +20,6 @@ import {
   totalsFor,
   type CategoryRow,
   type DashboardExpense,
-  type DashboardSale,
   type DateRange,
   type DayPoint,
   type LowStockItem,
@@ -27,7 +27,8 @@ import {
   type TopProduct,
   type Totals,
 } from "../dashboard/metrics";
-import { addQuantities, toQuantity, toThousandths } from "../../shared/quantity";
+import { toScope, usableByStore, type PaymentScope } from "../payments/scope";
+import { toQuantity } from "../../shared/quantity";
 
 export interface GetDashboardInput {
   storeId: string;
@@ -47,14 +48,14 @@ export interface DashboardDto {
   series: DayPoint[];
   /** The same daily figures for the stretch just before, day for day, to lay over `series`. */
   previousSeries: DayPoint[];
-  /** Spending day by day, shaped like `series`: `revenue` is the amount spent, `orders` the bills. */
+  /** Spending day by day, shaped like `series`: `revenue` is the amount spent on bills and stock purchases, `orders` how many. */
   spendingSeries: DayPoint[];
   /** The same for the stretch just before, day for day. */
   previousSpendingSeries: DayPoint[];
   categories: CategoryRow[];
   topProducts: TopProduct[];
   spending: SpendingRow[];
-  /** Expense bills in the range - tells "no expenses" apart from "nothing to show". */
+  /** Bills and stock purchases in the range - tells "no expenses" apart from "nothing to show". */
   expenseCount: number;
   lowStock: LowStockItem[];
   /** The quantity at or under which a variant is listed as running low. */
@@ -63,7 +64,8 @@ export interface DashboardDto {
   toCollect: number;
   /** What is still unpaid on placed and received purchases. */
   owedToVendors: number;
-  accounts: { id: string; name: string; balance: number }[];
+  /** Every account this store can use; "global" ones belong to the whole business, so each store shows the same balance. */
+  accounts: { id: string; name: string; scope: PaymentScope; balance: number }[];
   recentSales: {
     id: string;
     number: string | null;
@@ -87,22 +89,6 @@ function validDay(value: string, name: string) {
   }
 }
 
-/** The shop day (YYYY-MM-DD) a moment falls on in `timeZone`. */
-function dayFormatter(timeZone: string): (at: Date) => string {
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-  } catch {
-    throw new UserFacingError(`"${timeZone}" isn't a time zone I know.`);
-  }
-  return (at) => formatter.format(at);
-}
-
 const num = (value: { toNumber(): number }) => value.toNumber();
 
 /**
@@ -117,7 +103,7 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
   name: "getDashboard",
   kind: "read",
   description:
-    "A summary of how one store is doing between two days: revenue, number of orders, profit, expenses and net for the range, the same figures for the equal stretch just before it, a daily revenue series, sales by category, top products, spending by category, items running low on stock (at 10 units or fewer, with name and quantity), what customers owe the shop, what the shop owes vendors, account balances and the most recent sales. Get storeId from listStores. from and to are shop days (YYYY-MM-DD, both included, at most 366 days apart): for today pass today's date as both. Pass timeZone as the shop's time zone, such as Asia/Kolkata, or days are worked out in UTC. All money figures here are plain numbers in rupees.",
+    "A summary of how one store is doing between two days: revenue, number of orders, profit, expenses (bills only), stock purchases and net (profit less expenses; purchases are left out because stock's cost already comes off profit when it sells) for the range, the same figures for the equal stretch just before it, a daily revenue series, sales by main category (subcategories counted in the category above them), top products, spending by category (bills, with stock purchases as one category), items running low on stock (at 10 units or fewer, with name and quantity), what customers owe the shop, what the shop owes vendors, account balances (scope 'global' is a business-wide account that every store shows, so never add it up across stores) and the most recent sales. Categories and top products are what was kept after discounts and refunds, GST included, so categories add up to revenue. Get storeId from listStores. from and to are shop days (YYYY-MM-DD, both included, at most 366 days apart): for today pass today's date as both. Pass timeZone as the shop's time zone, such as Asia/Kolkata, or days are worked out in UTC. All money figures here are plain numbers in rupees.",
   input: z.object({
     storeId: z.string().describe("The store's id, from listStores."),
     from: z.string().describe("First day, YYYY-MM-DD."),
@@ -132,134 +118,16 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
     const range: DateRange = { from: input.from, to: input.to };
     if (rangeDays(range) > MAX_DAYS) throw new UserFacingError(`Pick ${MAX_DAYS} days or fewer.`);
     const before = previousRange(range);
-    const dayOf = dayFormatter(input.timeZone ?? "UTC");
+    const timeZone = input.timeZone ?? "UTC";
+    const dayOf = shopDayOf(timeZone);
     await assertStoreAccess(actor, input.storeId);
 
-    return runInTenantContext(actor, async (tx) => {
+    const load = async (tx: TenantTx): Promise<DashboardDto> => {
       const tenant_id = actor.tenantId;
       const store_id = input.storeId;
 
-      // Padded by a day each side, then cut to the range by the shop's own calendar.
-      const saleRows = await tx.sales.findMany({
-        where: {
-          tenant_id,
-          store_id,
-          status: "completed",
-          sold_at: {
-            gte: new Date(`${addDays(before.from, -1)}T00:00:00.000Z`),
-            lt: new Date(`${addDays(range.to, 2)}T00:00:00.000Z`),
-          },
-        },
-        select: {
-          sold_at: true,
-          subtotal_amount: true,
-          discount_amount: true,
-          bill_discount_amount: true,
-          total_amount: true,
-          tax_amount: true,
-          sale_returns: {
-            where: { status: "completed" },
-            orderBy: [{ created_at: "asc" }, { return_number: "asc" }],
-            select: {
-              refund_amount: true,
-              value_amount: true,
-              sale_return_items: { select: { sale_item_id: true, quantity: true } },
-            },
-          },
-          sale_items: {
-            select: {
-              id: true,
-              quantity: true,
-              tax_amount: true,
-              line_total: true,
-              gst_included: true,
-              unit_price: true,
-              discount_amount: true,
-              bill_discount_share: true,
-              variants: {
-                select: {
-                  name: true,
-                  sellables: { select: { name: true, categories: { select: { name: true } } } },
-                },
-              },
-              sale_item_batches: {
-                select: { quantity: true, inventory_batches: { select: { unit_cost: true } } },
-              },
-            },
-          },
-        },
-      });
-
-      const sales: DashboardSale[] = saleRows
-        .map((sale) => {
-          const returnedByItem = new Map<string, number>();
-          for (const ret of sale.sale_returns) {
-            for (const item of ret.sale_return_items) {
-              returnedByItem.set(
-                item.sale_item_id,
-                addQuantities(
-                  returnedByItem.get(item.sale_item_id) ?? 0,
-                  toQuantity(item.quantity),
-                ),
-              );
-            }
-          }
-          const billDiscount = num(sale.bill_discount_amount);
-          // GST given back with refunds, so what is still owed to the government is known.
-          const taxBack = returnTaxes(
-            sale.sale_items.map((item) => ({
-              id: item.id,
-              quantity: toQuantity(item.quantity),
-              total: toPaise(item.line_total.toFixed(2)),
-              tax: toPaise(item.tax_amount.toFixed(2)),
-            })),
-            sale.sale_returns.map((ret) => ({
-              items: ret.sale_return_items.map((item) => ({
-                saleItemId: item.sale_item_id,
-                quantity: toQuantity(item.quantity),
-              })),
-              value: toPaise(ret.value_amount.toFixed(2)),
-              refund: toPaise(ret.refund_amount.toFixed(2)),
-            })),
-          ).reduce((sum, ret) => sum + ret.refundedTax, 0);
-          return {
-            taxKept: round(num(sale.tax_amount) - taxBack / 100),
-            day: dayOf(sale.sold_at),
-            total: num(sale.total_amount),
-            refunded: round(
-              sale.sale_returns.reduce((sum, ret) => sum + num(ret.refund_amount), 0),
-            ),
-            subtotal: num(sale.subtotal_amount),
-            lineDiscounts: round(num(sale.discount_amount) - billDiscount),
-            billDiscount,
-            lines: sale.sale_items.map((item) => {
-              const product = item.variants.sellables.name;
-              // In paise so several batches add up exactly.
-              const costPaise = item.sale_item_batches.reduce(
-                (sum, part) =>
-                  sum +
-                  Math.round(
-                    (toThousandths(toQuantity(part.quantity)) *
-                      Math.round(num(part.inventory_batches.unit_cost) * 100)) /
-                      1000,
-                  ),
-                0,
-              );
-              return {
-                name:
-                  item.variants.name === product ? product : `${product} - ${item.variants.name}`,
-                category: item.variants.sellables.categories.name,
-                quantity: toQuantity(item.quantity),
-                returned: returnedByItem.get(item.id) ?? 0,
-                unitPrice: num(item.unit_price),
-                ownDiscount: round(num(item.discount_amount) - num(item.bill_discount_share)),
-                cost: costPaise / 100,
-                includedTax: item.gst_included ? num(item.tax_amount) : 0,
-              };
-            }),
-          };
-        })
-        .filter((sale) => sale.day >= before.from && sale.day <= range.to);
+      const shop = { tenantId: tenant_id, storeId: store_id, timeZone };
+      const { sales, lines } = await loadSalesFacts(tx, shop, before, range);
 
       const expenseRows = await tx.expenses.findMany({
         where: {
@@ -283,13 +151,37 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
         lines: [{ category: expense.expense_categories.name, amount: num(expense.total) }],
       }));
 
+      // Stock bought, by purchase date, whether or not it is paid yet - as bills count. Drafts and
+      // cancelled orders bought nothing.
+      const purchaseRows = await tx.purchases.findMany({
+        where: {
+          tenant_id,
+          store_id,
+          status: { in: ["ordered", "received"] },
+          purchase_date: {
+            gte: new Date(`${before.from}T00:00:00.000Z`),
+            lte: new Date(`${range.to}T00:00:00.000Z`),
+          },
+        },
+        select: { purchase_date: true, total_amount: true },
+      });
+      const purchases: DashboardExpense[] = purchaseRows.map((purchase) => ({
+        day: purchase.purchase_date.toISOString().slice(0, 10),
+        total: num(purchase.total_amount),
+        lines: [{ category: PURCHASES_LABEL, amount: num(purchase.total_amount) }],
+      }));
+      const spent = [...expenses, ...purchases];
+
       // Stock on hand per variant, as listStockPage adds it up (a variant with no batches has none).
       const [products, onHandRows] = await Promise.all([
         tx.sellables.findMany({
           where: { tenant_id, store_id, kind: "product", status: "active" },
           select: {
             name: true,
-            variants: { where: { status: "active" }, select: { id: true, name: true, sku: true } },
+            variants: {
+              where: { status: "active" },
+              select: { id: true, name: true, sku: true },
+            },
           },
         }),
         tx.inventory_batches.groupBy({
@@ -337,9 +229,9 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
       );
 
       const accountRows = await tx.payment_accounts.findMany({
-        where: { tenant_id, store_id },
+        where: { tenant_id, ...usableByStore(store_id) },
         orderBy: { created_at: "asc" },
-        select: { id: true, name: true, balance: true },
+        select: { id: true, name: true, scope: true, balance: true },
       });
 
       const recent = await tx.sales.findMany({
@@ -358,28 +250,22 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
       return {
         range,
         previousRange: before,
-        totals: totalsFor(sales, expenses, range),
-        previous: totalsFor(sales, expenses, before),
-        series: dailySeries(
-          sales.filter((sale) => sale.day >= range.from && sale.day <= range.to),
-          range,
-        ),
-        previousSeries: dailySeries(
-          sales.filter((sale) => sale.day >= before.from && sale.day <= before.to),
-          before,
-        ),
+        totals: totalsFor(sales, expenses, range, purchases),
+        previous: totalsFor(sales, expenses, before, purchases),
+        series: dailySeries(sales, range),
+        previousSeries: dailySeries(sales, before),
         spendingSeries: dailySpending(
-          expenses.filter((e) => e.day >= range.from && e.day <= range.to),
+          spent.filter((e) => e.day >= range.from && e.day <= range.to),
           range,
         ),
         previousSpendingSeries: dailySpending(
-          expenses.filter((e) => e.day >= before.from && e.day <= before.to),
+          spent.filter((e) => e.day >= before.from && e.day <= before.to),
           before,
         ),
-        categories: categoryBreakdown(sales, range),
-        topProducts: topProducts(sales, range),
-        spending: spendingByCategory(expenses, range),
-        expenseCount: expenses.filter((e) => e.day >= range.from && e.day <= range.to).length,
+        categories: categoryBreakdown(lines),
+        topProducts: topProducts(lines),
+        spending: spendingByCategory(spent, range),
+        expenseCount: spent.filter((e) => e.day >= range.from && e.day <= range.to).length,
         lowStock: lowStock(stockItems),
         lowStockAt: LOW_STOCK_AT,
         toCollect,
@@ -387,6 +273,7 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
         accounts: accountRows.map((row) => ({
           id: row.id,
           name: row.name,
+          scope: toScope(row.scope),
           balance: num(row.balance),
         })),
         recentSales: recent.map((sale) => ({
@@ -397,6 +284,8 @@ export const getDashboard = defineCapability<GetDashboardInput, DashboardDto>({
           total: num(sale.total_amount),
         })),
       };
-    });
+    };
+    // A full year of a busy shop takes a couple of seconds; leave room for a slower server.
+    return runInTenantContext(actor, load, { timeout: 15_000 });
   },
 });

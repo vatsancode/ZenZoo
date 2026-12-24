@@ -23,6 +23,7 @@ import {
   type Purchase,
   type PurchasesPage,
 } from "./purchases";
+import { PAYMENT_LABELS, PAYMENT_TONES } from "../../lib/paymentStatus";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 import { useAccess } from "../../lib/access";
 
@@ -154,6 +155,25 @@ export default function PurchasesTable() {
           <Badge tone={displayStatusTone(purchase)}>{displayStatusLabel(purchase)}</Badge>
         </span>
       ),
+    },
+    {
+      key: "payment",
+      header: "Payment",
+      render: (purchase) =>
+        purchase.paymentStatus ? (
+          <span style={{ whiteSpace: "nowrap" }}>
+            <Badge tone={PAYMENT_TONES[purchase.paymentStatus]}>
+              {PAYMENT_LABELS[purchase.paymentStatus]}
+            </Badge>
+            {purchase.paymentStatus === "partly_paid" ? (
+              <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+                {formatPrice(purchase.owed)} to pay
+              </span>
+            ) : null}
+          </span>
+        ) : (
+          <span style={{ color: colors.inkFaint }}>-</span>
+        ),
     },
     {
       key: "total",

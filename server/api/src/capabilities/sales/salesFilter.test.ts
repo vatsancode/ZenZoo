@@ -48,6 +48,15 @@ test("blank search and empty lists filter nothing", () => {
   assert.equal("AND" in where, false);
 });
 
+test("a category keeps only sales with an item from it or its subcategories, commas and all", () => {
+  const where = salesWhere("t", { storeId: "s", categories: ["Tea, coffee", ""] });
+  const names = { in: ["Tea, coffee"] };
+  // The main category itself, or anything directly under it.
+  const either = { OR: [{ parent_id: null, name: names }, { parent: { is: { name: names } } }] };
+  assert.ok(JSON.stringify(where).includes(`"categories":{"is":${JSON.stringify(either)}}`));
+  assert.equal("AND" in salesWhere("t", { storeId: "s", categories: [""] }), false);
+});
+
 test("searching for walk-in finds sales without a customer", () => {
   const where = salesWhere("t", { storeId: "s", q: "Walk" }) as { AND: { OR: object[] }[] };
   assert.ok(where.AND[0]!.OR.some((part) => JSON.stringify(part) === '{"customer_id":null}'));
@@ -74,7 +83,14 @@ test("totals match the Sales screen's sums, and a cancelled sale counts for noth
       total: "590.00",
       discount: "10.00",
       tax: "90.00",
-      lines: [{ quantity: 2, returned: 1, cost: "400.00" } as SaleDto["lines"][number]],
+      lines: [
+        {
+          quantity: 2,
+          returned: 1,
+          cost: "400.00",
+          returnedCost: "200.00",
+        } as SaleDto["lines"][number],
+      ],
       returns: [{ refundAmount: "295.00", refundTax: "45.00" } as SaleDto["returns"][number]],
     }),
   );
@@ -82,13 +98,27 @@ test("totals match the Sales screen's sums, and a cancelled sale counts for noth
     sale({
       status: "voided",
       total: "1000.00",
-      lines: [{ quantity: 5, returned: 0, cost: "1.00" } as SaleDto["lines"][number]],
+      lines: [
+        {
+          quantity: 5,
+          returned: 0,
+          cost: "1.00",
+          returnedCost: "0.00",
+        } as SaleDto["lines"][number],
+      ],
     }),
   );
   summer.add(
     sale({
       total: "100.50",
-      lines: [{ quantity: 0.25, returned: 0, cost: "20.25" } as SaleDto["lines"][number]],
+      lines: [
+        {
+          quantity: 0.25,
+          returned: 0,
+          cost: "20.25",
+          returnedCost: "0.00",
+        } as SaleDto["lines"][number],
+      ],
     }),
   );
   assert.deepEqual(summer.result(), {

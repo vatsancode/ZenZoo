@@ -1,3 +1,6 @@
+import { Prisma } from "@prisma/client";
+import { paymentOf, type PaymentStatus } from "../purchases/dto";
+
 /** One line of a bill. Its category is the bill's. */
 export interface ExpenseLineDto {
   description: string;
@@ -39,7 +42,7 @@ interface ExpenseRow {
   payment_account_id: string | null;
   expense_category_id: string;
   expense_categories: { name: string };
-  total: { toString(): string };
+  total: Prisma.Decimal;
   expense_lines: {
     description: string;
     amount: { toString(): string };
@@ -89,3 +92,73 @@ export const EXPENSE_SELECT = {
     select: { description: true, amount: true },
   },
 } as const;
+
+/** What every row of the Expenses list has, whichever kind it is. */
+interface MoneyOutPayment {
+  total: string;
+  paidAmount: string;
+  owedAmount: string;
+  paymentStatus: PaymentStatus;
+}
+
+/** A bill in the Expenses list. */
+export interface BillRowDto extends ExpenseDto, MoneyOutPayment {
+  type: "bill";
+}
+
+/** A stock purchase in the Expenses list: enough for its row. Its items and payments are on the purchase. */
+export interface PurchaseRowDto extends MoneyOutPayment {
+  type: "purchase";
+  id: string;
+  storeId: string;
+  /** The purchase date, YYYY-MM-DD. */
+  date: string;
+  /** The vendor. */
+  payee: string;
+  /** The invoice number. */
+  reference: string | null;
+}
+
+export type ExpenseListItemDto = BillRowDto | PurchaseRowDto;
+
+export function toBillRow(row: ExpenseRow): BillRowDto {
+  const paid = row.status === "pending" ? new Prisma.Decimal(0) : row.total;
+  return {
+    type: "bill",
+    ...toExpenseDto(row),
+    paidAmount: paid.toString(),
+    ...paymentOf(row.total, paid),
+  };
+}
+
+export const PURCHASE_ROW_SELECT = {
+  id: true,
+  store_id: true,
+  purchase_date: true,
+  reference_number: true,
+  total_amount: true,
+  paid_amount: true,
+  suppliers: { select: { name: true } },
+} as const;
+
+export function toPurchaseRow(row: {
+  id: string;
+  store_id: string;
+  purchase_date: Date;
+  reference_number: string | null;
+  total_amount: Prisma.Decimal;
+  paid_amount: Prisma.Decimal;
+  suppliers: { name: string };
+}): PurchaseRowDto {
+  return {
+    type: "purchase",
+    id: row.id,
+    storeId: row.store_id,
+    date: day(row.purchase_date),
+    payee: row.suppliers.name,
+    reference: row.reference_number,
+    total: row.total_amount.toString(),
+    paidAmount: row.paid_amount.toString(),
+    ...paymentOf(row.total_amount, row.paid_amount),
+  };
+}

@@ -66,6 +66,7 @@ function readListState(params: URLSearchParams): ListState {
       to: day("to"),
       methods: list("methods"),
       accounts: list("accounts"),
+      categories: params.getAll("category").filter(Boolean),
     },
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.includes(size) ? size : 10,
@@ -79,6 +80,7 @@ function writeListState(state: ListState): void {
   if (state.filters.to) params.set("to", state.filters.to);
   if (state.filters.methods.length) params.set("methods", state.filters.methods.join(","));
   if (state.filters.accounts.length) params.set("accounts", state.filters.accounts.join(","));
+  for (const name of state.filters.categories) params.append("category", name);
   if (state.page > 1) params.set("page", String(state.page));
   if (state.pageSize !== 10) params.set("size", String(state.pageSize));
   const search = params.toString();
@@ -134,6 +136,7 @@ export default function SalesTable() {
       to: filters.to || undefined,
       methods: filters.methods,
       accounts: filters.accounts,
+      categories: filters.categories,
       includeVoided: true,
     }),
     [search, filters],
@@ -186,7 +189,8 @@ export default function SalesTable() {
     filters.from !== "" ||
     filters.to !== "" ||
     filters.methods.length > 0 ||
-    filters.accounts.length > 0;
+    filters.accounts.length > 0 ||
+    filters.categories.length > 0;
 
   const rangeLabel =
     filters.from && filters.to
@@ -209,6 +213,19 @@ export default function SalesTable() {
             values: [rangeLabel],
             onClear: () => {
               setFilters({ ...filters, from: "", to: "" });
+              setPage(1);
+            },
+          },
+        ]
+      : []),
+    ...(filters.categories.length > 0
+      ? [
+          {
+            key: "categories",
+            label: "Category",
+            values: filters.categories,
+            onClear: () => {
+              setFilters({ ...filters, categories: [] });
               setPage(1);
             },
           },
@@ -441,21 +458,7 @@ export default function SalesTable() {
                 Needs attention · {attention}
               </Link>
             ) : null}
-            <Link
-              href="/sales/gst"
-              style={{
-                ...textStyle("callout"),
-                fontWeight: 600,
-                color: colors.ink,
-                ...phoneLink,
-                padding: `${spacing[2]}px ${spacing[3]}px`,
-                border: `1px solid ${colors.border}`,
-                borderRadius: radius.full,
-                textDecoration: "none",
-              }}
-            >
-              GST report
-            </Link>
+            {/* The GST report link is hidden for now; the page still works at /sales/gst. */}
             <Button
               type="button"
               variant="secondary"

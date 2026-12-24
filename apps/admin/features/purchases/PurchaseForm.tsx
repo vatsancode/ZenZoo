@@ -18,6 +18,7 @@ import { useNavigate } from "../../lib/useNavigate";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   createPurchase,
+  createPurchasePayment,
   getPurchase,
   recordReceivedPurchase,
   updatePurchase,
@@ -30,10 +31,14 @@ import { useAccess } from "../../lib/access";
 import { createProduct, type CreateProductInput } from "../../lib/realProducts";
 import {
   createPurchaseVariant,
+  lookupAccounts,
   lookupCategories,
+  lookupPaymentMethods,
   lookupPurchasableProducts,
   lookupUnits,
   lookupVendors,
+  type AccountLookup,
+  type PaymentMethodLookup,
   type PurchasableProduct,
   type VendorLookup,
 } from "../../lib/lookups";
@@ -45,6 +50,15 @@ import FormField from "../../components/FormField";
 import PageHeader from "../../components/PageHeader";
 import VariantSheet from "../../components/VariantSheet";
 import type { VariantInput } from "../stocks/stocks";
+import PaymentsModal, {
+  countedRows,
+  newPayRow,
+  payRowProblems,
+  rowsTotal,
+  type PayRow,
+} from "./PaymentsModal";
+import { methodOptions } from "../settings/paymentMethods";
+import { accountOptions } from "../settings/accounts";
 import NewVendorDialog from "../vendors/NewVendorDialog";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import { wholeNumbersOnly } from "../../lib/unitRules";
@@ -123,11 +137,11 @@ function LabelledField({ label, children }: { label: string; children: ReactNode
 }
 
 /**
- * Creates or edits a draft, and can save either one as already received.
- * Otherwise placing the order, cancelling, receiving, and recording a
- * payment are all separate actions on PurchaseDetail - a payment
- * specifically needs a real purchase_id to attach to, so it can never
- * happen before this form's first save, "already received" or not.
+ * Creates or edits a draft, and can save either one as already received,
+ * along with what has been paid for it. A payment needs a real purchase_id
+ * to attach to, so payments typed here wait and are recorded right after
+ * the purchase is saved. Placing an order, cancelling and receiving are
+ * separate actions on PurchaseDetail.
  */
 export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   const { colors, radius, spacing } = useTheme();
@@ -151,6 +165,13 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   const [tax, setTax] = useState("");
   // Saves the purchase straight as received, with its stock counted.
   const [alreadyReceived, setAlreadyReceived] = useState(false);
+  // Payments to record with a received purchase, and the popup's own copy (null while it is shut),
+  // so closing the popup without Done changes nothing.
+  const [payments, setPayments] = useState<PayRow[]>([]);
+  const [paymentDraft, setPaymentDraft] = useState<PayRow[] | null>(null);
+  const [paymentTouched, setPaymentTouched] = useState(false);
+  const [methods, setMethods] = useState<PaymentMethodLookup[]>([]);
+  const [accounts, setAccounts] = useState<AccountLookup[]>([]);
   const [touched, setTouched] = useState(false);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [referenceError, setReferenceError] = useState<string | null>(null);
@@ -177,6 +198,8 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
     lookupVendors().then(setVendors);
     lookupUnits().then(setUnits);
     lookupCategories().then(setCategories);
+    lookupPaymentMethods().then(setMethods);
+    lookupAccounts().then(setAccounts);
   }, []);
 
   const byVariantId = useMemo(() => {
@@ -369,6 +392,42 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
   // Long enough to read and find the field, which stays marked in red after the toast goes.
   const showError = (message: string) => toast.show(message, { tone: "error", durationMs: 6000 });
 
+  function openPayments() {
+    setPaymentTouched(false);
+    setPaymentDraft(payments.length > 0 ? payments : [newPayRow()]);
+  }
+
+  function handleReceivedChange(received: boolean) {
+    setAlreadyReceived(received);
+    // Goods in hand are often paid for already, so ask now; closing the popup means not yet paid.
+    if (received) openPayments();
+  }
+
+  function keepPayments() {
+    if (!paymentDraft) return;
+    setPaymentTouched(true);
+    if (payRowProblems(paymentDraft).length > 0) return;
+    setPayments(countedRows(paymentDraft));
+    setPaymentDraft(null);
+  }
+
+  /** Records the payments typed here. Returns what went wrong, or null. */
+  async function recordPayments(id: string): Promise<string | null> {
+    for (const [saved, row] of payments.entries()) {
+      const result = await createPurchasePayment(id, {
+        paymentMethodId: row.method,
+        paymentAccountId: row.accountId,
+        amount: Number(row.amount),
+        date: row.date,
+      }).catch(() => "Couldn't reach the server.");
+      if (typeof result === "string") {
+        const missing = formatPrice(rowsTotal(payments.slice(saved)));
+        return `Purchase saved, but the ${missing} payment was not: ${result} Check the Payments tab, then use Record payment.`;
+      }
+    }
+    return null;
+  }
+
   function save() {
     return runSave(async () => {
       setTouched(true);
@@ -406,6 +465,11 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
         }
         showError(result);
         return;
+      }
+      if (alreadyReceived) {
+        // The purchase is saved either way, so go to it even when a payment failed.
+        const paymentProblem = await recordPayments(result.id);
+        if (paymentProblem) showError(paymentProblem);
       }
       router.push(`/purchases/${encodeURIComponent(result.id)}`);
       // Stay locked until the detail page opens, or another click saves the purchase again.
@@ -758,30 +822,6 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
                 <DatePicker id="purchase-date" value={date} clearable={false} onChange={setDate} />
               </FormField>
             </div>
-
-            <div
-              style={{
-                marginTop: spacing[6],
-                paddingTop: spacing[5],
-                borderTop: `1px solid ${colors.border}`,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: spacing[4],
-              }}
-            >
-              <label
-                htmlFor="purchase-already-received"
-                style={{ ...textStyle("body"), color: colors.ink }}
-              >
-                Already received this purchase
-              </label>
-              <Switch
-                id="purchase-already-received"
-                checked={alreadyReceived}
-                onChange={setAlreadyReceived}
-              />
-            </div>
           </Section>
           <Card style={isMobile ? { padding: spacing[4] } : undefined}>
             <div style={{ ...textStyle("headline"), color: colors.ink, marginBottom: spacing[5] }}>
@@ -851,7 +891,7 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           alignItems: "center",
           justifyContent: "space-between",
           // On a phone the total goes above the buttons, which share the width.
-          flexWrap: isMobile ? "wrap" : undefined,
+          flexWrap: isDesktop ? undefined : "wrap",
           gap: isMobile ? spacing[2] : spacing[4],
           padding: isMobile ? spacing[3] : `${spacing[4]}px ${spacing[6]}px`,
           backgroundColor: colors.surfaceRaised,
@@ -859,11 +899,55 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           borderRadius: radius.lg,
         }}
       >
-        <span style={{ ...textStyle("body"), color: colors.inkMuted }}>
-          Total{" "}
-          <span style={{ ...textStyle("title2"), color: colors.ink }}>{formatPrice(total)}</span>
-        </span>
-        <div style={{ display: "flex", gap: spacing[3], width: isMobile ? "100%" : undefined }}>
+        <div style={{ display: "flex", alignItems: "center", gap: spacing[4] }}>
+          <span style={{ ...textStyle("body"), color: colors.inkMuted }}>
+            Total{" "}
+            <span style={{ ...textStyle("title2"), color: colors.ink }}>{formatPrice(total)}</span>
+          </span>
+          {alreadyReceived ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={openPayments}
+              style={{ backgroundColor: "transparent", border: `1px solid ${colors.border}` }}
+            >
+              {payments.length > 0
+                ? `Paid ${formatPrice(rowsTotal(payments))} · Edit`
+                : "Add payment"}
+            </Button>
+          ) : null}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: isMobile ? "wrap" : undefined,
+            gap: spacing[3],
+            width: isMobile ? "100%" : undefined,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: spacing[3],
+              flex: isMobile ? "1 1 100%" : undefined,
+              marginRight: isMobile ? undefined : spacing[3],
+            }}
+          >
+            <label
+              htmlFor="purchase-already-received"
+              style={{ ...textStyle("bodyMedium"), color: colors.ink }}
+            >
+              Already received this purchase
+            </label>
+            <Switch
+              id="purchase-already-received"
+              checked={alreadyReceived}
+              onChange={handleReceivedChange}
+            />
+          </div>
           <Button
             type="button"
             variant="secondary"
@@ -887,6 +971,29 @@ export default function PurchaseForm({ purchaseId }: { purchaseId?: string }) {
           </Button>
         </div>
       </div>
+
+      <PaymentsModal
+        open={paymentDraft !== null}
+        onClose={() => setPaymentDraft(null)}
+        title="Record payment"
+        subtitle="Already paid the vendor? Enter it here. If not, close this and pay later."
+        rows={paymentDraft ?? []}
+        onRowsChange={setPaymentDraft}
+        showErrors={paymentTouched}
+        footerNote={
+          paymentTouched && payRowProblems(paymentDraft ?? []).length > 0 ? (
+            <span style={{ color: colors.danger }} role="alert">
+              {payRowProblems(paymentDraft ?? [])[0]}
+            </span>
+          ) : (
+            `${formatPrice(rowsTotal(paymentDraft ?? []))} of ${formatPrice(total)} · recorded when you save the purchase`
+          )
+        }
+        doneLabel="Done"
+        methodOptions={methodOptions(methods)}
+        accountOptions={accountOptions(accounts)}
+        onDone={keepPayments}
+      />
     </div>
   );
 }

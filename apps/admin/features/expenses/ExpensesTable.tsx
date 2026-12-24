@@ -45,6 +45,7 @@ import {
   payExpense,
   type Expense,
   type ExpenseInput,
+  type ExpenseRow,
 } from "./expenses";
 import {
   listExpenseCategories,
@@ -52,6 +53,8 @@ import {
   type ExpenseCategory,
 } from "./expenseCategories";
 import { formatDate, formatPrice } from "../../lib/stock-display";
+import { PAYMENT_LABELS, PAYMENT_TONES } from "../../lib/paymentStatus";
+import { useNavigate } from "../../lib/useNavigate";
 import { datePresets, isoDate } from "../../lib/date-ranges";
 import ExpenseFilterSheet, { NO_EXPENSE_FILTERS, type ExpenseFilters } from "./ExpenseFilterSheet";
 import FilterPills, { type FilterGroup } from "../../components/FilterPills";
@@ -82,6 +85,8 @@ const STATUS_TABS: { id: StatusTab; label: string }[] = [
 const LINE_COLUMNS = "minmax(0, 1fr) 160px 32px";
 // On a phone: the description and remove on one line, the amount on the next.
 const PHONE_LINE_COLUMNS = "minmax(0, 1fr) 36px";
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const categoryText = (expense: Expense) => expense.category;
 
@@ -120,6 +125,7 @@ function readListState(params: URLSearchParams): ListState {
         ? { from: day("from"), to: day("to") }
         : thisYear();
   const status = params.get("status");
+  const type = params.get("type");
   const page = Number(params.get("page"));
   const size = Number(params.get("size"));
   return {
@@ -128,6 +134,7 @@ function readListState(params: URLSearchParams): ListState {
     filters: {
       ...NO_EXPENSE_FILTERS,
       ...dates,
+      type: type === "bill" || type === "purchase" ? type : "",
       categories: params.getAll("category").filter(Boolean),
       accounts: (params.get("accounts") ?? "").split(",").filter(Boolean),
     },
@@ -146,6 +153,7 @@ function writeListState(state: ListState): void {
     if (state.filters.from) params.set("from", state.filters.from);
     if (state.filters.to) params.set("to", state.filters.to);
   }
+  if (state.filters.type) params.set("type", state.filters.type);
   for (const name of state.filters.categories) params.append("category", name);
   if (state.filters.accounts.length) params.set("accounts", state.filters.accounts.join(","));
   if (state.page > 1) params.set("page", String(state.page));
@@ -156,7 +164,10 @@ function writeListState(state: ListState): void {
     window.history.replaceState(window.history.state, "", next);
 }
 
-/** The bills the shop owes or has paid, each under its one category with the items it covered. */
+/**
+ * The money going out: bills, each under its one category with the items it covered, and the stock
+ * purchases beside them. A purchase is only shown here; clicking it opens it in Purchases.
+ */
 export default function ExpensesTable() {
   const { colors, radius, spacing } = useTheme();
   const screen = useScreenSize();
@@ -177,7 +188,10 @@ export default function ExpensesTable() {
   // null until loaded: the category filter waits for it, to turn names into ids.
   const [categoryList, setCategoryList] = useState<ExpenseCategory[] | null>(null);
   const categories = useMemo(() => (categoryList ?? []).map((item) => item.name), [categoryList]);
+  const router = useNavigate();
   const { can } = useAccess();
+  // The server leaves purchases out for a role that can't see them.
+  const seesPurchases = can("purchases", "view");
   const canAddVendor = can("vendors", "edit");
   const canEdit = can("expenses", "edit");
   const canDelete = can("expenses", "delete");
@@ -297,6 +311,7 @@ export default function ExpensesTable() {
     }
     return {
       q: search,
+      type: filters.type || undefined,
       status: tab === "all" ? undefined : tab,
       from: filters.from || undefined,
       to: filters.to || undefined,
@@ -342,6 +357,7 @@ export default function ExpensesTable() {
   const paidTotal = summary?.paid ?? 0;
   const owedTotal = summary?.toPay ?? 0;
   const owedBills = summary?.toPayBills ?? 0;
+  const owedPurchases = summary?.toPayPurchases ?? 0;
   const overdueCount = summary?.overdueBills ?? 0;
   const biggest = summary?.biggestCategory ?? null;
   const total = result?.total ?? 0;
@@ -369,6 +385,7 @@ export default function ExpensesTable() {
   const onlyDates =
     search === "" &&
     tab === "all" &&
+    filters.type === "" &&
     filters.accounts.length === 0 &&
     filters.categories.length === 0;
   const emptyMessage =
@@ -388,6 +405,19 @@ export default function ExpensesTable() {
             values: [rangeLabel],
             onClear: () => {
               setFilters({ ...filters, from: "", to: "" });
+              setPage(1);
+            },
+          },
+        ]
+      : []),
+    ...(filters.type
+      ? [
+          {
+            key: "type",
+            label: "Show",
+            values: [filters.type === "bill" ? "Bills" : "Purchases"],
+            onClear: () => {
+              setFilters({ ...filters, type: "" });
               setPage(1);
             },
           },
@@ -582,8 +612,13 @@ export default function ExpensesTable() {
     setLines((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
 
-  const markPaid = (expense: Expense) =>
-    expense.status === "pending" && canEdit ? (
+  function openRow(row: ExpenseRow) {
+    if (row.type === "purchase") router.push(`/purchases/${encodeURIComponent(row.id)}`);
+    else if (canEdit) openForm(row);
+  }
+
+  const markPaid = (expense: ExpenseRow) =>
+    expense.type === "bill" && expense.status === "pending" && canEdit ? (
       <Button
         type="button"
         variant="secondary"
@@ -604,7 +639,7 @@ export default function ExpensesTable() {
       </Button>
     ) : null;
 
-  const columns: TableColumn<Expense>[] = [
+  const columns: TableColumn<ExpenseRow>[] = [
     {
       key: "date",
       header: "Date",
@@ -644,34 +679,53 @@ export default function ExpensesTable() {
     {
       key: "items",
       header: "Items",
-      render: (expense) => (
-        <span>
-          {expense.lines[0]?.description || expense.category}
-          {expense.lines.length > 1 ? (
-            <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
-              + {expense.lines.length - 1} more {expense.lines.length === 2 ? "item" : "items"}
-            </span>
-          ) : null}
-          {/* A category column only fits on a phone's card, so elsewhere it sits here; not repeated
+      render: (expense) =>
+        expense.type === "purchase" ? (
+          <Badge>Purchase</Badge>
+        ) : (
+          <span>
+            {expense.lines[0]?.description || expense.category}
+            {expense.lines.length > 1 ? (
+              <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+                + {expense.lines.length - 1} more {expense.lines.length === 2 ? "item" : "items"}
+              </span>
+            ) : null}
+            {/* A category column only fits on a phone's card, so elsewhere it sits here; not repeated
               when the item has no name of its own. */}
-          {!isMobile && (expense.lines[0]?.description || expense.lines.length > 1) ? (
-            <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
-              {categoryText(expense)}
-            </span>
-          ) : null}
-        </span>
-      ),
+            {!isMobile && (expense.lines[0]?.description || expense.lines.length > 1) ? (
+              <span style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}>
+                {categoryText(expense)}
+              </span>
+            ) : null}
+          </span>
+        ),
     },
     {
       key: "category",
       header: "Category",
-      render: categoryText,
+      render: (expense) => (expense.type === "purchase" ? "-" : categoryText(expense)),
     },
     {
       key: "status",
       header: "Status",
       width: "142px",
       render: (expense) => {
+        if (expense.type === "purchase") {
+          return (
+            <span>
+              <Badge tone={PAYMENT_TONES[expense.paymentStatus]}>
+                {PAYMENT_LABELS[expense.paymentStatus]}
+              </Badge>
+              {expense.paymentStatus === "partly_paid" ? (
+                <span
+                  style={{ ...textStyle("footnote"), color: colors.inkMuted, display: "block" }}
+                >
+                  {formatPrice(expense.owed)} to pay
+                </span>
+              ) : null}
+            </span>
+          );
+        }
         if (expense.status === "paid") {
           return (
             <span>
@@ -714,37 +768,39 @@ export default function ExpensesTable() {
       align: "right",
       width: "220px",
       phone: "actions",
-      render: (expense) => (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: spacing[1] }}>
-          {/* A fixed slot, so the edit and delete icons line up on paid and unpaid rows alike. */}
-          {isDesktop ? (
-            <span style={{ display: "inline-flex", justifyContent: "flex-end", width: 96 }}>
-              {markPaid(expense)}
-            </span>
-          ) : null}
-          {/* Tapping the row edits it too, so a phone leaves the icon out to fit the name. */}
-          {isMobile ? null : (
-            <IconButton
-              icon="edit"
-              label={`Edit expense of ${formatPrice(expense.total)}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                openForm(expense);
-              }}
-            />
-          )}
-          {canDelete ? (
-            <IconButton
-              icon="close"
-              label={`Delete expense of ${formatPrice(expense.total)}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                setDeleting(expense);
-              }}
-            />
-          ) : null}
-        </span>
-      ),
+      // A purchase is changed on its own page, so its row has no buttons.
+      render: (expense) =>
+        expense.type === "purchase" ? null : (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: spacing[1] }}>
+            {/* A fixed slot, so the edit and delete icons line up on paid and unpaid rows alike. */}
+            {isDesktop ? (
+              <span style={{ display: "inline-flex", justifyContent: "flex-end", width: 96 }}>
+                {markPaid(expense)}
+              </span>
+            ) : null}
+            {/* Tapping the row edits it too, so a phone leaves the icon out to fit the name. */}
+            {isMobile ? null : (
+              <IconButton
+                icon="edit"
+                label={`Edit expense of ${formatPrice(expense.total)}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openForm(expense);
+                }}
+              />
+            )}
+            {canDelete ? (
+              <IconButton
+                icon="close"
+                label={`Delete expense of ${formatPrice(expense.total)}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDeleting(expense);
+                }}
+              />
+            ) : null}
+          </span>
+        ),
     },
   ];
 
@@ -816,7 +872,7 @@ export default function ExpensesTable() {
       />
 
       <Tabs
-        aria-label="Bills by payment status"
+        aria-label="Expenses by payment status"
         tabs={STATUS_TABS}
         value={tab}
         onChange={(next) => {
@@ -829,7 +885,11 @@ export default function ExpensesTable() {
         <StatTile
           label="Paid"
           value={summary ? formatPrice(paidTotal) : "-"}
-          hint={rangeLabel || "All time"}
+          hint={
+            summary && summary.paidPurchases > 0
+              ? `Bills ${formatPrice(summary.paidBills)} · Purchases ${formatPrice(summary.paidPurchases)}`
+              : rangeLabel || "All time"
+          }
         />
         <StatTile
           label="To pay"
@@ -838,15 +898,24 @@ export default function ExpensesTable() {
             // Every unpaid bill, whatever the dates: money owed shouldn't hide.
             !summary
               ? "All unpaid, any date"
-              : owedBills === 0
+              : owedBills + owedPurchases === 0
                 ? "Nothing owed"
-                : `${owedBills} ${owedBills === 1 ? "bill" : "bills"}${overdueCount > 0 ? ` · ${overdueCount} overdue` : ""} · any date`
+                : [
+                    ...(owedBills > 0 ? [count(owedBills, "bill")] : []),
+                    ...(owedPurchases > 0 ? [count(owedPurchases, "purchase")] : []),
+                    ...(overdueCount > 0 ? [`${overdueCount} overdue`] : []),
+                    "any date",
+                  ].join(" · ")
           }
         />
         <StatTile
-          label="Bills"
-          value={summary ? String(summary.bills) : "-"}
-          hint={`${summary?.items ?? 0} items in all`}
+          label={seesPurchases ? "Bills and purchases" : "Bills"}
+          value={summary ? String(summary.bills + summary.purchases) : "-"}
+          hint={
+            seesPurchases
+              ? `${count(summary?.bills ?? 0, "bill")} · ${count(summary?.purchases ?? 0, "purchase")}`
+              : `${summary?.items ?? 0} items in all`
+          }
         />
         <StatTile
           label="Biggest category"
@@ -883,8 +952,8 @@ export default function ExpensesTable() {
             columns={shownColumns}
             rows={result.items}
             getRowKey={(expense) => expense.id}
-            // The form is for changing an expense, so a role that can only view gets no row action.
-            onRowClick={canEdit ? openForm : undefined}
+            // The form is for changing a bill, so a role that can only view has just purchases to open.
+            onRowClick={canEdit || seesPurchases ? openRow : undefined}
           />
           <Pagination
             page={result.page}
@@ -905,6 +974,7 @@ export default function ExpensesTable() {
         filters={filters}
         categories={categories}
         accounts={accountOptions}
+        hasPurchases={seesPurchases}
         onClose={() => setFiltersOpen(false)}
         onApply={(next) => {
           setFilters(next);

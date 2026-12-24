@@ -1,3 +1,4 @@
+import type { PaymentStatus } from "../../lib/paymentStatus";
 import { redirectToSignInIfUnauthorized } from "../../lib/auth";
 import { ensureStoreId } from "../../lib/storeContext";
 import { apiFetch } from "../../lib/apiFetch";
@@ -76,6 +77,11 @@ export interface Purchase {
   tax: number;
   adjustment: number;
   total: number;
+  /** Paid to the vendor so far, and what is still to pay. */
+  paid: number;
+  owed: number;
+  /** null on a draft or cancelled purchase: nothing is owed on those. */
+  paymentStatus: PaymentStatus | null;
   receivedAt: string | null;
   items: PurchaseItem[];
 }
@@ -134,6 +140,9 @@ interface PurchaseResponse {
   taxAmount: string;
   adjustmentAmount: string;
   totalAmount: string;
+  paidAmount: string;
+  owedAmount: string;
+  paymentStatus: PaymentStatus | null;
   receivedAt: string | null;
   items: PurchaseItemResponse[];
 }
@@ -156,6 +165,9 @@ function toPurchase(response: PurchaseResponse): Purchase {
     tax: Number(response.taxAmount),
     adjustment: Number(response.adjustmentAmount),
     total: Number(response.totalAmount),
+    paid: Number(response.paidAmount),
+    owed: Number(response.owedAmount),
+    paymentStatus: response.paymentStatus,
     receivedAt: response.receivedAt ? dateOnly(response.receivedAt) : null,
     items: response.items.map((item) => {
       learnUnit(item.unit, item.unitAllowsDecimals);

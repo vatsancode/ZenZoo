@@ -237,6 +237,8 @@ function salesFilterFrom(query: Request["query"], storeId: string): SalesFilterI
     to: text(query.to),
     methods: list(query.methods),
     accounts: list(query.accounts),
+    // One "category" per name, as a name can hold a comma.
+    categories: [query.category].flat().filter((name): name is string => typeof name === "string"),
     includeVoided: query.includeVoided === "true",
     timeZone: text(query.timeZone),
   };
@@ -253,6 +255,7 @@ function expenseFilterFrom(query: Request["query"], storeId: string): ExpenseFil
   return {
     storeId,
     q: text(query.q),
+    type: text(query.type) as ExpenseFilterInput["type"],
     status: text(query.status) as ExpenseFilterInput["status"],
     from: text(query.from),
     to: text(query.to),

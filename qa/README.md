@@ -41,6 +41,6 @@ Stop the test API before `reset-db.sh` (it drops the database).
 
 With Docker running and `bash start-api.sh` running in another terminal:
 
-    bash run-all.sh      # fresh test database, then M1..M7; one line per module
+    bash run-all.sh      # fresh test database, then M1..M10; one line per module
 
 `fresh.sh` alone gives a fresh seeded database. Findings: `REPORT.md` (copy in `docs/code-sweep-findings.md`).

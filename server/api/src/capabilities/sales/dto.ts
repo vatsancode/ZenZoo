@@ -1,5 +1,6 @@
 import { returnTaxes, toPaise } from "@zenzoo/pricing";
-import { addQuantities, toQuantity, toThousandths } from "../../shared/quantity";
+import { addQuantities, toQuantity } from "../../shared/quantity";
+import { lineCost, returnedByBatch } from "./lineCost";
 
 export interface SaleLineDto {
   id: string;
@@ -26,6 +27,8 @@ export interface SaleLineDto {
   lineTotal: string;
   /** What the units sold cost to buy, from the batches they came out of. "0.00" for a service. */
   cost: string;
+  /** The part of `cost` that came back with returned units, at the cost of the batches they were sold from. */
+  returnedCost: string;
   /** How many units the customer has brought back, across completed returns. */
   returned: number;
   /** GST on the line as sold: its rate, whether it was inside the price, and the tax. */
@@ -168,7 +171,12 @@ interface SaleRow {
     refund_account_id: string | null;
     payment_methods: { code: string } | null;
     payment_accounts: { name: string } | null;
-    sale_return_items: { sale_item_id: string; quantity: Quantity; value_amount: Money }[];
+    sale_return_items: {
+      sale_item_id: string;
+      sale_item_batch_id: string;
+      quantity: Quantity;
+      value_amount: Money;
+    }[];
   }[];
   sale_items: {
     id: string;
@@ -190,7 +198,11 @@ interface SaleRow {
       units: { code: string; allow_decimals: boolean };
       sellables: { id: string; name: string; kind: string; categories: { name: string } };
     };
-    sale_item_batches: { quantity: Quantity; inventory_batches: { unit_cost: Money } }[];
+    sale_item_batches: {
+      id: string;
+      quantity: Quantity;
+      inventory_batches: { unit_cost: Money };
+    }[];
   }[];
   sale_payments: {
     id: string;
@@ -240,6 +252,7 @@ export function toSaleDto(row: SaleRow): SaleDto {
     })),
   );
   const paise = (value: number) => (value / 100).toFixed(2);
+  const backByBatch = returnedByBatch(row.sale_returns);
   return {
     id: row.id,
     number: row.sale_number,
@@ -273,18 +286,7 @@ export function toSaleDto(row: SaleRow): SaleDto {
     phone: row.phone,
     email: row.email,
     lines: row.sale_items.map((item) => {
-      // Cost in paise so summing several batches stays exact (unit_cost has two decimals).
-      // A part of a unit (0.25 kg) costs a part of a paisa, so each batch's share is rounded.
-      const costPaise = item.sale_item_batches.reduce(
-        (sum, part) =>
-          sum +
-          Math.round(
-            (toThousandths(toQuantity(part.quantity)) *
-              Math.round(part.inventory_batches.unit_cost.toNumber() * 100)) /
-              1000,
-          ),
-        0,
-      );
+      const { cost, returnedCost } = lineCost(item.sale_item_batches, backByBatch);
       return {
         id: item.id,
         variantId: item.variant_id,
@@ -303,7 +305,8 @@ export function toSaleDto(row: SaleRow): SaleDto {
         discount: rupees(item.discount_amount),
         billShare: rupees(item.bill_discount_share),
         lineTotal: rupees(item.line_total),
-        cost: (costPaise / 100).toFixed(2),
+        cost: paise(cost),
+        returnedCost: paise(returnedCost),
         returned: returnedByItem.get(item.id) ?? 0,
         gstRate: rupees(item.gst_rate),
         gstIncluded: item.gst_included,
@@ -395,7 +398,12 @@ export const SALE_SELECT = {
       payment_accounts: { select: { name: true } },
       sale_return_items: {
         orderBy: { id: "asc" },
-        select: { sale_item_id: true, quantity: true, value_amount: true },
+        select: {
+          sale_item_id: true,
+          sale_item_batch_id: true,
+          quantity: true,
+          value_amount: true,
+        },
       },
     },
   },
@@ -427,7 +435,7 @@ export const SALE_SELECT = {
         },
       },
       sale_item_batches: {
-        select: { quantity: true, inventory_batches: { select: { unit_cost: true } } },
+        select: { id: true, quantity: true, inventory_batches: { select: { unit_cost: true } } },
       },
     },
   },

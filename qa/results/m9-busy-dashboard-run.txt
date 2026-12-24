@@ -1,0 +1,16 @@
+PASS M9-1a 7 days opens 12 times in a row, slowest 243 ms; failures (0)
+PASS M9-1b 7 days opens for 10 people at once, slowest 564 ms; failures (0)
+PASS M9-1c 7 days: orders (700)
+PASS M9-1d 7 days: revenue (180468)
+PASS M9-1e 7 days: categories add up to revenue (180468)
+PASS M9-1f 7 days: the daily graph adds up to revenue (180468)
+PASS M9-1g 7 days: bills on each day ([100,100,100,100,100,100,100])
+PASS M9-2a 30 days opens 12 times in a row, slowest 254 ms; failures (0)
+PASS M9-2b 30 days opens for 10 people at once, slowest 524 ms; failures (0)
+PASS M9-2c 30 days: orders (3000)
+PASS M9-2d 30 days: revenue (774003)
+PASS M9-2e 30 days: categories add up to revenue (774003)
+PASS M9-2f 30 days: the daily graph adds up to revenue (774003)
+PASS M9-2g 30 days: bills on each day ([100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100])
+
+M9 done: 14 checks, 0 bugs

@@ -7,7 +7,9 @@ export function stockStatus(quantity: number): {
 }
 
 export function formatPrice(amount: number): string {
-  return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const digits = Math.abs(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  // The minus goes before the ₹, and not at all when the amount rounds to 0.
+  return `${amount < 0 && digits !== "0" ? "-" : ""}₹${digits}`;
 }
 
 /** An ISO date (YYYY-MM-DD) as "4 Oct 2026". */

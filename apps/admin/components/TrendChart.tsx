@@ -21,7 +21,7 @@ const compact = (value: number) =>
   value >= 100000
     ? `${Math.round(value / 1000) / 100}L`
     : value >= 1000
-      ? `${Math.round(value / 100) / 10}K`
+      ? `${Math.round(value / 10) / 100}K`
       : String(value);
 
 /**

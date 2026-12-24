@@ -4,6 +4,7 @@
  * rounded to two places at the same points the Sales screens round, so a total here always
  * agrees with the sales it is made of.
  */
+import { addQuantities, subtractQuantity } from "@zenzoo/pricing";
 
 export interface DateRange {
   /** Shop days, YYYY-MM-DD, both included. */
@@ -14,19 +15,26 @@ export interface DateRange {
 export interface DashboardLine {
   /** "Product" or "Product - Variant". */
   name: string;
+  /** The main category: a product in a subcategory counts under the category above it. */
   category: string;
   quantity: number;
   /** Units brought back by completed returns. */
   returned: number;
-  unitPrice: number;
-  /** The line's own discount - not its share of the bill discount. */
-  ownDiscount: number;
+  /**
+   * What the shop kept for this line: what the customer was billed for it (after every discount,
+   * GST included) less this line's share of the refunds. A sale's lines add up to exactly the
+   * sale's total less its refunds, so anything summed from lines agrees with total revenue.
+   */
+  kept: number;
+  /** GST collected on this line and not given back: owed to the government, so never profit. */
+  taxKept: number;
   /** What all `quantity` units cost to buy, from the batches they came out of. */
   cost: number;
-  /** GST inside the line's price (owed, so not profit). 0 when GST was added on top or absent. */
-  includedTax?: number;
+  /** The part of `cost` that came back with returned units, at the cost of the batches they left. */
+  returnedCost: number;
 }
 
+/** One bill, or a day's bills rolled into one entry (`orders` and `cost` say what was rolled up). */
 export interface DashboardSale {
   /** The shop day it was sold on. */
   day: string;
@@ -35,18 +43,22 @@ export interface DashboardSale {
   refunded: number;
   /** GST collected and not given back: owed to the government, so never profit. 0 if absent. */
   taxKept?: number;
-  subtotal: number;
-  /** Discounts on the lines themselves. */
-  lineDiscounts: number;
-  billDiscount: number;
+  /** How many bills this stands for. 1 if absent. */
+  orders?: number;
+  /** What the goods that stayed sold cost to buy, when it isn't in `lines`. */
+  cost?: number;
   lines: DashboardLine[];
 }
 
+/** Money spent on one day: a bill, or a stock purchase (under PURCHASES_LABEL). */
 export interface DashboardExpense {
   day: string;
   total: number;
   lines: { category: string; amount: number }[];
 }
+
+/** What stock purchases are called among the spending categories. */
+export const PURCHASES_LABEL = "Stock purchases";
 
 export const round = (value: number): number => Math.round(value * 100) / 100;
 
@@ -69,28 +81,37 @@ export function previousRange(range: DateRange): DateRange {
 
 const within = (day: string, range: DateRange) => day >= range.from && day <= range.to;
 
-const saleLineNet = (line: DashboardLine) =>
-  round(line.quantity * line.unitPrice - line.ownDiscount);
+/** Units that stayed sold, exact to three decimals (1.5 kg less 0.2 kg is 1.3, not 1.2999...). */
+const keptUnits = (line: DashboardLine) => subtractQuantity(line.quantity, line.returned);
+
+/** What the units that stayed sold cost to buy. */
+const keptCost = (line: DashboardLine) => line.cost - line.returnedCost;
 
 /** What a sale brought in once refunds are taken off. */
 const kept = (sale: DashboardSale) => round(sale.total - sale.refunded);
 
 /** What was kept after refunds, less what the goods that stayed sold cost. */
 function profitOf(sale: DashboardSale): number {
-  const cost = sale.lines.reduce(
-    (sum, line) =>
-      sum + (line.quantity > 0 ? (line.cost / line.quantity) * (line.quantity - line.returned) : 0),
-    0,
-  );
+  const cost = sale.cost ?? sale.lines.reduce((sum, line) => sum + keptCost(line), 0);
   return round(sale.total - sale.refunded - (sale.taxKept ?? 0) - cost);
+}
+
+const ordersOf = (sale: DashboardSale) => sale.orders ?? 1;
+
+/** Every line sold in the range. */
+export function linesIn(sales: DashboardSale[], range: DateRange): DashboardLine[] {
+  return sales.filter((sale) => within(sale.day, range)).flatMap((sale) => sale.lines);
 }
 
 export interface Totals {
   revenue: number;
   orders: number;
   profit: number;
+  /** Running costs: bills only. */
   expenses: number;
-  /** Profit less what was spent. */
+  /** Stock bought. Kept apart because its cost comes off profit when it sells, not when it is bought. */
+  purchases: number;
+  /** Profit less expenses. Purchases are left out, or stock would be counted twice. */
   net: number;
 }
 
@@ -98,14 +119,23 @@ export function totalsFor(
   sales: DashboardSale[],
   expenses: DashboardExpense[],
   range: DateRange,
+  purchases: DashboardExpense[] = [],
 ): Totals {
   const mine = sales.filter((sale) => within(sale.day, range));
   const revenue = round(mine.reduce((sum, sale) => sum + kept(sale), 0));
   const profit = round(mine.reduce((sum, sale) => sum + profitOf(sale), 0));
-  const spent = round(
-    expenses.filter((expense) => within(expense.day, range)).reduce((sum, e) => sum + e.total, 0),
-  );
-  return { revenue, orders: mine.length, profit, expenses: spent, net: round(profit - spent) };
+  const totalOf = (rows: DashboardExpense[]) =>
+    round(rows.filter((row) => within(row.day, range)).reduce((sum, row) => sum + row.total, 0));
+  const spent = totalOf(expenses);
+  const orders = mine.reduce((sum, sale) => sum + ordersOf(sale), 0);
+  return {
+    revenue,
+    orders,
+    profit,
+    expenses: spent,
+    purchases: totalOf(purchases),
+    net: round(profit - spent),
+  };
 }
 
 export interface DayPoint {
@@ -124,7 +154,7 @@ export function dailySeries(sales: DashboardSale[], range: DateRange): DayPoint[
     const point = byDate.get(sale.day);
     if (point) {
       point.revenue = round(point.revenue + kept(sale));
-      point.orders += 1;
+      point.orders += ordersOf(sale);
     }
   }
   return [...byDate.values()];
@@ -132,7 +162,7 @@ export function dailySeries(sales: DashboardSale[], range: DateRange): DayPoint[
 
 /**
  * What was spent each day of the range, one point per day (zero days included), in the same
- * shape as the revenue series: `revenue` carries the amount and `orders` the number of bills.
+ * shape as the revenue series: `revenue` carries the amount and `orders` the number of bills and purchases.
  */
 export function dailySpending(expenses: DashboardExpense[], range: DateRange): DayPoint[] {
   const byDate = new Map<string, DayPoint>();
@@ -155,22 +185,23 @@ export interface TopProduct {
   units: number;
 }
 
-/** Best sellers by what they brought in, after returns. */
-export function topProducts(sales: DashboardSale[], range: DateRange, limit = 6): TopProduct[] {
-  const totals = new Map<string, { revenue: number; units: number }>();
-  for (const sale of sales.filter((item) => within(item.day, range))) {
-    for (const line of sale.lines) {
-      const share = line.quantity > 0 ? (line.quantity - line.returned) / line.quantity : 0;
-      if (share <= 0) continue;
-      const entry = totals.get(line.name) ?? { revenue: 0, units: 0 };
-      entry.revenue += saleLineNet(line) * share;
-      entry.units += line.quantity - line.returned;
-      totals.set(line.name, entry);
-    }
+/**
+ * Best sellers by the money kept for them: after every discount, GST and refunds, like revenue.
+ * Goods that came back without a full refund still count for the money that was kept.
+ */
+export function topProducts(lines: DashboardLine[], limit = 6): TopProduct[] {
+  const totals = new Map<string, { value: number; units: number }>();
+  for (const line of lines) {
+    const units = keptUnits(line);
+    if (units <= 0 && line.kept === 0) continue;
+    const entry = totals.get(line.name) ?? { value: 0, units: 0 };
+    entry.value = round(entry.value + line.kept);
+    entry.units = addQuantities(entry.units, units);
+    totals.set(line.name, entry);
   }
   return [...totals.entries()]
-    .map(([label, entry]) => ({ label, value: round(entry.revenue), units: entry.units }))
-    .sort((a, b) => b.value - a.value)
+    .map(([label, entry]) => ({ label, ...entry }))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
     .slice(0, limit);
 }
 
@@ -179,31 +210,17 @@ export interface SpendingRow {
   value: number;
 }
 
-/** Spending by category (a bill has one category), biggest first. */
-export function spendingByCategory(
-  expenses: DashboardExpense[],
-  range: DateRange,
-  limit = 6,
-): SpendingRow[] {
+/** Spending by category (a bill has one category; purchases are one of their own), biggest first. */
+export function spendingByCategory(expenses: DashboardExpense[], range: DateRange): SpendingRow[] {
   const totals = new Map<string, number>();
   for (const expense of expenses.filter((item) => within(item.day, range))) {
     for (const line of expense.lines) {
       totals.set(line.category, (totals.get(line.category) ?? 0) + line.amount);
     }
   }
-  const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  const head = sorted.slice(0, limit - 1);
-  const tail = sorted.slice(limit - 1);
-  const rows = head.map(([label, value]) => ({ label, value: round(value) }));
-  // Past the limit, the small ones fold together rather than crowding the chart.
-  if (tail.length === 1) rows.push({ label: tail[0]![0], value: round(tail[0]![1]) });
-  if (tail.length > 1) {
-    rows.push({
-      label: "Everything else",
-      value: round(tail.reduce((sum, [, value]) => sum + value, 0)),
-    });
-  }
-  return rows;
+  return [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, value]) => ({ label, value: round(value) }));
 }
 
 export interface CategoryRow {
@@ -216,41 +233,34 @@ export interface CategoryRow {
 }
 
 /**
- * What each category sold, earned and made, after returns and every discount. A bill discount is
- * spread over the lines in proportion to what each was worth, so the categories add up to the
- * sales total.
+ * What each category sold, earned and made, after returns and every discount, GST included - so
+ * the categories add up to exactly the total revenue. A category whose goods all came back still
+ * shows if some of the money was kept.
  */
-export function categoryBreakdown(sales: DashboardSale[], range: DateRange): CategoryRow[] {
+export function categoryBreakdown(lines: DashboardLine[]): CategoryRow[] {
   const rows = new Map<string, { units: number; revenue: number; cost: number; tax: number }>();
-  for (const sale of sales.filter((item) => within(item.day, range))) {
-    const afterLines = sale.subtotal - sale.lineDiscounts;
-    const billFactor = afterLines > 0 ? (afterLines - sale.billDiscount) / afterLines : 1;
-    for (const line of sale.lines) {
-      const keptUnits = line.quantity - line.returned;
-      if (keptUnits <= 0 || line.quantity <= 0) continue;
-      const share = keptUnits / line.quantity;
-      const row = rows.get(line.category) ?? { units: 0, revenue: 0, cost: 0, tax: 0 };
-      row.units += keptUnits;
-      row.revenue += saleLineNet(line) * share * billFactor;
-      row.cost += (line.cost / line.quantity) * keptUnits;
-      // Worked out after every discount already, so no bill factor.
-      row.tax += (line.includedTax ?? 0) * share;
-      rows.set(line.category, row);
-    }
+  for (const line of lines) {
+    const units = keptUnits(line);
+    if (units <= 0 && line.kept === 0) continue;
+    const row = rows.get(line.category) ?? { units: 0, revenue: 0, cost: 0, tax: 0 };
+    row.units = addQuantities(row.units, units);
+    row.revenue = round(row.revenue + line.kept);
+    row.cost += keptCost(line);
+    row.tax += line.taxKept;
+    rows.set(line.category, row);
   }
   return [...rows.entries()]
     .map(([name, row]) => {
-      const revenue = round(row.revenue);
       const profit = round(row.revenue - row.tax - row.cost);
       return {
         name,
         units: row.units,
-        revenue,
+        revenue: row.revenue,
         profit,
-        margin: revenue > 0 ? Math.round((profit / revenue) * 1000) / 10 : 0,
+        margin: row.revenue > 0 ? Math.round((profit / row.revenue) * 1000) / 10 : 0,
       };
     })
-    .sort((a, b) => b.revenue - a.revenue);
+    .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name));
 }
 
 export const LOW_STOCK_AT = 10;

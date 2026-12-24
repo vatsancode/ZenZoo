@@ -27,3 +27,15 @@ export function q(value) {
   if (value === null || value === undefined) return "NULL";
   return `'${String(value).replace(/'/g, "''")}'`;
 }
+
+/**
+ * Writes rows straight into zenzoo_test, skipping triggers. Only for filling a shop with more old
+ * bills than the API could make in reasonable time (m9); everything else goes through the API.
+ */
+export function bulkWrite(sql) {
+  execFileSync(
+    "docker",
+    ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", DATABASE, "-q", "-v", "ON_ERROR_STOP=1"],
+    { input: `BEGIN; SET LOCAL session_replication_role = replica; ${sql}; COMMIT; ANALYZE;`, encoding: "utf8" },
+  );
+}

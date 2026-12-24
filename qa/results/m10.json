@@ -1,0 +1,97 @@
+[
+  {
+    "id": "M10-1",
+    "verdict": "PASS",
+    "what": "a draft has no label and isn't in Expenses ([null,0,0,null,null,null])"
+  },
+  {
+    "id": "M10-2",
+    "verdict": "PASS",
+    "what": "ordered: to pay ([\"pending\",0,1000,\"purchase\",\"pending\",1000])"
+  },
+  {
+    "id": "M10-3",
+    "verdict": "PASS",
+    "what": "400 of 1000: partly paid ([\"partly_paid\",400,600,\"purchase\",\"partly_paid\",600])"
+  },
+  {
+    "id": "M10-4",
+    "verdict": "PASS",
+    "what": "tiles: 400 moves from To pay to Paid ([400,-400,400,0])"
+  },
+  {
+    "id": "M10-5",
+    "verdict": "PASS",
+    "what": "a part paid purchase is under To pay, not Paid ([1,0])"
+  },
+  {
+    "id": "M10-6",
+    "verdict": "PASS",
+    "what": "two payments at once: fully paid ([\"paid\",1000,0,\"purchase\",\"paid\",0])"
+  },
+  {
+    "id": "M10-7",
+    "verdict": "PASS",
+    "what": "found by the account that paid it (1)"
+  },
+  {
+    "id": "M10-8",
+    "verdict": "PASS",
+    "what": "a cancelled purchase isn't in Expenses (0)"
+  },
+  {
+    "id": "M10-9",
+    "verdict": "PASS",
+    "what": "tiles match the raw rows ([2446,284501,1223,611000,1113840])"
+  },
+  {
+    "id": "M10-10",
+    "verdict": "PASS",
+    "what": "every page together: each row exactly once ([3669,3669])"
+  },
+  {
+    "id": "M10-11",
+    "verdict": "PASS",
+    "what": "newest first across both kinds (true)"
+  },
+  {
+    "id": "M10-12",
+    "verdict": "PASS",
+    "what": "bills keep their items and category for the edit form ([1,\"01a2a5f2-2775-7d26-ad97-cb3ce5b57e7a\"])"
+  },
+  {
+    "id": "M10-13",
+    "verdict": "PASS",
+    "what": "type filter ([2446,1223])"
+  },
+  {
+    "id": "M10-14",
+    "verdict": "PASS",
+    "what": "without Purchases access: bills only, in list and tiles ([2446,0,0])"
+  },
+  {
+    "id": "M10-15",
+    "verdict": "PASS",
+    "what": "asking for purchases then finds nothing (0)"
+  },
+  {
+    "id": "M10-16",
+    "verdict": "PASS",
+    "what": "first page under 500 ms, slowest of 12 was 162 ms (true)"
+  },
+  {
+    "id": "M10-17",
+    "verdict": "PASS",
+    "what": "last page under 500 ms, slowest of 12 was 145 ms (true)"
+  },
+  {
+    "id": "M10-18",
+    "verdict": "PASS",
+    "what": "search under 500 ms, slowest of 12 was 176 ms (true)"
+  },
+  {
+    "id": "M10-19",
+    "verdict": "PASS",
+    "what": "tiles under 500 ms, slowest of 12 was 153 ms (true)"
+  }
+]

@@ -296,6 +296,8 @@ model purchases {
   tax_amount        Decimal             @default(0) @db.Decimal(14, 2)
   adjustment_amount Decimal             @default(0) @db.Decimal(14, 2)
   total_amount      Decimal             @default(0) @db.Decimal(14, 2)
+  /// The sum of its purchase_payments, kept by a trigger on that table - never written by the app.
+  paid_amount       Decimal             @default(0) @db.Decimal(14, 2)
   received_at       DateTime?           @db.Timestamptz(6)
   created_at        DateTime            @default(now()) @db.Timestamptz(6)
   updated_at        DateTime            @default(now()) @db.Timestamptz(6)

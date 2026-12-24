@@ -49,6 +49,7 @@ interface SaleDto {
     billShare: string;
     /** Left out of what the Customers screens get - cost is a Sales matter. */
     cost?: string;
+    returnedCost?: string;
     lineTotal: string;
     returned: number;
     /** Left out of what the Customers screens get. */
@@ -200,6 +201,7 @@ export function toSale(dto: SaleDto): Sale {
       unitPrice: Number(line.unitPrice),
       discount: round(Number(line.discount) - Number(line.billShare)),
       unitCost: line.cost === undefined ? undefined : Number(line.cost) / line.quantity,
+      returnedCost: Number(line.returnedCost ?? 0),
       service: line.service,
       gstRate: Number(line.gstRate ?? 0),
       gstIncluded: line.gstIncluded ?? false,
@@ -258,6 +260,8 @@ export interface SalesQuery {
   to?: string;
   methods?: string[];
   accounts?: string[];
+  /** Product category names: sales with an item from any of them. */
+  categories?: string[];
   includeVoided?: boolean;
 }
 
@@ -290,6 +294,7 @@ async function salesQueryString(query: SalesQuery, extra: Record<string, string>
   if (query.to) params.set("to", query.to);
   if (query.methods?.length) params.set("methods", query.methods.join(","));
   if (query.accounts?.length) params.set("accounts", query.accounts.join(","));
+  for (const name of query.categories ?? []) params.append("category", name);
   if (query.includeVoided) params.set("includeVoided", "true");
   return params;
 }

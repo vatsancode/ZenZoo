@@ -30,6 +30,8 @@ export interface TillItemDto {
   onHand: number | null;
   /** Cost of the batch the next sale would draw from (oldest first), for the profit preview; null when none. */
   nextUnitCost: string | null;
+  /** The batches with stock left, in the order a sale draws from them. Empty for made-to-order items. */
+  batches: { quantity: number; unitCost: string }[];
 }
 
 /**
@@ -41,7 +43,7 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
   name: "listTillItems",
   kind: "read",
   description:
-    "Everything a store can ring up at the till: one row per active variant of each sellable item, with price, unit, units on hand (null for made-to-order items, which are not counted) and the cost of the next batch a sale would draw from. Get storeId from listStores. Prices and costs are decimal text in rupees. Made-to-order items marked customPrice have their price entered at the till.",
+    "Everything a store can ring up at the till: one row per active variant of each sellable item, with price, unit, units on hand (null for made-to-order items, which are not counted) the cost of the next batch a sale would draw from, and every batch with stock left (quantity and unit cost) in the order sales draw from them. Get storeId from listStores. Prices and costs are decimal text in rupees. Made-to-order items marked customPrice have their price entered at the till.",
   input: z.object({
     storeId: z.string().describe("The store's id, from listStores."),
   }),
@@ -83,7 +85,8 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
               units: { select: { code: true, allow_decimals: true } },
               inventory_batches: {
                 where: { available_quantity: { gt: 0 } },
-                orderBy: { received_at: "asc" },
+                // The same order takeStock sells in.
+                orderBy: [{ received_at: "asc" }, { id: "asc" }],
                 select: { available_quantity: true, unit_cost: true },
               },
             },
@@ -114,6 +117,10 @@ export const listTillItems = defineCapability<ListTillItemsInput, TillItemDto[]>
                 )
               : null,
             nextUnitCost: variant.inventory_batches[0]?.unit_cost.toString() ?? null,
+            batches: variant.inventory_batches.map((batch) => ({
+              quantity: toQuantity(batch.available_quantity),
+              unitCost: batch.unit_cost.toString(),
+            })),
           };
         }),
       );

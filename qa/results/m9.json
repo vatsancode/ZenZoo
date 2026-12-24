@@ -1,0 +1,72 @@
+[
+  {
+    "id": "M9-1a",
+    "verdict": "PASS",
+    "what": "7 days opens 12 times in a row, slowest 243 ms; failures (0)"
+  },
+  {
+    "id": "M9-1b",
+    "verdict": "PASS",
+    "what": "7 days opens for 10 people at once, slowest 564 ms; failures (0)"
+  },
+  {
+    "id": "M9-1c",
+    "verdict": "PASS",
+    "what": "7 days: orders (700)"
+  },
+  {
+    "id": "M9-1d",
+    "verdict": "PASS",
+    "what": "7 days: revenue (180468)"
+  },
+  {
+    "id": "M9-1e",
+    "verdict": "PASS",
+    "what": "7 days: categories add up to revenue (180468)"
+  },
+  {
+    "id": "M9-1f",
+    "verdict": "PASS",
+    "what": "7 days: the daily graph adds up to revenue (180468)"
+  },
+  {
+    "id": "M9-1g",
+    "verdict": "PASS",
+    "what": "7 days: bills on each day ([100,100,100,100,100,100,100])"
+  },
+  {
+    "id": "M9-2a",
+    "verdict": "PASS",
+    "what": "30 days opens 12 times in a row, slowest 254 ms; failures (0)"
+  },
+  {
+    "id": "M9-2b",
+    "verdict": "PASS",
+    "what": "30 days opens for 10 people at once, slowest 524 ms; failures (0)"
+  },
+  {
+    "id": "M9-2c",
+    "verdict": "PASS",
+    "what": "30 days: orders (3000)"
+  },
+  {
+    "id": "M9-2d",
+    "verdict": "PASS",
+    "what": "30 days: revenue (774003)"
+  },
+  {
+    "id": "M9-2e",
+    "verdict": "PASS",
+    "what": "30 days: categories add up to revenue (774003)"
+  },
+  {
+    "id": "M9-2f",
+    "verdict": "PASS",
+    "what": "30 days: the daily graph adds up to revenue (774003)"
+  },
+  {
+    "id": "M9-2g",
+    "verdict": "PASS",
+    "what": "30 days: bills on each day ([100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100])"
+  }
+]

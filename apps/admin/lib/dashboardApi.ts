@@ -9,8 +9,11 @@ export interface DashboardTotals {
   revenue: number;
   orders: number;
   profit: number;
+  /** Running costs: bills only. */
   expenses: number;
-  /** Profit less what was spent. */
+  /** Stock bought; not part of net, as its cost comes off profit when it sells. */
+  purchases: number;
+  /** Profit less expenses. */
   net: number;
 }
 
@@ -24,18 +27,20 @@ export interface Dashboard {
   series: DayPoint[];
   /** The stretch before, day for day, to lay over `series`. */
   previousSeries: DayPoint[];
-  /** Spending day by day, shaped like `series`: `revenue` is the amount spent, `orders` the bills. */
+  /** Spending day by day, shaped like `series`: `revenue` is the amount spent on bills and purchases, `orders` how many. */
   spendingSeries: DayPoint[];
   previousSpendingSeries: DayPoint[];
   categories: CategoryRow[];
   topProducts: { label: string; value: number; units: number }[];
   spending: { label: string; value: number }[];
+  /** Bills and purchases in the range. */
   expenseCount: number;
   lowStock: { name: string; sku: string; quantity: number }[];
   lowStockAt: number;
   toCollect: number;
   owedToVendors: number;
-  accounts: { id: string; name: string; balance: number }[];
+  /** "global" accounts belong to the whole business: every store shows the same balance. */
+  accounts: { id: string; name: string; scope: "global" | "local"; balance: number }[];
   recentSales: {
     id: string;
     number: string | null;

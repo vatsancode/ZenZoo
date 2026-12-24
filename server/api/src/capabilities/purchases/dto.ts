@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { addQuantities, subtractQuantity, toQuantity } from "../../shared/quantity";
 
 export interface PurchaseBatchDto {
@@ -26,6 +27,21 @@ export interface PurchaseItemDto {
   batches: PurchaseBatchDto[];
 }
 
+/** How far a purchase or bill has been paid. */
+export type PaymentStatus = "pending" | "partly_paid" | "paid";
+
+/** What is still to pay and the label for it. Paying more than the total still leaves 0 to pay. */
+export function paymentOf(
+  total: Prisma.Decimal,
+  paid: Prisma.Decimal,
+): { owedAmount: string; paymentStatus: PaymentStatus } {
+  const owed = Prisma.Decimal.max(total.minus(paid), 0);
+  return {
+    owedAmount: owed.toString(),
+    paymentStatus: owed.isZero() ? "paid" : paid.isZero() ? "pending" : "partly_paid",
+  };
+}
+
 export interface PurchaseDto {
   id: string;
   storeId: string;
@@ -46,6 +62,12 @@ export interface PurchaseDto {
   taxAmount: string;
   adjustmentAmount: string;
   totalAmount: string;
+  /** What has been paid to the vendor so far. */
+  paidAmount: string;
+  /** What is still to pay; "0" on a draft or cancelled purchase, where nothing is owed. */
+  owedAmount: string;
+  /** null on a draft or cancelled purchase. */
+  paymentStatus: PaymentStatus | null;
   receivedAt: string | null;
   items: PurchaseItemDto[];
 }
@@ -79,7 +101,8 @@ interface PurchaseRow {
   discount_amount: { toString(): string };
   tax_amount: { toString(): string };
   adjustment_amount: { toString(): string };
-  total_amount: { toString(): string };
+  total_amount: Prisma.Decimal;
+  paid_amount: Prisma.Decimal;
   received_at: Date | null;
   purchase_items: PurchaseItemRow[];
 }
@@ -113,6 +136,10 @@ function toPurchaseItemDto(row: PurchaseItemRow): PurchaseItemDto {
 export function toPurchaseDto(row: PurchaseRow): PurchaseDto {
   const items = row.purchase_items.map(toPurchaseItemDto);
   const status = row.status as PurchaseDto["status"];
+  const payment =
+    status === "ordered" || status === "received"
+      ? paymentOf(row.total_amount, row.paid_amount)
+      : { owedAmount: "0", paymentStatus: null };
   return {
     id: row.id,
     storeId: row.store_id,
@@ -127,6 +154,8 @@ export function toPurchaseDto(row: PurchaseRow): PurchaseDto {
     taxAmount: row.tax_amount.toString(),
     adjustmentAmount: row.adjustment_amount.toString(),
     totalAmount: row.total_amount.toString(),
+    paidAmount: row.paid_amount.toString(),
+    ...payment,
     receivedAt: row.received_at?.toISOString() ?? null,
     items,
   };
@@ -164,6 +193,7 @@ export const PURCHASE_SELECT = {
   tax_amount: true,
   adjustment_amount: true,
   total_amount: true,
+  paid_amount: true,
   received_at: true,
   purchase_items: { select: PURCHASE_ITEM_SELECT },
 } as const;

@@ -18,7 +18,10 @@ export interface CustomerSaleDto {
   total: string;
   status: SaleDto["status"];
   voidReason: string | null;
-  lines: Omit<SaleDto["lines"][number], "cost" | "lineDiscountType" | "lineDiscountValue">[];
+  lines: Omit<
+    SaleDto["lines"][number],
+    "cost" | "returnedCost" | "lineDiscountType" | "lineDiscountValue"
+  >[];
   returns: Pick<
     SaleDto["returns"][number],
     | "id"
@@ -51,7 +54,15 @@ export function toCustomerSaleDto(sale: SaleDto): CustomerSaleDto {
     total: sale.total,
     status: sale.status,
     voidReason: sale.voidReason,
-    lines: sale.lines.map(({ cost: _cost, lineDiscountType: _t, lineDiscountValue: _v, ...line }) => line),
+    lines: sale.lines.map(
+      ({
+        cost: _cost,
+        returnedCost: _returnedCost,
+        lineDiscountType: _t,
+        lineDiscountValue: _v,
+        ...line
+      }) => line,
+    ),
     returns: sale.returns.map((ret) => ({
       id: ret.id,
       number: ret.number,

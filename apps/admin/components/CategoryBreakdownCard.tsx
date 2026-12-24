@@ -2,14 +2,19 @@
 
 import { chartCategorical, useTheme } from "@zenzoo/design-tokens";
 import { Card, textStyle, useScreenSize } from "@zenzoo/ui-web";
-import { useMemo, useState } from "react";
+import { addQuantities } from "@zenzoo/pricing";
+import Link from "next/link";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { formatPrice } from "../lib/stock-display";
+import { useNavigate } from "../lib/useNavigate";
 
 /** One category: what it brought in or cost, and optionally how many units. */
 export interface CategoryAmount {
   name: string;
   amount: number;
   units?: number;
+  /** Where clicking the category goes: the list of what makes it up. */
+  href?: string;
 }
 
 const SIZE = 232;
@@ -36,6 +41,39 @@ function arc(
   const [x4, y4] = point(inner, start);
   const large = end - start > 180 ? 1 : 0;
   return `M${x1},${y1} A${outer},${outer} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${inner},${inner} 0 ${large} 0 ${x4},${y4} Z`;
+}
+
+/** A line of the list: a link when the category leads somewhere, plain otherwise. */
+function Row({
+  href,
+  onHover,
+  style,
+  children,
+}: {
+  href?: string;
+  onHover: (over: boolean) => void;
+  style: CSSProperties;
+  children: ReactNode;
+}) {
+  const shared = {
+    onPointerEnter: () => onHover(true),
+    onPointerLeave: () => onHover(false),
+  };
+  return href ? (
+    <Link
+      href={href}
+      {...shared}
+      onFocus={() => onHover(true)}
+      onBlur={() => onHover(false)}
+      style={{ ...style, textDecoration: "none" }}
+    >
+      {children}
+    </Link>
+  ) : (
+    <div {...shared} style={style}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -69,6 +107,7 @@ export default function CategoryBreakdownCard({
   const screen = useScreenSize();
   const isDesktop = screen === "desktop";
   const isMobile = screen === "mobile";
+  const router = useNavigate();
   const [hover, setHover] = useState<string | null>(null);
   const cardStyle = isMobile ? { padding: spacing[4] } : undefined;
 
@@ -77,7 +116,7 @@ export default function CategoryBreakdownCard({
   const positive = sorted.filter((row) => row.amount > 0);
   const total = positive.reduce((sum, row) => sum + row.amount, 0);
   const grandTotal = rows.reduce((sum, row) => sum + row.amount, 0);
-  const totalUnits = rows.reduce((sum, row) => sum + (row.units ?? 0), 0);
+  const totalUnits = addQuantities(...rows.map((row) => row.units ?? 0));
 
   // The first slots get a hue each; the rest are one neutral slice, still itemised in the list.
   const slices = positive.slice(0, palette.length).map((row, index) => ({
@@ -85,6 +124,7 @@ export default function CategoryBreakdownCard({
     label: row.name,
     value: row.amount,
     color: palette[index] ?? colors.inkFaint,
+    href: row.href,
   }));
   const restValue = positive.slice(palette.length).reduce((sum, row) => sum + row.amount, 0);
   if (restValue > 0) {
@@ -93,6 +133,7 @@ export default function CategoryBreakdownCard({
       label: "Everything else",
       value: restValue,
       color: colors.inkFaint,
+      href: undefined,
     });
   }
   const colorOf = (name: string) =>
@@ -205,7 +246,12 @@ export default function CategoryBreakdownCard({
                   opacity={activeKey === null || activeKey === path.key ? 1 : 0.4}
                   onPointerEnter={() => setHover(path.key)}
                   onPointerLeave={() => setHover(null)}
-                  style={{ transition: "opacity 120ms ease", cursor: "default" }}
+                  // The row beside it is a real link, so keyboards and screen readers have that.
+                  onClick={path.href ? () => router.push(path.href!) : undefined}
+                  style={{
+                    transition: "opacity 120ms ease",
+                    cursor: path.href ? "pointer" : "default",
+                  }}
                 >
                   <title>{`${path.label}: ${formatPrice(path.value)} (${path.share}%)`}</title>
                 </path>
@@ -272,10 +318,10 @@ export default function CategoryBreakdownCard({
             {sorted.map((row) => {
               const share = shareOf(row);
               return (
-                <div
+                <Row
                   key={row.name}
-                  onPointerEnter={() => setHover(row.name)}
-                  onPointerLeave={() => setHover(null)}
+                  href={row.href}
+                  onHover={(over) => setHover(over ? row.name : null)}
                   style={{
                     ...line,
                     borderTop: `1px solid ${colors.border}`,
@@ -313,16 +359,18 @@ export default function CategoryBreakdownCard({
                       {row.name}
                     </span>
                   </span>
-                  <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
-                    {row.units}
-                  </span>
+                  {showUnits ? (
+                    <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
+                      {row.units}
+                    </span>
+                  ) : null}
                   <span style={{ ...right, ...textStyle("data"), color: colors.ink }}>
                     {formatPrice(row.amount)}
                   </span>
                   <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
                     {share > 0 ? `${share}%` : "-"}
                   </span>
-                </div>
+                </Row>
               );
             })}
             <div
@@ -335,9 +383,11 @@ export default function CategoryBreakdownCard({
               }}
             >
               <span style={{ ...textStyle("bodyMedium"), color: colors.ink }}>Total</span>
-              <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
-                {totalUnits}
-              </span>
+              {showUnits ? (
+                <span style={{ ...right, ...textStyle("data"), color: colors.inkMuted }}>
+                  {totalUnits}
+                </span>
+              ) : null}
               <span style={{ ...right, ...textStyle("data"), color: colors.ink }}>
                 {formatPrice(grandTotal)}
               </span>

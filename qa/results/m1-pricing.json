@@ -1,0 +1,202 @@
+[
+  {
+    "id": "M1-A35 main 0.75xSUGAR(-15%) 1xRICE1 1xRICE5(-33.33%) 3xPENB 3xPENK(-7.5%)",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A36 main 1xRICE5(-1rs) 2xRICE1(-7.5%) 0.5xSUGAR(-7.75rs) 1xPENK 1xBIS",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A37 main 1xRICE5(-5rs) 3xNB100 1xPENB 3xBIS",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A38 main 2xPENB 2xRICE1 0.5xSUGAR 2xRICE5",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A40 main 3xPENB 3xRICE1 3xRICE5(-10rs) 1xPENK 3xNB100(-15%) bill -5rs",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A41 main 2xNB100 1xPENB(-5%) 2xRICE5 2xPENK",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A44 main 3xRICE5(-5%) 0.25xSUGAR 2xPENB",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A47 main 1xPENB(-1rs) 0.75xSUGAR 1xNB100 3xRICE5(-10%) 3xMILK bill -5rs",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A50 main 2xPENB(-7.5%) 3xRICE5 0.25xSUGAR",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A51 main 3xRICE5 3xPENB",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A52 main 3xPENK 1xRICE1(-12.5%) 2xRICE5(-7.5%) 1.5xSUGAR 1xBIS(-12.5%)",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A54 main 2xRICE1 1.5xSUGAR 3xRICE5(-20rs) 2xBIS(-7.75rs) 3xMILK(-5%)",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A57 main 1xNB100(-10%) 3xRICE5(-15%) 0.25xSUGAR(-10%) 2xPENB bill -1rs",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A58 main 1xRICE1(-12.5%) 2xRICE5",
+    "verdict": "PASS",
+    "what": "sale refused, not enough stock: Rice - 5 kg is out of stock."
+  },
+  {
+    "id": "M1-A",
+    "verdict": "INFO",
+    "what": "80 random bills: 80 previews matched the rules line by line; 66 saved with mixed payments"
+  },
+  {
+    "id": "M1-STOCK",
+    "verdict": "PASS",
+    "what": "stock checked for every item after the random sales"
+  },
+  {
+    "id": "M1-MONEY main@global",
+    "verdict": "PASS",
+    "what": "account moved by 4660.67 as expected"
+  },
+  {
+    "id": "M1-MONEY cash-drawer@main",
+    "verdict": "PASS",
+    "what": "account moved by 4946.97 as expected"
+  },
+  {
+    "id": "M1-MONEY cash-drawer@branch",
+    "verdict": "PASS",
+    "what": "account moved by 1537.52 as expected"
+  },
+  {
+    "id": "M1-MONEY qa-bank@global",
+    "verdict": "PASS",
+    "what": "account moved by 0.00 as expected"
+  },
+  {
+    "id": "M1-CREDIT 4e4564",
+    "verdict": "PASS",
+    "what": "customer owes the pay-later part (\"1606.32\")"
+  },
+  {
+    "id": "M1-CREDIT b310dc",
+    "verdict": "PASS",
+    "what": "customer owes the pay-later part (\"1995.29\")"
+  },
+  {
+    "id": "M1-CREDIT b6b710",
+    "verdict": "PASS",
+    "what": "customer owes the pay-later part (\"502.57\")"
+  },
+  {
+    "id": "M1-B1a",
+    "verdict": "PASS",
+    "what": "Rice 60 + 5% on top pays 63.00 ([\"63.00\",\"3.00\"])"
+  },
+  {
+    "id": "M1-B1b",
+    "verdict": "PASS",
+    "what": "Notebook 40 with 12% included pays 40.00, tax inside 4.28 ([\"40.00\",\"4.28\"])"
+  },
+  {
+    "id": "M1-B2",
+    "verdict": "PASS",
+    "what": "100% bill discount saves a ₹0 sale with no payments ([201,\"0.00\"])"
+  },
+  {
+    "id": "M1-B3",
+    "verdict": "PASS",
+    "what": "₹50 off a ₹10 pen takes only ₹10; milk still 30 ([\"10.00\",\"0.00\",\"30.00\"])"
+  },
+  {
+    "id": "M1-B4",
+    "verdict": "PASS",
+    "what": "150% off refused: The Milk discount can't be more than 100%."
+  },
+  {
+    "id": "M1-B5",
+    "verdict": "PASS",
+    "what": "negative discount refused: The Milk discount isn't a valid number."
+  },
+  {
+    "id": "M1-B6",
+    "verdict": "PASS",
+    "what": "1.5 pens refused: Pen - Blue: pcs is counted in whole numbers."
+  },
+  {
+    "id": "M1-B7a",
+    "verdict": "PASS",
+    "what": "quantity 0 refused: Pen - Blue: Enter a quantity above 0."
+  },
+  {
+    "id": "M1-B7b",
+    "verdict": "PASS",
+    "what": "quantity -1 refused: Pen - Blue: Enter a quantity above 0."
+  },
+  {
+    "id": "M1-B8",
+    "verdict": "PASS",
+    "what": "wrong expected total refused and nothing saved ([409,0])"
+  },
+  {
+    "id": "M1-B9",
+    "verdict": "PASS",
+    "what": "payments short of the total refused (true)"
+  },
+  {
+    "id": "M1-B9b",
+    "verdict": "PASS",
+    "what": "payments over the total refused (change is not a payment) (true)"
+  },
+  {
+    "id": "M1-B10",
+    "verdict": "PASS",
+    "what": "same sale sent 3 times (2 at once) saves once, stock down by 2 once ([true,1,2])"
+  },
+  {
+    "id": "M1-B11a",
+    "verdict": "PASS",
+    "what": "0.001 kg sugar priced per rules (\"0.05\")"
+  },
+  {
+    "id": "M1-B11b",
+    "verdict": "INFO",
+    "what": "1.2555 kg (4 decimals): 400 Sugar: Use at most 3 decimal places."
+  },
+  {
+    "id": "M1-B12",
+    "verdict": "PASS",
+    "what": "Branch item refused on a Main bill (true)"
+  },
+  {
+    "id": "M1-B13",
+    "verdict": "PASS",
+    "what": "same item on two lines priced per line (\"34.22\")"
+  }
+]

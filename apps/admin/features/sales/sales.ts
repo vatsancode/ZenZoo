@@ -16,6 +16,12 @@ import type { Unit } from "../stocks/stocks";
 
 export type DiscountType = "amount" | "percent";
 
+/** Units left in one batch, and what each cost to buy. */
+export interface StockBatch {
+  quantity: number;
+  unitCost: number;
+}
+
 /** A line in the cart as the cashier edits it: the discount stays a string while being typed. */
 export interface CartLine {
   sku: string;
@@ -30,6 +36,8 @@ export interface CartLine {
   stock: number;
   /** What one unit cost to buy. Undefined when no purchase price is recorded. */
   unitCost?: number;
+  /** The batches in stock, in the order a sale draws from them. */
+  batches?: StockBatch[];
   /** 0 or unset while the store's GST is off. */
   gstRate?: number;
   gstIncluded?: boolean;
@@ -69,6 +77,8 @@ export interface SaleLine {
   discount: number;
   /** What one unit cost to buy, when it was recorded. */
   unitCost?: number;
+  /** What the units brought back cost, at the cost of the batches they were sold from. */
+  returnedCost?: number;
   /** How many of these the customer has brought back. */
   returned?: number;
   /** A catalogue item (service) rather than stock. */
@@ -273,21 +283,35 @@ function makeProfit(revenue: number, cost: number, known: boolean): Profit {
   };
 }
 
+/**
+ * What a cart line's units will cost, drawn batch by batch the way the sale takes them, so the
+ * preview agrees with the saved sale. Units past what is in stock count at the last batch's cost.
+ */
+export function cartLineCost(line: CartLine): number {
+  let left = line.quantity;
+  let cost = 0;
+  let unitCost = line.unitCost ?? 0;
+  for (const batch of line.batches ?? []) {
+    if (left <= 0) break;
+    const taken = Math.min(batch.quantity, left);
+    unitCost = batch.unitCost;
+    cost += round(taken * unitCost);
+    left = subtractQuantity(left, taken);
+  }
+  return round(cost + left * unitCost);
+}
+
 /** Profit on one line, after that line's own discount. */
 export function lineProfit(line: CartLine): Profit {
   // GST collected belongs to the government, not the shop.
   const priced = priceCart({ lines: [lineInput(line)] }).lines[0]!;
-  return makeProfit(
-    toRupees(priced.taxable),
-    (line.unitCost ?? 0) * line.quantity,
-    line.unitCost !== undefined,
-  );
+  return makeProfit(toRupees(priced.taxable), cartLineCost(line), line.unitCost !== undefined);
 }
 
 /** Profit on the whole sale, after every discount including the one on the bill. */
 export function saleProfit(lines: CartLine[], billTyped: string, billType: DiscountType): Profit {
   const { total, tax } = cartTotals(lines, billTyped, billType);
-  const cost = lines.reduce((sum, line) => sum + (line.unitCost ?? 0) * line.quantity, 0);
+  const cost = lines.reduce((sum, line) => sum + cartLineCost(line), 0);
   return makeProfit(
     total - tax,
     cost,
@@ -307,6 +331,7 @@ export interface SellableUnit {
   stock: number;
   unit: Unit;
   unitCost?: number;
+  batches?: StockBatch[];
   gstRate: number;
   gstIncluded: boolean;
   /** A catalogue item (a service or the like), not stock. */
@@ -335,6 +360,10 @@ export function tillUnits(items: TillItem[]): SellableUnit[] {
       unit: item.unit,
       // No goods were bought for a made-to-order item, so the whole price is profit.
       unitCost: service ? 0 : item.nextUnitCost === null ? undefined : Number(item.nextUnitCost),
+      batches: item.batches.map((batch) => ({
+        quantity: batch.quantity,
+        unitCost: Number(batch.unitCost),
+      })),
       service,
       customPrice: item.customPrice,
       gstRate: Number(item.gstRate),
@@ -382,7 +411,7 @@ export function saleProfitOf(sale: Sale): Profit {
   // A cancelled sale never happened: no revenue and no cost.
   if (sale.voided) return makeProfit(0, 0, true);
   const cost = sale.lines.reduce(
-    (sum, line) => sum + (line.unitCost ?? 0) * (line.quantity - (line.returned ?? 0)),
+    (sum, line) => sum + (line.unitCost ?? 0) * line.quantity - (line.returnedCost ?? 0),
     0,
   );
   return makeProfit(

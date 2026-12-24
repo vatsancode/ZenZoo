@@ -88,7 +88,11 @@ export function usePosSale() {
 
   /** Fresh prices and stock from the server. */
   async function loadItems(): Promise<SellableUnit[]> {
-    const fresh = tillUnits(await listTillItems());
+    // Only whole numbers can be sold for now, so a part left over (0.56 g) doesn't count as stock.
+    const fresh = tillUnits(await listTillItems()).map((unit) => ({
+      ...unit,
+      stock: Math.floor(unit.stock),
+    }));
     setUnits(fresh);
     setUnitsState("ready");
     return fresh;
@@ -140,10 +144,10 @@ export function usePosSale() {
           name: unit.name,
           unit: unit.unit,
           unitPrice: unit.price,
-          // Less than a whole one may be all that is left of something weighed.
-          quantity: unit.service ? 1 : Math.min(1, unit.stock),
+          quantity: 1,
           stock: unit.stock,
           unitCost: unit.unitCost,
+          batches: unit.batches,
           gstRate: unit.gstRate,
           gstIncluded: unit.gstIncluded,
           service: unit.service,
@@ -214,6 +218,8 @@ export function usePosSale() {
                 ...line,
                 unitPrice: line.customPrice ? line.unitPrice : unit.price,
                 stock: unit.stock,
+                unitCost: unit.unitCost,
+                batches: unit.batches,
                 gstRate: unit.gstRate,
                 gstIncluded: unit.gstIncluded,
                 quantity: capped > 0 ? capped : 1,

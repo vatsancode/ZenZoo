@@ -141,7 +141,7 @@ export const listPurchases = defineCapability<ListPurchasesInput, PurchasesPageD
   name: "listPurchases",
   kind: "read",
   description:
-    "List the stock purchases made at one store, newest purchase date first, one page at a time (pageSize up to 50; total says how many match, so ask for the next page while there are more). Each has its supplierId and supplierName, reference (invoice) number, purchase date, status (draft, ordered, received or cancelled), whether it was fully received, its subtotal, discount, tax, adjustment and total, and its items (variant, quantity, unit cost, line total and how much has arrived). Narrow it with q (invoice number, vendor name or a status such as partially received), supplierId or variantId. Get storeId from listStores. Money amounts are decimal text in rupees.",
+    "List the stock purchases made at one store, newest purchase date first, one page at a time (pageSize up to 50; total says how many match, so ask for the next page while there are more). Each has its supplierId and supplierName, reference (invoice) number, purchase date, status (draft, ordered, received or cancelled), whether it was fully received, its subtotal, discount, tax, adjustment and total, how much has been paid (paidAmount), is still owed (owedAmount) and its paymentStatus (pending, partly_paid or paid; null for drafts and cancelled ones), and its items (variant, quantity, unit cost, line total and how much has arrived). Narrow it with q (invoice number, vendor name or a status such as partially received), supplierId or variantId. Get storeId from listStores. Money amounts are decimal text in rupees.",
   input: z.object({
     storeId: z.string().describe("The store's id, from listStores."),
     q: z

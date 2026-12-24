@@ -23,6 +23,8 @@ export interface TillItem {
   /** null for made-to-order items, which aren't counted. */
   onHand: number | null;
   nextUnitCost: string | null;
+  /** The batches with stock left, in the order a sale draws from them. */
+  batches: { quantity: number; unitCost: string }[];
 }
 
 /** The real catalogue, one row per variant, with stock on hand - requires "pos:view". */

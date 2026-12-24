@@ -4,6 +4,7 @@ import { accountLabel } from "../../lib/payment-options";
 import { formatDate, formatPrice } from "../../lib/stock-display";
 import { ensureStoreId } from "../../lib/storeContext";
 import { apiFetch } from "../../lib/apiFetch";
+import type { PaymentStatus } from "../../lib/paymentStatus";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -39,6 +40,28 @@ export interface Expense {
   lines: ExpenseLine[];
   total: number;
 }
+
+/** A stock purchase in the Expenses list. It is only shown here: it is changed and paid on its own page. */
+export interface PurchaseRow {
+  type: "purchase";
+  id: string;
+  /** ISO date, YYYY-MM-DD: the purchase date. */
+  date: string;
+  /** The vendor. */
+  payee: string;
+  /** The invoice number, if there is one. */
+  reference?: string;
+  total: number;
+  owed: number;
+  paymentStatus: PaymentStatus;
+}
+
+export interface BillRow extends Expense {
+  type: "bill";
+}
+
+/** A row of the Expenses list. */
+export type ExpenseRow = BillRow | PurchaseRow;
 
 export interface ExpenseLineInput {
   description: string;
@@ -97,6 +120,31 @@ function toExpense(response: ExpenseResponse): Expense {
   };
 }
 
+interface PurchaseRowResponse {
+  type: "purchase";
+  id: string;
+  date: string;
+  payee: string;
+  reference: string | null;
+  total: string;
+  owedAmount: string;
+  paymentStatus: PaymentStatus;
+}
+
+function toRow(response: (ExpenseResponse & { type: "bill" }) | PurchaseRowResponse): ExpenseRow {
+  if (response.type === "bill") return { type: "bill", ...toExpense(response) };
+  return {
+    type: "purchase",
+    id: response.id,
+    date: response.date,
+    payee: response.payee,
+    reference: response.reference ?? undefined,
+    total: Number(response.total),
+    owed: Number(response.owedAmount),
+    paymentStatus: response.paymentStatus,
+  };
+}
+
 async function parseError(response: Response): Promise<string> {
   try {
     const data = (await response.json()) as { error?: string };
@@ -109,6 +157,8 @@ async function parseError(response: Response): Promise<string> {
 /** What the list is narrowed to. Categories and accounts are ids. */
 export interface ExpenseQuery {
   q?: string;
+  /** Only bills, or only stock purchases; both when left out. */
+  type?: "bill" | "purchase";
   status?: "pending" | "paid";
   from?: string;
   to?: string;
@@ -117,24 +167,28 @@ export interface ExpenseQuery {
 }
 
 export interface ExpensesPage {
-  items: Expense[];
-  /** How many bills match, across every page. */
+  items: ExpenseRow[];
+  /** How many bills and purchases match, across every page. */
   total: number;
   /** The page the server sent (asking past the end gets the last one). */
   page: number;
   pageSize: number;
 }
 
-/** The tiles above the list, over every matching bill. */
+/** The tiles above the list, over every matching bill and purchase. */
 export interface ExpensesSummary {
-  /** Paid bills dated in the period. */
+  /** Paid on bills and purchases dated in the period: paidBills + paidPurchases. */
   paid: number;
-  /** Every unpaid bill, whatever the dates. */
+  paidBills: number;
+  paidPurchases: number;
+  /** Everything unpaid, whatever the dates. */
   toPay: number;
   toPayBills: number;
+  toPayPurchases: number;
   overdueBills: number;
   bills: number;
   items: number;
+  purchases: number;
   biggestCategory: { name: string; spent: number } | null;
 }
 
@@ -145,6 +199,7 @@ async function expenseQueryString(query: ExpenseQuery, extra: Record<string, str
     ...extra,
   });
   if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.type) params.set("type", query.type);
   if (query.status) params.set("status", query.status);
   if (query.from) params.set("from", query.from);
   if (query.to) params.set("to", query.to);
@@ -162,7 +217,7 @@ async function readExpenses<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** One page of the store's bills, newest first - requires "expenses:view". */
+/** One page of the store's bills and purchases, newest first - requires "expenses:view". */
 export async function listExpensesPage(
   query: ExpenseQuery,
   page: number,
@@ -174,15 +229,15 @@ export async function listExpensesPage(
     pageSize: String(pageSize),
   });
   const data = await readExpenses<{
-    items: ExpenseResponse[];
+    items: Parameters<typeof toRow>[0][];
     total: number;
     page: number;
     pageSize: number;
   }>(`/expenses?${params}`, signal);
-  return { ...data, items: data.items.map(toExpense) };
+  return { ...data, items: data.items.map(toRow) };
 }
 
-/** The tiles over every bill the query matches - requires "expenses:view". */
+/** The tiles over everything the query matches - requires "expenses:view". */
 export async function getExpensesSummary(
   query: ExpenseQuery,
   signal?: AbortSignal,
@@ -190,16 +245,22 @@ export async function getExpensesSummary(
   const params = await expenseQueryString(query);
   const data = await readExpenses<{
     paid: string;
+    paidBills: string;
+    paidPurchases: string;
     toPay: string;
     toPayBills: number;
+    toPayPurchases: number;
     overdueBills: number;
     bills: number;
     items: number;
+    purchases: number;
     biggestCategory: { name: string; spent: string } | null;
   }>(`/expenses/summary?${params}`, signal);
   return {
     ...data,
     paid: Number(data.paid),
+    paidBills: Number(data.paidBills),
+    paidPurchases: Number(data.paidPurchases),
     toPay: Number(data.toPay),
     biggestCategory: data.biggestCategory
       ? { name: data.biggestCategory.name, spent: Number(data.biggestCategory.spent) }

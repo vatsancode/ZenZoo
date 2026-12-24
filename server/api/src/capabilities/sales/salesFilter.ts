@@ -21,6 +21,8 @@ export interface SalesFilterInput {
   methods?: string[];
   /** Money received into one of these accounts. */
   accounts?: string[];
+  /** Sales with an item from one of these main categories or their subcategories, by the main one's name, as the dashboard groups them. */
+  categories?: string[];
   /** Cancelled sales too: the Sales list shows them struck out. */
   includeVoided?: boolean;
   /** The shop's time zone (an IANA name like Asia/Kolkata), for what "a day" means. Defaults to UTC. */
@@ -107,6 +109,8 @@ export function salesWhere(tenantId: string, input: SalesFilterInput) {
   const methods = (input.methods ?? []).filter((m) => m !== "");
   const accounts = (input.accounts ?? []).filter((a) => a !== "");
 
+  const categories = (input.categories ?? []).filter((name) => name !== "");
+
   const and: object[] = [];
   if (q) {
     // Prisma passes % and _ through to LIKE as wildcards, so they are escaped to mean themselves.
@@ -133,6 +137,29 @@ export function salesWhere(tenantId: string, input: SalesFilterInput) {
     and.push({ sale_payments: { some: { payment_methods: { is: { code: { in: methods } } } } } });
   if (accounts.length > 0)
     and.push({ sale_payments: { some: { payment_account_id: { in: accounts } } } });
+  if (categories.length > 0)
+    and.push({
+      sale_items: {
+        some: {
+          variants: {
+            is: {
+              sellables: {
+                is: {
+                  categories: {
+                    is: {
+                      OR: [
+                        { parent_id: null, name: { in: categories } },
+                        { parent: { is: { name: { in: categories } } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
 
   return {
     tenant_id: tenantId,
@@ -183,12 +210,9 @@ export class SalesSummer {
     const refund = sale.returns.reduce((sum, ret) => sum + toPaise(ret.refundAmount), 0);
     const refundTax = sale.returns.reduce((sum, ret) => sum + toPaise(ret.refundTax), 0);
     const total = toPaise(sale.total);
-    // Cost of what stayed sold: each line's cost in the share of units not brought back.
+    // Cost of what stayed sold: each line's cost less the cost that came back with its returns.
     const cost = sale.lines.reduce(
-      (sum, line) =>
-        line.quantity > 0
-          ? sum + (toPaise(line.cost) * (line.quantity - line.returned)) / line.quantity
-          : sum,
+      (sum, line) => sum + toPaise(line.cost) - toPaise(line.returnedCost),
       0,
     );
     this.revenue += total - refund;

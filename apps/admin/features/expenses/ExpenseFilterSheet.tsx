@@ -7,6 +7,8 @@ import { datePresets } from "../../lib/date-ranges";
 import FormField from "../../components/FormField";
 
 export interface ExpenseFilters {
+  /** Only bills, or only stock purchases; "" means both. */
+  type: "" | "bill" | "purchase";
   /** Categories to show; empty means every category. */
   categories: string[];
   /** Accounts the money was paid from to show; empty means every account. */
@@ -17,6 +19,7 @@ export interface ExpenseFilters {
 }
 
 export const NO_EXPENSE_FILTERS: ExpenseFilters = {
+  type: "",
   categories: [],
   accounts: [],
   from: "",
@@ -30,16 +33,19 @@ interface ExpenseFilterSheetProps {
   categories: string[];
   /** The accounts a bill can have been paid from. */
   accounts: { value: string; label: string }[];
+  /** Whether purchases are in the list at all: they need access to Purchases. */
+  hasPurchases: boolean;
   onClose: () => void;
   onApply: (filters: ExpenseFilters) => void;
 }
 
-/** The expense filters in a side panel: the timeline, the categories, and the account paid from. */
+/** The expense filters in a side panel: the timeline, bills or purchases, categories, and the account paid from. */
 export default function ExpenseFilterSheet({
   open,
   filters,
   categories,
   accounts,
+  hasPurchases,
   onClose,
   onApply,
 }: ExpenseFilterSheetProps) {
@@ -132,6 +138,30 @@ export default function ExpenseFilterSheet({
           </div>
         </div>
 
+        {hasPurchases ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
+            <div style={{ ...textStyle("headline"), color: colors.ink }}>Show</div>
+            <Chips
+              aria-label="Bills or purchases"
+              options={[
+                { value: "", label: "All" },
+                { value: "bill", label: "Bills" },
+                { value: "purchase", label: "Purchases" },
+              ]}
+              value={draft.type}
+              columns={3}
+              onChange={(next) =>
+                setDraft((current) => ({
+                  ...current,
+                  type: next as ExpenseFilters["type"],
+                  // Purchases have no category, so the two together would find nothing.
+                  categories: next === "purchase" ? [] : current.categories,
+                }))
+              }
+            />
+          </div>
+        ) : null}
+
         <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
           <div style={{ ...textStyle("headline"), color: colors.ink }}>Category</div>
           <MultiChips
@@ -139,12 +169,20 @@ export default function ExpenseFilterSheet({
             options={categories.map((name) => ({ value: name, label: name }))}
             value={draft.categories}
             columns={2}
-            onChange={(next) => setDraft((current) => ({ ...current, categories: next }))}
+            onChange={(next) =>
+              setDraft((current) => ({
+                ...current,
+                categories: next,
+                type: next.length > 0 && current.type === "purchase" ? "" : current.type,
+              }))
+            }
           />
           <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
             {draft.categories.length === 0
               ? "Showing every category."
-              : "Pick as many as you like."}
+              : hasPurchases
+                ? "Purchases have no category, so only bills are shown."
+                : "Pick as many as you like."}
           </div>
         </div>
 

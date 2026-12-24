@@ -24,6 +24,7 @@ Not in production yet, so existing dev expense data may be deleted; only new bil
 | 5 | Expenses page on server paging (This year default, address, page 1 on any filter change) | Browser: paging, filters, Back keeps the place | 4 | Built, not committed |
 | 6 | Lighter reload after saving (lists load once; save reloads the page and totals; clear message) | Browser: save, pay, delete | 5 | Built, not committed |
 | 7 | Claude connector: paged expenses and a totals tool | Connector check | 4 | Built, not committed |
+| 8 | Stock purchases beside bills on the Expenses page, and a payment label on the Purchases list | Browser: a purchase row opens the purchase; `qa/flows/m10-expenses-purchases.mjs` | 4, 5 | Built, not committed |
 
 ## Notes
 
@@ -31,3 +32,4 @@ Not in production yet, so existing dev expense data may be deleted; only new bil
 - After a migration, restart the API server: it keeps the old database layout loaded.
 - Chunk 4: `GET /expenses?page=..` (paged) and `GET /expenses/summary`, both with q, status, from, to, categories, accounts (category and account ids, comma lists) and timeZone. Claude gets the paged `listExpenses` and `getExpensesSummary`. The temporary all-bills route was removed in chunk 5: `GET /expenses` is always paged.
 - Chunk 5: the address holds `q`, `status`, `from`/`to` (left out for This year; `dates=all` for every date), `category` (names, repeated), `accounts` (ids), `page` and `size`.
+- Chunk 8: migration `20261224000000_purchase_paid_amount` keeps `purchases.paid_amount`, added to by a trigger on each payment. `GET /expenses` and `/expenses/summary` read bills and ordered or received purchases together (`moneyOutSql`); each row has `type` (bill or purchase), `paidAmount`, `owedAmount` and `paymentStatus`. Purchases are never copied into expenses, and stay out of the dashboard's `expenses` and `net`: their cost counts in profit when the stock sells. The dashboard's Expenses tab shows them beside bills (`totals.purchases`, and "Stock purchases" in spending by category). Paid goes by the purchase date, as it does by the bill date. A role without Purchases access sees bills only. Cancelled purchases are left out even if money was paid on them.
