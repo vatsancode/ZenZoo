@@ -37,7 +37,9 @@ config.resolver.blockList = [
 // Workspace packages (e.g. design-tokens) carry their own React 19 copy for the
 // admin app. The POS app runs React 18.3.1, and two React copies in one bundle
 // break rendering, so react/react-dom always resolve from apps/pos itself.
-const pinnedFromApp = new Set(["react", "react-dom"]);
+// react-native too: a second copy (from ui-native) takes over touch and typing
+// events the first time it is used, and the app crashes.
+const pinnedFromApp = new Set(["react", "react-dom", "react-native"]);
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const root = moduleName.split("/")[0];
   if (pinnedFromApp.has(root)) {
