@@ -1,12 +1,15 @@
 /** A pretend ZenZoo server: one owner PIN, and a list of the sales it has saved. */
 export const server = {
   online: true,
+  /** The connection opens but no answer ever comes, as on bad Wi-Fi. */
+  hanging: false,
   /** What an answer looks like when the server itself is in trouble. */
   failing: false,
   /** The till has been switched off in Admin, or its keys have run out. */
   tillRefused: false,
   pin: "4826",
   pinSetAt: "2026-12-01T00:00:00.000Z",
+  milkPrice: 3000,
   sales: new Map<string, unknown>(),
   calls: [] as string[],
 };
@@ -18,6 +21,11 @@ globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
   const path = new URL(input).pathname;
   if (!server.online) throw new TypeError("Network request failed");
   server.calls.push(path);
+  if (server.hanging) {
+    return new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new Error("Aborted")));
+    });
+  }
   if (server.failing) return json(503, { error: "Temporary problem, please try again." });
   if (server.tillRefused) return json(401, { error: "This till has been switched off." });
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, never>) : {};
@@ -35,6 +43,23 @@ globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
       });
     case "/pos/till-pin":
       return json(200, { pinSetAt: server.pinSetAt });
+    case "/pos/sync/catalogue": {
+      const updatedAt = "2026-12-25T00:00:00.000000Z";
+      const milk = { id: "milk", name: "Milk", enabled: true, updatedAt };
+      return json(200, {
+        items: [{ ...milk, categoryId: "dairy", kind: "product", pricing: "fixed", forSale: true }],
+        variants: [
+          { ...milk, id: "milk-1", itemId: "milk", sku: "890", pricePaise: server.milkPrice },
+        ],
+        categories: [{ id: "dairy", name: "Dairy", parentId: null, updatedAt }],
+        next: { items: `${updatedAt}|milk`, variants: `${updatedAt}|milk-1` },
+        hasMore: false,
+      });
+    }
+    case "/pos/sync/customers":
+      return json(200, { customers: [], next: "", hasMore: false });
+    case "/pos/sync/payment-methods":
+      return json(200, { methods: [] });
     case "/pos/sales/batch": {
       const sales = body.sales as unknown as { id: string; receiptNumber: string }[];
       return json(200, {

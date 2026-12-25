@@ -20,6 +20,12 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 const RENEW_BEFORE_MS = 60_000;
 
 /**
+ * How long any other request may take, unless it asks for longer. React Native never gives up by
+ * itself, and one request left waiting would hold up every later sync of its kind.
+ */
+const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
  * A renewal with no answer by now is given up on, so a dead Wi-Fi can't hold up everything waiting
  * for it. The server takes a repeat with the same token as a retry if its answer was lost.
  */
@@ -92,21 +98,23 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
   }
 }
 
-async function send(path: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
-  const controller = timeoutMs === undefined ? null : new AbortController();
+async function send(
+  path: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
   let timedOut = false;
-  const timer = controller
-    ? setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs)
-    : null;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
-    return await fetch(`${API_URL}${path}`, controller ? { ...init, signal: controller.signal } : init);
+    return await fetch(`${API_URL}${path}`, { ...init, signal: controller.signal });
   } catch {
     throw timedOut ? new TimeoutError() : new NetworkError();
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 
@@ -154,7 +162,10 @@ function renew(): Promise<DeviceSession> {
 
     if (response.status === 401) {
       await endPairing(
-        await errorMessage(response, "This till has been switched off. Ask admin to pair it again."),
+        await errorMessage(
+          response,
+          "This till has been switched off. Ask admin to pair it again.",
+        ),
       );
       throw new ApiError("This till needs to be paired.", 401);
     }

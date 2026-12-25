@@ -1,7 +1,7 @@
 # Till crash test: findings
 
 Tested on 25 Dec 2026 against `b901511`, to answer one question: **what could break or crash in a real shop?**
-No product code was changed. **Fixed so far:** 3 and 6. Tick each one when it's fixed and checked, and write the commit beside it.
+No product code was changed. **Fixed so far:** 3, 5 and 6. Tick each one when it's fixed and checked, and write the commit beside it.
 
 **In short:** completed sales are very safe, but don't put the app in a real shop until the 6 main problems are fixed.
 
@@ -13,7 +13,7 @@ No product code was changed. **Fixed so far:** 3 and 6. Tick each one when it's 
 | 2 | [ ] | One screen error takes down the whole app | Blank screen, open bills lost | Seen, by forcing an error |
 | 3 | [x] | Several tills jam the server | Slow uploads, Admin sales fail | Seen, and the fix tried |
 | 4 | [ ] | A till unpairs itself | "This till has been switched off" | Seen, by forcing the bad moment |
-| 5 | [ ] | Menu and price updates silently stop | Old prices until the app restarts | Seen |
+| 5 | [x] | Menu and price updates silently stop | Old prices until the app restarts | Seen |
 | 6 | [x] | Fake QR orders show on every till | Orders from tables that don't exist | Seen |
 | 7–15 | [ ] | Smaller problems | See below | See below |
 
@@ -63,8 +63,8 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 ### 5. Menu and price updates silently stop
 - **Example:** The Wi-Fi hangs for a moment at 10 am. At 11 you change milk from ₹30 to ₹32 in Admin, but the till keeps charging ₹30 until the app is restarted.
 - **Why:** The till asked for updates, never got a reply, and has no "give up and try again" limit.
-- **Where:** `apiGet`, `apiPut` and `apiPostPublic` (`apps/pos/services/api/client.ts:228`, `:237`, `:114`) pass no timeout, and React Native has none by default. The `running` flag then never clears in `catalogueSync.ts:49`, `customerSync.ts:21` and `paymentMethodSync.ts:18` (all in `apps/pos/services/sync/`).
-- **Fix:** One default timeout for every request. Sales upload already has one (60 seconds) and is fine.
+- **Where:** `apiGet`, `apiPut` and `apiPostPublic` (`apps/pos/services/api/client.ts`) passed no timeout, and React Native has none by default. The `running` flag then never cleared in `catalogueSync.ts:49`, `customerSync.ts:21` and `paymentMethodSync.ts:18` (all in `apps/pos/services/sync/`).
+- **Fixed 25 Dec 2026:** every request now gives up after 15 seconds unless it asks for longer, so the next check a minute later works. Pairing gives up too, and says it can't reach the server. Sales upload keeps its own 60 seconds. `apps/pos/test/hungConnection.test.ts` guards it. Needs the next app version; not yet tried on a tablet.
 
 ### 6. Fake QR orders show on every till
 - **Example:** A new shop opens the app and sees orders from "Table 4", "Table 7" and "Table 2". Tapping one opens an empty bill.
