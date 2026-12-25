@@ -40,7 +40,8 @@ jobs:
       - run: pnpm --filter @zenzoo/api test
 
   build:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # API_URL is the on switch: until that repository variable is set, only the checks run.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.API_URL != ''
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
