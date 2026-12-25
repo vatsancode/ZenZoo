@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { getPairedTill } from "../services/api/deviceSession";
 
+export { ScreenError as ErrorBoundary } from "../components/ErrorScreen";
+
 /**
  * The till's front door. An unpaired till goes straight to pairing; a paired one goes straight to
  * staff sign-in, because selling needs a signed-in person.

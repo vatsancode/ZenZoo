@@ -25,6 +25,8 @@ import ScreenArea from "../components/ScreenArea";
 import { PosToastProvider } from "../components/Toast";
 import { loadPrinterSettings } from "../features/printer/printerStore";
 
+export { AppError as ErrorBoundary } from "../components/ErrorScreen";
+
 export default function RootLayout() {
   const router = useRouter();
   // A till's screen never goes dark while the app is open.

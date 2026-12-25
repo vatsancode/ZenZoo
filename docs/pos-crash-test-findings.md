@@ -33,7 +33,9 @@ No product code was changed. **Fixed so far:** 3, 4, 5, 6 and 16. Tick each one 
 - **Why:** Nothing contains the error to that one part, and unfinished bills are only held in temporary memory. Nobody is told it happened either.
 - **Where:** `apps/pos/app/_layout.tsx` has no `ErrorBoundary`. Open bills live only in `useState` (`apps/pos/features/billing/usePosBills.ts:121`). There is no crash reporting.
 - **Fix:** Add a "Something went wrong, tap to continue" screen, save open bills on the tablet (item 4 of [pos-mvp-checklist.md](pos-mvp-checklist.md)), and add crash reporting such as Sentry.
-- **Part fixed 26 Dec 2026:** open bills are saved on the tablet at every change and come back after the app is closed, until they are paid or voided. Bills can also be named ("Table 4"). Guarded by `apps/pos/test/openBills.test.ts`; needs the next app version; not yet tried on a tablet. **Still open:** the error screen and crash reporting.
+- **Part fixed 26 Dec 2026:** open bills are saved on the tablet at every change and come back after the app is closed, until they are paid or voided. Bills can also be named ("Table 4"). Guarded by `apps/pos/test/openBills.test.ts`; needs the next app version; not yet tried on a tablet.
+- **Part fixed 26 Dec 2026:** a screen that fails is replaced by "Something went wrong" with Continue, which goes back to billing without a PIN; if it fails again within 10 seconds, Restart app is offered (`apps/pos/components/ErrorScreen.tsx`; a new route in `app/` should export it as `ErrorBoundary`). Checked in a browser with forced errors, not yet on a tablet. It only catches errors while a screen is drawn, not in a button tap or background work.
+- **Still open:** crash reporting.
 - **Note:** Normal use never caused this in testing. The error was forced.
 
 ### 3. Several tills jam the server
