@@ -88,7 +88,8 @@ async function pair(req: Request, res: Response): Promise<void> {
  * POST /pos/token/refresh  { refreshToken }
  * Swaps a refresh token for a new pair. 401 means the till must be paired again: the token is
  * unknown or expired, the device was switched off, or an old refresh token came back late, which
- * means a copy was taken - the database then switches the whole device off.
+ * means a copy was taken - the database then switches the whole device off. One that comes back
+ * within a minute of the swap is taken for the till's own delayed request: 503, nothing changes.
  */
 async function refresh(req: Request, res: Response): Promise<void> {
   res.set("Cache-Control", "no-store");
@@ -112,6 +113,11 @@ async function refresh(req: Request, res: Response): Promise<void> {
   const row = rows[0];
   if (!row) {
     res.status(401).json({ error: NEEDS_PAIRING });
+    return;
+  }
+  if (row.outcome === "late") {
+    // Not a 401: that would make a till forget its pairing.
+    res.status(503).json({ error: "Temporary problem, please try again." });
     return;
   }
   if (row.outcome !== "ok") {
