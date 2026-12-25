@@ -112,8 +112,11 @@ export function qrOrderTotal(order: QrOrder): Paise {
  * The till's open bills and incoming QR orders. Several bills can be open at once; one is
  * active and shown in the cart. The fields of the active bill are flattened onto the result
  * so the cart can read `lines`, `priced`, `toPay` directly.
+ *
+ * With `noNewBills` set (offline too long, or the PIN has changed) a bill that already has items
+ * works as usual and can be paid, but nothing starts a new one.
  */
-export function usePosBills() {
+export function usePosBills(noNewBills = false) {
   const counter = useRef(1);
   const [bills, setBills] = useState<PosBill[]>(() => [emptyBill(1)]);
   const [activeId, setActiveId] = useState("bill-1");
@@ -154,10 +157,14 @@ export function usePosBills() {
     setBills((current) => current.map((bill) => (bill.id === active.id ? change(bill) : bill)));
   }
 
-  /** Adds one of the picked variant, or of the item's only variant when none was picked. */
-  function add(item: MenuItem, picked?: MenuVariant) {
+  /**
+   * Adds one of the picked variant, or of the item's only variant when none was picked. Returns
+   * false when it would start a new bill and none may be started.
+   */
+  function add(item: MenuItem, picked?: MenuVariant): boolean {
+    if (noNewBills && active.lines.length === 0) return false;
     const variant = picked ?? onlyVariant(item);
-    if (!variant || variant.disabled) return;
+    if (!variant || variant.disabled) return true;
     updateActive((bill) => {
       const existing = bill.lines.find(
         (line) => line.itemId === item.id && line.variantId === variant.id,
@@ -186,6 +193,7 @@ export function usePosBills() {
         ],
       };
     });
+    return true;
   }
 
   function setQuantity(id: string, quantity: number) {
@@ -261,6 +269,7 @@ export function usePosBills() {
   }
 
   function newBill() {
+    if (noNewBills) return;
     // Already on a blank counter bill: reuse it instead of piling up empty ones.
     if (active.source === "counter" && active.lines.length === 0) return;
     counter.current += 1;
@@ -281,7 +290,7 @@ export function usePosBills() {
       return;
     }
     const order = qrOrders.find((candidate) => candidate.id === orderId);
-    if (!order) return;
+    if (!order || noNewBills) return;
     const bill = billFromQrOrder(order);
     const replaceBlank = active.source === "counter" && active.lines.length === 0;
     setBills((current) => [...current.filter((b) => !(replaceBlank && b.id === active.id)), bill]);

@@ -1,6 +1,7 @@
 import { useTheme } from "@zenzoo/design-tokens";
-import { textStyle } from "@zenzoo/ui-native";
-import { useState } from "react";
+import { textStyle, useToast } from "@zenzoo/ui-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import SideMenu from "../../components/SideMenu";
 import { useScreen } from "../../components/useScreen";
@@ -8,8 +9,12 @@ import CameraScanner from "./CameraScanner";
 import CartPanel from "./CartPanel";
 import MenuPanel from "./MenuPanel";
 import OrderChips from "./OrderChips";
+import type { MenuItem, MenuVariant } from "./menu";
 import { formatRupees } from "./money";
 import PaymentDialog from "../payment/PaymentDialog";
+import { signOutForNewPin } from "../staff-sign-in/staffService";
+import TillNotice from "../till-status/TillNotice";
+import { useTillStatus } from "../till-status/useTillStatus";
 import { usePosBills } from "./usePosBills";
 import { useScan } from "./useScan";
 
@@ -25,12 +30,35 @@ export default function BillingScreen() {
   const cartWidth = short
     ? Math.max(MIN_CART_WIDTH, Math.min(CART_WIDTH, Math.round(width * 0.4)))
     : CART_WIDTH;
-  const bill = usePosBills();
+  const router = useRouter();
+  const toast = useToast();
+  const till = useTillStatus();
+  const bill = usePosBills(till.noNewBills !== null);
   const [cartOpen, setCartOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
-  const scan = useScan(bill.add);
+  const scan = useScan(addItem);
+
+  // The PIN was changed: asked for once no open bill is left, so nobody waits at the counter for it.
+  const askNow = till.pinNeeded && !paying && bill.bills.every((open) => open.lines.length === 0);
+  useFocusEffect(
+    useCallback(() => {
+      if (!askNow) return;
+      signOutForNewPin();
+      router.replace("/sign-in");
+    }, [askNow, router]),
+  );
+
+  function sayWhyNot() {
+    if (till.noNewBills) toast.show(till.noNewBills, { tone: "error" });
+  }
+
+  function addItem(item: MenuItem, variant?: MenuVariant): boolean {
+    const allowed = bill.add(item, variant);
+    if (!allowed) sayWhyNot();
+    return allowed;
+  }
 
   function quantityInCart(itemId: string, variantId?: string) {
     return bill.lines
@@ -49,11 +77,16 @@ export default function BillingScreen() {
   }
 
   function handleNewBill() {
+    sayWhyNot();
     bill.newBill();
     setCartOpen(false);
   }
 
   function handleOpenQrOrder(orderId: string) {
+    if (till.noNewBills) {
+      sayWhyNot();
+      return;
+    }
     bill.openQrOrder(orderId);
     setCartOpen(true);
   }
@@ -72,10 +105,15 @@ export default function BillingScreen() {
         onSwitch={bill.switchBill}
         onOpenQr={handleOpenQrOrder}
       />
+      {till.notice ? (
+        <View style={{ paddingHorizontal: spacing[4], paddingTop: spacing[3] }}>
+          <TillNotice />
+        </View>
+      ) : null}
       <MenuPanel
         width={sideBySide ? width - cartWidth : width}
         quantityInCart={quantityInCart}
-        onAdd={bill.add}
+        onAdd={addItem}
         onCode={(code) => scan(code, { quiet: true })}
         onCamera={() => setCameraOpen(true)}
       />

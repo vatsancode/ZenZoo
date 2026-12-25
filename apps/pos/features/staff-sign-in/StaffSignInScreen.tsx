@@ -4,10 +4,20 @@ import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useScreen } from "../../components/useScreen";
+import TillNotice from "../till-status/TillNotice";
 import PinPad from "./PinPad";
 import { PIN_LENGTH, signInWithPin } from "./staffService";
 
-/** Sign in with a PIN alone - the PIN says who is billing. The server counts the wrong tries. */
+/** "45 seconds", "5 minutes", "4 min 10 s". */
+function waitText(seconds: number): string {
+  if (seconds < 60) return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (rest > 0) return `${minutes} min ${rest} s`;
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+/** Sign in with a PIN alone - the PIN says who is billing. Works offline too, after the first time. */
 export default function StaffSignInScreen() {
   const { colors, spacing } = useTheme();
   const { short } = useScreen();
@@ -15,7 +25,7 @@ export default function StaffSignInScreen() {
   const [pin, setPin] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Seconds left on a lock the server put on this till after too many wrong PINs.
+  // Seconds left on this till's lock after too many wrong PINs.
   const [lockedFor, setLockedFor] = useState(0);
 
   const locked = lockedFor > 0;
@@ -79,6 +89,7 @@ export default function StaffSignInScreen() {
             <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
               Enter your {PIN_LENGTH}-digit PIN.
             </Text>
+            <TillNotice />
           </View>
         }
         message={
@@ -87,8 +98,7 @@ export default function StaffSignInScreen() {
               style={[textStyle("callout"), { color: colors.danger, textAlign: "center" }]}
               accessibilityRole="alert"
             >
-              Too many wrong tries. Try again in {lockedFor}{" "}
-              {lockedFor === 1 ? "second" : "seconds"}.
+              Too many wrong tries. Try again in {waitText(lockedFor)}.
             </Text>
           ) : error ? (
             <Text

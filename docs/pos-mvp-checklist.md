@@ -70,12 +70,14 @@ Status as of 4 Dec 2026. The order of work to finish the native POS (apps/pos) f
 **Decide:** do bills survive sign-out (owner only for now, so probably yes)?
 
 ### 5. Signing in offline (chunk 13)
-- [ ] The owner's PIN check works with no connection after one online sign-in.
-- [ ] Wrong-PIN lockout offline.
-- [ ] A changed or removed PIN reaches the till when it's next online.
-- [ ] Fix while there: parallel requests getting past the server's PIN lockout.
+**Built 25 Dec 2026**, with the 24-hour warning and 72-hour stop: [pos-step-f-logic.md](pos-step-f-logic.md).
+- [x] The owner's PIN check works with no connection after one online sign-in.
+- [x] Wrong-PIN lockout offline.
+- [x] A changed or removed PIN reaches the till when it's next online.
+- [x] Fix while there: parallel requests getting past the server's PIN lockout.
+- [ ] **You:** try it on the tablet (section 7 of the logic file).
 
-**Decide:** how long an offline sign-in is trusted.
+**Decided:** an offline sign-in is trusted for 72 hours.
 
 ### 6. Day close
 - [ ] On the till: close the day or shift, count the cash, see expected cash (cash received minus change, from the Sales totals), record the difference.
@@ -89,7 +91,7 @@ Status as of 4 Dec 2026. The order of work to finish the native POS (apps/pos) f
 ## Later (not MVP)
 
 - Server hosted online with HTTPS and backups (planned separately).
-- Offline limits and unsent-sale warnings (chunk 14): research first.
+- Unsent-sale warnings (rest of chunk 14; the offline time limit is done): research first.
 - A PIN for each staff member, switching cashier, auto-lock.
 - Returns and cancellations on the till (chunk 16); pay later and store credit (chunk 12); held payment for the next bill.
 - Adding a customer at the till; custom-priced and weighed items; QR table orders; switching variants on or off from the till.

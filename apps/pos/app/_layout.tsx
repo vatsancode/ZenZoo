@@ -16,6 +16,8 @@ import { Stack, useRouter } from "expo-router";
 import { useKeepAwake } from "expo-keep-awake";
 import { useEffect } from "react";
 import { onPairingEnded } from "../services/api/client";
+import { startContactWatch } from "../services/connection/contact";
+import { startSessionKeeper } from "../services/sync/sessionKeeper";
 import { startSalesUpload } from "../services/sync/salesUpload";
 import { prepareHistory } from "../services/local-db/salesHistory";
 import { refreshCatalogueState } from "../services/catalogue/catalogueRepo";
@@ -42,6 +44,11 @@ export default function RootLayout() {
     // Sales saved before the Sales screen read the database get their list columns, and uploaded
     // sales past 90 days leave the tablet (at most once a day).
     prepareHistory().catch((error) => console.error("[sales] history upkeep failed:", error));
+  }, []);
+  // How long the till has been offline, and the quiet sign-in once the server is back.
+  useEffect(() => {
+    startContactWatch();
+    startSessionKeeper();
   }, []);
   // If admin switches this till off, the next request finds out and the till returns to pairing.
   useEffect(() => onPairingEnded(() => router.replace("/pair")), [router]);

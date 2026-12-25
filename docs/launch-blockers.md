@@ -21,7 +21,7 @@ Found 22 Dec 2026 by reading the code. Nothing here was run against a large data
 | # | Done | Problem | Where | Decision / fix |
 |---|---|---|---|---|
 | 5 | [ ] | **Admin sign-in has no lockout or rate limit.** Passwords can be guessed forever. Only the till PIN and the Claude connector are limited. | `server/api/src/app.ts` (`/auth/sign-in`) | |
-| 6 | [ ] | **Till PIN lockout is kept in server memory.** A restart clears it; it breaks with more than one server. | `server/api/src/pos/tillSignIn.ts:27` | |
+| 6 | [x] | **Till PIN lockout is kept in server memory.** A restart clears it; it breaks with more than one server. | `server/api/src/pos/tillSignIn.ts` | Fixed 25 Dec: counted on the till's row in the database, before the PIN is checked. |
 | 7 | [ ] | **Login cookie has no `secure` flag.** Needs `secure` on HTTPS. If admin and API are on different sites it also needs `sameSite: none`, or sign-in silently fails. | `server/api/src/app.ts:297` | |
 | 8 | [ ] | **Allowed web address and API address default to `localhost`.** A missing setting fails silently instead of loudly. | `app.ts` (`FRONTEND_ORIGIN`, `POS_ORIGINS`); admin `NEXT_PUBLIC_API_URL` | |
 

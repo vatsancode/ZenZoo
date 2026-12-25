@@ -1,4 +1,5 @@
 import { ApiError, NetworkError, apiPostPublic } from "../../services/api/client";
+import { forgetOfflinePin } from "../../services/api/offlinePin";
 import { signOut } from "../../services/api/tillSession";
 import { prepareCatalogueForStore } from "../../services/catalogue/catalogueRepo";
 import { prepareCustomersForStore } from "../../services/customers/customerRepo";
@@ -48,6 +49,7 @@ export async function pairTill(code: string): Promise<PairResult> {
     // A new pairing numbers its receipts under a new prefix and needs a new sign-in. Saved sales
     // are never touched.
     await forgetReceiptPrefix();
+    await forgetOfflinePin();
     signOut();
     await saveSession({
       till,

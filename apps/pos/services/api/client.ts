@@ -10,12 +10,20 @@
  * paired.
  */
 
+import { noteServerAnswered } from "../connection/contact";
 import { clearSession, loadSession, saveSession, type DeviceSession } from "./deviceSession";
+import { forgetOfflinePin } from "./offlinePin";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
 
 /** Renew a little early so a request doesn't leave with a token about to die. */
 const RENEW_BEFORE_MS = 60_000;
+
+/**
+ * A renewal with no answer by now is given up on, so a dead Wi-Fi can't hold up everything waiting
+ * for it. The server takes a repeat with the same token as a retry if its answer was lost.
+ */
+const RENEW_TIMEOUT_MS = 20_000;
 
 export class ApiError extends Error {
   constructor(
@@ -68,6 +76,7 @@ export function takePairingEndedNotice(): string | null {
 
 async function endPairing(notice: string): Promise<void> {
   await clearSession();
+  await forgetOfflinePin();
   endedNotice = notice;
   endedListeners.forEach((listener) => listener());
 }
@@ -133,11 +142,15 @@ function renew(): Promise<DeviceSession> {
 
     // A network failure here propagates as NetworkError and keeps the pairing: an offline till
     // must stay paired and try again later.
-    const response = await send("/pos/token/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refreshToken: session.refreshToken }),
-    });
+    const response = await send(
+      "/pos/token/refresh",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: session.refreshToken }),
+      },
+      RENEW_TIMEOUT_MS,
+    );
 
     if (response.status === 401) {
       await endPairing(
@@ -205,12 +218,19 @@ async function isSignInRequired(response: Response): Promise<boolean> {
   }
 }
 
+/** The body of a good answer. Only a readable one proves it was our server, not a log-in page. */
+async function answerFrom<T>(response: Response): Promise<T> {
+  const data = (await response.json()) as T;
+  noteServerAnswered();
+  return data;
+}
+
 export async function apiGet<T>(path: string, headers?: Record<string, string>): Promise<T> {
   const response = await authed(path, { headers });
   if (!response.ok) {
     throw new ApiError(await errorMessage(response, `GET ${path} failed`), response.status);
   }
-  return (await response.json()) as T;
+  return answerFrom<T>(response);
 }
 
 /** PUT for the calls that need the signed-in person too: pass their till-session header. */
@@ -227,7 +247,7 @@ export async function apiPut<T>(
   if (!response.ok) {
     throw new ApiError(await errorMessage(response, `PUT ${path} failed`), response.status);
   }
-  return (await response.json()) as T;
+  return answerFrom<T>(response);
 }
 
 export async function apiPost<T>(
@@ -252,5 +272,5 @@ export async function apiPost<T>(
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
     );
   }
-  return (await response.json()) as T;
+  return answerFrom<T>(response);
 }

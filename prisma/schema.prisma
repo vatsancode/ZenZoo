@@ -1102,6 +1102,9 @@ model pos_devices {
   pos_device_tokens        pos_device_tokens[]
   /// What this pairing's receipt numbers start with ("T3"). Set by a database trigger, never by app code.
   receipt_prefix           String?             @db.VarChar(10)
+  /// Till PIN tries since the last right one, counted before each PIN is checked. At the limit pin_locked_until is set.
+  pin_wrong_tries          Int                 @default(0)
+  pin_locked_until         DateTime?           @db.Timestamptz(6)
   stores                   stores              @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_store_fk")
   tenant_memberships       tenant_memberships  @relation(fields: [tenant_id, created_by_membership_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_created_by_fk")
   tenants                  tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_tenant_id_fkey")
