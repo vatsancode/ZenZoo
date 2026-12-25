@@ -1,7 +1,7 @@
 # Till crash test: findings
 
 Tested on 25 Dec 2026 against `b901511`, to answer one question: **what could break or crash in a real shop?**
-No product code was changed. **Fixed so far:** 3, 5 and 6. Tick each one when it's fixed and checked, and write the commit beside it.
+No product code was changed. **Fixed so far:** 3, 4, 5 and 6. Tick each one when it's fixed and checked, and write the commit beside it.
 
 **In short:** completed sales are very safe, but don't put the app in a real shop until the 6 main problems are fixed.
 
@@ -12,10 +12,10 @@ No product code was changed. **Fixed so far:** 3, 5 and 6. Tick each one when it
 | 1 | [ ] | A printer problem freezes the till | The next sale hangs on Complete | Read in the code and simulated. Check on the tablet |
 | 2 | [ ] | One screen error takes down the whole app | Blank screen, open bills lost | Seen, by forcing an error |
 | 3 | [x] | Several tills jam the server | Slow uploads, Admin sales fail | Seen, and the fix tried |
-| 4 | [ ] | A till unpairs itself | "This till has been switched off" | Seen, by forcing the bad moment |
+| 4 | [x] | A till unpairs itself | "This till has been switched off" | Seen, by forcing the bad moment |
 | 5 | [x] | Menu and price updates silently stop | Old prices until the app restarts | Seen |
 | 6 | [x] | Fake QR orders show on every till | Orders from tables that don't exist | Seen |
-| 7–15 | [ ] | Smaller problems | See below | See below |
+| 7–16 | [ ] | Smaller problems | See below | See below |
 
 ---
 
@@ -56,8 +56,9 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 ### 4. A till unpairs itself
 - **Example:** The app freezes, so the cashier force-closes it at an unlucky moment. On reopening it says "This till has been switched off", and nobody can sell until an admin pairs it again. Unsent sales stay safe.
 - **Why:** The till regularly swaps its old key for a new one, and starts using the new one before storing it. If it closes in between, it comes back with the old key, and the server treats that key as stolen.
-- **Where:** `apps/pos/services/api/deviceSession.ts:45`. `saveSession` sets `cached` before `writeSecret` finishes, although its comment says the opposite. The server's `rotate_pos_refresh_token` then revokes the till.
-- **Fix:** Store the new key first, then start using it.
+- **Where:** `saveSession` in `apps/pos/services/api/deviceSession.ts` set `cached` before `writeSecret` finished, although its comment said the opposite. The server's `rotate_pos_refresh_token` then revokes the till.
+- **Fixed 25 Dec 2026:** the new key is stored first, and only then used. A failed save is tried 3 times; if it still fails, the till keeps its old key and its queued work, and tries to save the same new key later. `apps/pos/test/keySwap.test.ts` guards it. Against the real server, with the app killed during swaps, two old tills unpaired after 2 and 3 kills; three fixed tills survived 68. Needs the next app version; not yet tried on a tablet.
+- **Still open:** a rarer cause of the same message, problem 16.
 - **Note:** Rare, but problem 1 makes it likelier, because a frozen till gets force-closed.
 
 ### 5. Menu and price updates silently stop
@@ -87,6 +88,7 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 | 13 | [ ] | **A sale that never uploads, with no reason shown.** Happens with a broken emoji in a note, or a sale from a newer app than the server knows. | Server till-sale check; the till retries forever | Refuse it with a reason, so it shows as needing attention | Seen |
 | 14 | [ ] | **Broken requests get "server unavailable"** (503) instead of "bad request" (400), so real faults are harder to spot. | `server/api/src/pos/` | Return 400 | Seen |
 | 15 | [ ] | **Unencrypted connections are allowed**, and app updates without reinstalling look unfinished. | `apps/pos/app.json`: `usesCleartextTraffic` is on, and there is no `updates` address | Turn it off once the server has HTTPS; run `eas update:configure` | Read in the code |
+| 16 | [ ] | **A late message unpairs a till.** The app asks for a new key and is closed; it reopens and gets one; then the first request, held up on the network, reaches the server, which takes it for a stolen key. Rare: it happened once, on very bad test internet. | `rotate_pos_refresh_token` in `prisma/migrations/20261119000000_pos_device_auth` | For about a minute after a swap, refuse the old key without switching the till off. A security rule, so decide first | Seen, on old and new code |
 
 ---
 
@@ -110,5 +112,5 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 1. **Quick, high impact:** 6 (demo orders), 3 (server jam), 5 (time limits), 4 (store the key first).
 2. **Crash safety:** 2 (error screen, saved open bills, crash reporting).
 3. **Printer:** 1, then test on the tablet. 8 fits here too.
-4. **The rest:** 7 and 9 to 15.
+4. **The rest:** 7 and 9 to 16.
 5. **Keep it fixed:** add these tests to the project. The scripts used here were temporary and are not in the repo.

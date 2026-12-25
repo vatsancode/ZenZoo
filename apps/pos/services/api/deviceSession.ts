@@ -31,6 +31,8 @@ let loaded = false;
 export async function loadSession(): Promise<DeviceSession | null> {
   if (!loaded) {
     const raw = await readSecret(SESSION_KEY);
+    // A session saved while this was reading is newer than what was read.
+    if (loaded) return cached;
     try {
       cached = raw ? (JSON.parse(raw) as DeviceSession) : null;
     } catch {
@@ -41,11 +43,28 @@ export async function loadSession(): Promise<DeviceSession | null> {
   return cached;
 }
 
-/** Saved before the new tokens are used, so a crash can't leave the till holding dead ones. */
+const SAVE_TRIES = 3;
+const SAVE_RETRY_MS = 200;
+
+/**
+ * Saves new tokens on the tablet, and only then lets them be used. In the other order, a crash
+ * between the two leaves the till with old tokens after its new ones were used, which the server
+ * takes for theft: it switches the till off. If saving keeps failing this throws, and the till
+ * carries on with the tokens it had.
+ */
 export async function saveSession(session: DeviceSession): Promise<void> {
+  const value = JSON.stringify(session);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await writeSecret(SESSION_KEY, value);
+      break;
+    } catch (error) {
+      if (attempt === SAVE_TRIES) throw error;
+      await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_MS));
+    }
+  }
   cached = session;
   loaded = true;
-  await writeSecret(SESSION_KEY, JSON.stringify(session));
 }
 
 export async function clearSession(): Promise<void> {

@@ -143,10 +143,34 @@ interface RefreshResponse {
 // like theft), so everything waiting on a renewal shares this one.
 let renewing: Promise<DeviceSession> | null = null;
 
+// New tokens the tablet's storage refused, and the refresh token they replace. Saving is tried again
+// with these: asking the server for more each time would run into its limit, which every till on the
+// shop's Wi-Fi shares.
+let unsaved: { replaces: string; session: DeviceSession } | null = null;
+
+/** Tokens may only be used once they are on the tablet (see saveSession). */
+async function keep(session: DeviceSession, replaces: string): Promise<DeviceSession> {
+  unsaved = { replaces, session };
+  try {
+    await saveSession(session);
+  } catch (error) {
+    // The storage is in trouble, not the pairing. A 503 makes every caller keep its work and try
+    // later.
+    console.error("[api] could not save this till's new sign-in keys:", error);
+    throw new ApiError("This till couldn't save its sign-in. Trying again soon.", 503);
+  }
+  unsaved = null;
+  return session;
+}
+
 function renew(): Promise<DeviceSession> {
   renewing ??= (async () => {
     const session = await loadSession();
     if (!session) throw new ApiError("This till needs to be paired.", 401);
+
+    if (unsaved?.replaces === session.refreshToken) {
+      return keep(unsaved.session, unsaved.replaces);
+    }
 
     // A network failure here propagates as NetworkError and keeps the pairing: an offline till
     // must stay paired and try again later.
@@ -180,8 +204,7 @@ function renew(): Promise<DeviceSession> {
       refreshToken: next.refreshToken,
       accessExpiresAt: new Date(Date.now() + next.expiresIn * 1000).toISOString(),
     };
-    await saveSession(updated);
-    return updated;
+    return keep(updated, session.refreshToken);
   })().finally(() => {
     renewing = null;
   });
