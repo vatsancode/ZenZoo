@@ -63,11 +63,12 @@ Status as of 4 Dec 2026. The order of work to finish the native POS (apps/pos) f
 **Decide:** which printer models to support first; whether the logo prints.
 
 ### 4. Keeping open bills after a restart (chunk 6)
-- [ ] Open bills saved on the tablet as they change and restored on start.
-- [ ] Prices re-checked on restore (the price-change rule: never keep the old price).
-- [ ] Removed when paid or voided; QR bills too.
+- [x] Open bills saved on the tablet as they change and restored on start (26 Dec 2026).
+- [x] Prices re-checked on restore (the price-change rule: never keep the old price).
+- [x] Removed when paid or voided; QR bills too.
+- [x] A bill can be named, such as "Table 4".
 
-**Decide:** do bills survive sign-out (owner only for now, so probably yes)?
+**Decided:** bills survive sign-out.
 
 ### 5. Signing in offline (chunk 13)
 **Built 25 Dec 2026**, with the 24-hour warning and 72-hour stop: [pos-step-f-logic.md](pos-step-f-logic.md).

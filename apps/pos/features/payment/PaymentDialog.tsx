@@ -48,7 +48,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   // Side by side on a tablet, and on a phone held sideways (where everything is also tighter).
   const { sideBySide: wide, short, phone } = useScreen();
   const payment = usePayment(bill.toPay);
-  const sale = useCompleteSale(bill.lines.length);
+  const sale = useCompleteSale(bill.active.id, bill.lines.length);
   const [done, setDone] = useState<CompletedSale | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(CONFIRMATION_SECONDS);
 
@@ -208,7 +208,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
     <View style={{ flex: wide ? 1 : undefined, minHeight: 0, gap: spacing[3] }}>
       {/* A short screen names the bill in the popup's title instead. */}
       {short ? null : (
-        <Text style={[textStyle("title2"), { color: colors.ink }]}>{bill.active.label}</Text>
+        <Text style={[textStyle("title2"), { color: colors.ink }]}>{bill.label}</Text>
       )}
 
       <View
@@ -378,7 +378,7 @@ export default function PaymentDialog({ bill, onBack, onDone }: PaymentDialogPro
   // Closing is ignored while the sale is being saved.
   return (
     <DialogShell
-      title={short ? `Payment · ${bill.active.label}` : "Payment"}
+      title={short ? `Payment · ${bill.label}` : "Payment"}
       closeLabel="Close"
       onClose={() => {
         if (!sale.saving) onBack();

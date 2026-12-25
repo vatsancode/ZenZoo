@@ -1,4 +1,5 @@
 import { getDb, writeOne, writeTransaction } from "./database";
+import { markBillPaid } from "./openBills";
 import { takeReceiptNumber } from "./receiptCounter";
 import { writeSaleColumns } from "./salesHistory";
 
@@ -59,12 +60,14 @@ function changed(): void {
  * queues it for upload, all in ONE local transaction - so there is never a receipt number without a
  * sale, or a sale that will not be uploaded. `build` gets the receipt number and returns the whole
  * sale. Saving an id that is already saved changes nothing and returns that sale, so a retry can
- * never make a second one. Nothing here touches the network.
+ * never make a second one. The open bill it was made from is closed with it. Nothing here touches
+ * the network.
  */
 export async function saveSaleOffline<T extends SavableSale>(input: {
   id: string;
   prefix: string;
   build: (receiptNumber: string) => T;
+  openBillId?: string;
 }): Promise<T> {
   let saved: T | undefined;
   let added = false;
@@ -99,6 +102,7 @@ export async function saveSaleOffline<T extends SavableSale>(input: {
       new Date().toISOString(),
       sale.storeId,
     );
+    if (input.openBillId) await markBillPaid(txn, input.openBillId, sale.storeId);
     saved = sale;
     added = true;
   });

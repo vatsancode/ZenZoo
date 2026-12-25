@@ -25,7 +25,7 @@ const NOT_SAVED = "The sale was not saved. Try again.";
  * One payment screen makes at most one sale: its id is made on the first try and reused after a
  * failure, so trying again can never save it twice.
  */
-export function useCompleteSale(lineCount: number) {
+export function useCompleteSale(billId: string, lineCount: number) {
   // undefined while it is being read.
   const [prefix, setPrefix] = useState<string | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
@@ -76,6 +76,7 @@ export function useCompleteSale(lineCount: number) {
         id,
         prefix,
         build: (receiptNumber) => buildSaleRecord(draft, receiptNumber),
+        openBillId: billId,
       });
       // Saved. The server hears about it shortly; the cashier never waits for that.
       wakeUploader();

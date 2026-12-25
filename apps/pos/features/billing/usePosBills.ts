@@ -1,50 +1,20 @@
 import { parseTypedDiscount, priceCart, type Paise } from "@zenzoo/pricing";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useCatalogueState } from "../catalogue/catalogueStore";
+import {
+  billLabel,
+  emptyBill,
+  isBlank,
+  MAX_BILL_NAME,
+  newId,
+  type BillLine,
+  type DiscountKind,
+  type PosBill,
+} from "./bill";
 import { checkLine, type LineIssue } from "./lineCheck";
 import { findMenuItem, type MenuItem, type MenuVariant } from "./menu";
 import type { QrOrder, QrOrderLine } from "./qrOrders";
-
-export interface BillLine {
-  id: string;
-  itemId: string;
-  /** The exact variant sold - every item has at least one. */
-  variantId: string;
-  name: string;
-  unitPrice: Paise;
-  quantity: number;
-  note: string;
-}
-
-export type DiscountKind = "amount" | "percent";
-
-export interface PosBill {
-  id: string;
-  label: string;
-  source: "counter" | "qr";
-  /** Set when this bill came from a QR order. */
-  qrOrderId?: string;
-  lines: BillLine[];
-  discountText: string;
-  discountKind: DiscountKind;
-}
-
-let lineSeq = 0;
-function lineId(itemId: string) {
-  lineSeq += 1;
-  return `${itemId}-${lineSeq}`;
-}
-
-function emptyBill(number: number): PosBill {
-  return {
-    id: `bill-${number}`,
-    label: `Bill ${number}`,
-    source: "counter",
-    lines: [],
-    discountText: "",
-    discountKind: "percent",
-  };
-}
+import { keepBillsSaved, type SavedBills } from "./savedBills";
 
 /** The variant meant when none is named: the item's only one. With several there is no guessing. */
 function onlyVariant(item: MenuItem): MenuVariant | undefined {
@@ -73,7 +43,7 @@ function billFromQrOrder(order: QrOrder): PosBill {
     if (!found) continue;
     const { item, variant } = found;
     lines.push({
-      id: lineId(item.id),
+      id: newId(),
       itemId: item.id,
       variantId: variant.id,
       name: lineName(item, variant),
@@ -84,7 +54,9 @@ function billFromQrOrder(order: QrOrder): PosBill {
   }
   return {
     id: `bill-${order.id}`,
-    label: `QR · ${order.table}`,
+    number: 0,
+    name: "",
+    defaultLabel: `QR · ${order.table}`,
     source: "qr",
     qrOrderId: order.id,
     lines,
@@ -115,11 +87,18 @@ export function qrOrderTotal(order: QrOrder): Paise {
  *
  * With `noNewBills` set (offline too long, or the PIN has changed) a bill that already has items
  * works as usual and can be paid, but nothing starts a new one.
+ *
+ * It starts from the bills `saved` on the tablet and saves every change there, so open bills are
+ * still there after the app is closed.
  */
-export function usePosBills(noNewBills = false) {
-  const counter = useRef(1);
-  const [bills, setBills] = useState<PosBill[]>(() => [emptyBill(1)]);
-  const [activeId, setActiveId] = useState("bill-1");
+export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewBills = false) {
+  const [bills, setBills] = useState<PosBill[]>(() =>
+    saved.bills.length > 0 ? saved.bills : [emptyBill(1)],
+  );
+  const counter = useRef(Math.max(...bills.map((bill) => bill.number)));
+  const [activeId, setActiveId] = useState(
+    () => (bills.find((bill) => bill.id === saved.activeId) ?? bills[bills.length - 1]!).id,
+  );
   const [qrOrders, setQrOrders] = useState<QrOrder[]>([]);
   // The line just deleted, so a slip of the finger can be undone. Only shown on its own bill.
   const [lastRemoved, setLastRemoved] = useState<{
@@ -128,7 +107,15 @@ export function usePosBills(noNewBills = false) {
     index: number;
   } | null>(null);
 
-  const active = bills.find((bill) => bill.id === activeId) ?? bills[0] ?? emptyBill(1);
+  const [keeper] = useState(() => {
+    const created = keepBillsSaved(saved.storeId, onSaveProblem);
+    created.startFrom(saved.bills);
+    return created;
+  });
+  useEffect(() => keeper.save(bills, activeId), [keeper, bills, activeId]);
+  useEffect(() => keeper.stop, [keeper]);
+
+  const active = bills.find((bill) => bill.id === activeId) ?? bills[0]!;
 
   const priced = useMemo(
     () =>
@@ -182,7 +169,7 @@ export function usePosBills(noNewBills = false) {
         lines: [
           ...bill.lines,
           {
-            id: lineId(item.id),
+            id: newId(),
             itemId: item.id,
             variantId: variant.id,
             name: lineName(item, variant),
@@ -271,7 +258,7 @@ export function usePosBills(noNewBills = false) {
   function newBill() {
     if (noNewBills) return;
     // Already on a blank counter bill: reuse it instead of piling up empty ones.
-    if (active.source === "counter" && active.lines.length === 0) return;
+    if (isBlank(active)) return;
     counter.current += 1;
     const bill = emptyBill(counter.current);
     setBills((current) => [...current, bill]);
@@ -292,7 +279,7 @@ export function usePosBills(noNewBills = false) {
     const order = qrOrders.find((candidate) => candidate.id === orderId);
     if (!order || noNewBills) return;
     const bill = billFromQrOrder(order);
-    const replaceBlank = active.source === "counter" && active.lines.length === 0;
+    const replaceBlank = isBlank(active);
     setBills((current) => [...current.filter((b) => !(replaceBlank && b.id === active.id)), bill]);
     setActiveId(bill.id);
   }
@@ -322,6 +309,9 @@ export function usePosBills(noNewBills = false) {
   return {
     bills,
     active,
+    label: billLabel(active),
+    /** Nothing on the active bill, and no name. */
+    blank: isBlank(active),
     qrOrders,
     lines: active.lines,
     priced,
@@ -341,6 +331,8 @@ export function usePosBills(noNewBills = false) {
     dismissRemoved: () => setLastRemoved(null),
     removedLine: lastRemoved && lastRemoved.billId === active.id ? lastRemoved.line : null,
     setNote,
+    setName: (name: string) =>
+      updateActive((bill) => ({ ...bill, name: name.slice(0, MAX_BILL_NAME) })),
     setDiscountText: (text: string) => updateActive((bill) => ({ ...bill, discountText: text })),
     setDiscountKind: (kind: DiscountKind) =>
       updateActive((bill) => ({ ...bill, discountKind: kind })),

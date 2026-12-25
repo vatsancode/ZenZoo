@@ -198,6 +198,20 @@ export const MIGRATIONS: Migration[] = [
       DELETE FROM meta WHERE key = 'catalogue_cursor_variants';
     `,
   },
+  {
+    version: 8,
+    name: "open_bills",
+    sql: `
+      -- Bills not paid yet, so they are still there after the app is closed. payload is the whole
+      -- bill. paid is set together with saving its sale; a row leaves when its bill is paid or voided.
+      CREATE TABLE open_bills (
+        id TEXT PRIMARY KEY NOT NULL,
+        store_id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        paid INTEGER NOT NULL DEFAULT 0
+      );
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

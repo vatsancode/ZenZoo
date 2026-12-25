@@ -6,6 +6,9 @@ export interface SQLiteRunResult {
   changes: number;
 }
 
+/** While true, every transaction fails, as on a tablet with no space left. */
+export const disk = { full: false };
+
 let file = "";
 export function useDatabaseFile(path: string): void {
   file = path;
@@ -30,6 +33,7 @@ export class SQLiteDatabase {
   }
   /** On its own connection, as on the tablet. */
   async withExclusiveTransactionAsync(task: (txn: SQLiteDatabase) => Promise<void>) {
+    if (disk.full) throw new Error("database or disk is full");
     const txn = new SQLiteDatabase();
     try {
       await txn.execAsync("BEGIN");

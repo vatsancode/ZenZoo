@@ -4,9 +4,10 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import { useScreen } from "../../components/useScreen";
 import UploadStatus from "../upload/UploadStatus";
+import { billLabel, type PosBill } from "./bill";
 import { formatRupees } from "./money";
 import type { QrOrder } from "./qrOrders";
-import { linesTotal, qrOrderTotal, type PosBill } from "./usePosBills";
+import { linesTotal, qrOrderTotal } from "./usePosBills";
 
 interface OrderChipsProps {
   bills: PosBill[];
@@ -57,6 +58,7 @@ export default function OrderChips({
             style={{
               height,
               minWidth: 120,
+              maxWidth: 240,
               paddingHorizontal: spacing[5],
               borderRadius: radius.md,
               justifyContent: "center",
@@ -64,12 +66,13 @@ export default function OrderChips({
             }}
           >
             <Text
+              numberOfLines={1}
               style={[
                 textStyle("callout"),
                 { color: active ? colors.surfaceCanvas : colors.ink, fontWeight: "700" },
               ]}
             >
-              {bill.label}
+              {billLabel(bill)}
             </Text>
             <Text
               style={[

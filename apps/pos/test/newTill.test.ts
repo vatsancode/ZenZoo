@@ -7,7 +7,7 @@ import { usePosBills } from "../features/billing/usePosBills";
 test("a new till starts with one empty bill and no table orders", () => {
   let started: ReturnType<typeof usePosBills> | undefined;
   function Till() {
-    started = usePosBills();
+    started = usePosBills({ storeId: "store-1", bills: [], activeId: null }, () => {});
     return null;
   }
   renderToString(createElement(Till));

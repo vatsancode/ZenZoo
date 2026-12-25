@@ -5,9 +5,10 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
 import { useScreen } from "../../components/useScreen";
+import { MAX_BILL_NAME, type DiscountKind } from "./bill";
 import type { LineIssue } from "./lineCheck";
 import { formatRupees } from "./money";
-import { type Bill, type DiscountKind } from "./usePosBills";
+import type { Bill } from "./usePosBills";
 
 /** Whole numbers only, up to 9 digits - rupees or percent is chosen with the toggle. */
 const DISCOUNT_TEXT = /^\d{0,9}$/;
@@ -22,11 +23,13 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   // On a sideways phone only the total and Charge stay pinned; the discount scrolls with the items.
   const { short } = useScreen();
   const [noteOpenId, setNoteOpenId] = useState<string | null>(null);
+  const [namingId, setNamingId] = useState<string | null>(null);
   const [confirmingVoid, setConfirmingVoid] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const empty = bill.lines.length === 0;
   // A blank counter bill has nothing to void. A QR bill can always be rejected.
-  const canVoid = !empty || bill.active.source === "qr";
+  const canVoid = !bill.blank;
+  const naming = namingId === bill.active.id;
 
   // The undo bar goes away on its own after a few seconds.
   const removedLine = bill.removedLine;
@@ -53,11 +56,28 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: spacing[4],
           paddingHorizontal: spacing[4],
           paddingVertical: short ? spacing[2] : spacing[4],
         }}
       >
-        <Text style={[textStyle("title3"), { color: colors.ink }]}>{bill.active.label}</Text>
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
+          <Text
+            numberOfLines={1}
+            style={[textStyle("title3"), { color: colors.ink, flexShrink: 1 }]}
+          >
+            {bill.label}
+          </Text>
+          <Pressable
+            onPress={() => setNamingId(naming ? null : bill.active.id)}
+            accessibilityRole="button"
+            hitSlop={12}
+          >
+            <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
+              {naming ? "Done" : bill.active.name ? "Rename" : "Add name"}
+            </Text>
+          </Pressable>
+        </View>
         {canVoid && !confirmingVoid ? (
           <Pressable
             onPress={() => setConfirmingVoid(true)}
@@ -70,6 +90,25 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           </Pressable>
         ) : null}
       </View>
+
+      {naming ? (
+        <View
+          style={{
+            paddingHorizontal: spacing[4],
+            paddingBottom: short ? spacing[2] : spacing[3],
+          }}
+        >
+          <Input
+            autoFocus
+            placeholder="e.g. Table 4"
+            value={bill.active.name}
+            maxLength={MAX_BILL_NAME}
+            onChangeText={bill.setName}
+            onSubmitEditing={() => setNamingId(null)}
+            style={{ height: 52 }}
+          />
+        </View>
+      ) : null}
 
       {confirmingVoid ? (
         <View
