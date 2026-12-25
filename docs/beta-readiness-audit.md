@@ -61,6 +61,8 @@ There is also a hard limit. Above about 8,000 items (roughly 2,700 bills of thre
 
 ## 2. Sales fail when several are saved at the same moment
 
+**Fixed 25 Dec 2026.** See problem 3 in [pos-crash-test-findings.md](pos-crash-test-findings.md).
+
 **What happens.** The cashier sees "Something went wrong. Please try again." on a perfectly good sale. The sale is not saved. Pressing the button again normally works.
 
 | Sales at the same moment, same shop | Saved | Failed |

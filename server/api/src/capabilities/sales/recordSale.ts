@@ -273,6 +273,13 @@ export async function recordSale(
     }
   }
 
+  // Locked in one fixed order before any money moves, so two split payments can't wait on each
+  // other. The payments themselves are still saved in the order they were entered.
+  const accountIds = [...new Set(accountByMethod.values())];
+  if (accountIds.length > 1) {
+    await tx.$executeRaw`SELECT public.lock_payment_accounts(${accountIds}::uuid[])`;
+  }
+
   for (const [index, payment] of payments.entries()) {
     await tx.sale_payments.create({
       data: {

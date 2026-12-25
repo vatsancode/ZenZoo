@@ -1,7 +1,7 @@
 # Till crash test: findings
 
 Tested on 25 Dec 2026 against `b901511`, to answer one question: **what could break or crash in a real shop?**
-No product code was changed. **Fixed so far:** 6. Tick each one when it's fixed and checked, and write the commit beside it.
+No product code was changed. **Fixed so far:** 3 and 6. Tick each one when it's fixed and checked, and write the commit beside it.
 
 **In short:** completed sales are very safe, but don't put the app in a real shop until the 6 main problems are fixed.
 
@@ -11,7 +11,7 @@ No product code was changed. **Fixed so far:** 6. Tick each one when it's fixed 
 |---|---|---|---|---|
 | 1 | [ ] | A printer problem freezes the till | The next sale hangs on Complete | Read in the code and simulated. Check on the tablet |
 | 2 | [ ] | One screen error takes down the whole app | Blank screen, open bills lost | Seen, by forcing an error |
-| 3 | [ ] | Several tills jam the server | Slow uploads, Admin sales fail | Seen, and the fix tried |
+| 3 | [x] | Several tills jam the server | Slow uploads, Admin sales fail | Seen, and the fix tried |
 | 4 | [ ] | A till unpairs itself | "This till has been switched off" | Seen, by forcing the bad moment |
 | 5 | [ ] | Menu and price updates silently stop | Old prices until the app restarts | Seen |
 | 6 | [x] | Fake QR orders show on every till | Orders from tables that don't exist | Seen |
@@ -39,9 +39,14 @@ No product code was changed. **Fixed so far:** 6. Tick each one when it's fixed 
 - **Example:** A store has 4 tills and the internet returns after an hour. All 4 send their cash sales together and the server crawls. Someone making a sale in Admin sees "Something went wrong".
 - **Why:** Every cash sale updates the same cash drawer total. Two sales each hold part of it and wait for the other.
 - **Where:** `prisma/migrations/20261216000000_confirmed_negative_balance/migration.sql:22`. `adjust_account_balance` uses `FOR UPDATE`, which clashes with the `KEY SHARE` lock from the `sale_payments` → `payment_accounts` foreign key. Postgres reports deadlock `40P01`.
-- **Fix:** A new migration that changes `FOR UPDATE` to `FOR NO KEY UPDATE` in that function.
+- **Fixed 25 Dec 2026**, in three parts:
+  1. A lighter lock (`FOR NO KEY UPDATE`), so payments into one account no longer block each other.
+  2. Split payments, transfers, cancelled sales and expenses that switch account lock their accounts in one fixed order. Payments are still listed in the order they were entered.
+  3. If the database still cancels a save to end a jam, the server runs it again, up to 4 times (`server/api/src/shared/retryDeadlock.ts`).
+- **Goes live when:** the migration `20261227000000_account_lock_order` has run on the database, **before** the new server starts. The till app doesn't change.
+- **Guarded by:** `qa/flows/m12-same-moment.mjs`. On the old code, 44 of 48 split sales failed; now none do, and every account balance matches.
 
-| 4 tills sending cash sales together | Today | With the fix (test database only) |
+| 4 tills sending cash sales together | Before | With part 1 of the fix |
 |---|---|---|
 | Till sales | 40 not finished after 40 seconds | 120 saved in 1 second |
 | Admin sales at the same time | None finished in 20 seconds | 6 of 6 worked, each under 0.2 seconds |
