@@ -48,7 +48,10 @@ Secrets (Settings → Secrets and variables → Actions):
 | `SSH_HOST` | the server's public address |
 | `SSH_USER` | `deploy` |
 | `SSH_PRIVATE_KEY` | contents of the private deploy key |
-| `SSH_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <server address>` (run once, check it matches the server's real fingerprint) |
+
+The server's public key is not a secret: it is pinned in `deploy/known_hosts` under the name
+`zenzoo-server`. For a new server, replace it with that server's `ssh-keyscan -t ed25519 <address>`
+line (address changed to `zenzoo-server`) after checking the fingerprint matches.
 
 Variable (same page, Variables tab):
 

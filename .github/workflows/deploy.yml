@@ -104,18 +104,18 @@ jobs:
       - name: Set up the SSH connection
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          # The server's own fingerprint is pinned in a secret, so a fake server is refused.
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The server's own public key is pinned in deploy/known_hosts, so a fake server is refused.
+          # It is listed there as "zenzoo-server", which HostKeyAlias below matches.
+          cp deploy/known_hosts ~/.ssh/known_hosts
       - name: Copy the server files
         env:
           TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
         run: |
-          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o HostKeyAlias=zenzoo-server -o IdentitiesOnly=yes \
             deploy/docker-compose.yml deploy/Caddyfile deploy/deploy.sh "$TARGET":/opt/zenzoo/
       - name: Release
         env:
@@ -125,7 +125,7 @@ jobs:
           REGISTRY_USER: ${{ github.actor }}
         run: |
           # The token goes in on stdin, not on the command line.
-          printf '%s\n' "$REGISTRY_TOKEN" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+          printf '%s\n' "$REGISTRY_TOKEN" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o HostKeyAlias=zenzoo-server -o IdentitiesOnly=yes \
             "$TARGET" "bash /opt/zenzoo/deploy.sh '$TAG' '$REGISTRY_USER'"
       - name: Remove the SSH key from the runner
         if: always()
