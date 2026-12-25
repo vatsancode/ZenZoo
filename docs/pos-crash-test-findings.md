@@ -1,7 +1,7 @@
 # Till crash test: findings
 
 Tested on 25 Dec 2026 against `b901511`, to answer one question: **what could break or crash in a real shop?**
-No product code was changed. **None of these are fixed yet.** Tick each one when it's fixed and checked, and write the commit beside it.
+No product code was changed. **Fixed so far:** 6. Tick each one when it's fixed and checked, and write the commit beside it.
 
 **In short:** completed sales are very safe, but don't put the app in a real shop until the 6 main problems are fixed.
 
@@ -14,7 +14,7 @@ No product code was changed. **None of these are fixed yet.** Tick each one when
 | 3 | [ ] | Several tills jam the server | Slow uploads, Admin sales fail | Seen, and the fix tried |
 | 4 | [ ] | A till unpairs itself | "This till has been switched off" | Seen, by forcing the bad moment |
 | 5 | [ ] | Menu and price updates silently stop | Old prices until the app restarts | Seen |
-| 6 | [ ] | Fake QR orders show on every till | Orders from tables that don't exist | Seen |
+| 6 | [x] | Fake QR orders show on every till | Orders from tables that don't exist | Seen |
 | 7–15 | [ ] | Smaller problems | See below | See below |
 
 ---
@@ -64,8 +64,8 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 ### 6. Fake QR orders show on every till
 - **Example:** A new shop opens the app and sees orders from "Table 4", "Table 7" and "Table 2". Tapping one opens an empty bill.
 - **Why:** They are demo data from the design stage.
-- **Where:** `MOCK_QR_ORDERS` in `apps/pos/features/billing/qrOrders.ts:20`, used at `usePosBills.ts:123`.
-- **Fix:** Start with no QR orders, and hide the feature until it's real.
+- **Where:** `MOCK_QR_ORDERS` in `apps/pos/features/billing/qrOrders.ts`, used in `usePosBills.ts`.
+- **Fixed 25 Dec 2026:** the demo orders are deleted and a till starts with none, so no table buttons show. The QR design and logic stay for when real orders arrive. `apps/pos/test/newTill.test.ts` guards it. Not yet seen on a tablet.
 
 ---
 

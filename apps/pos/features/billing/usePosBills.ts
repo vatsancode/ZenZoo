@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { useCatalogueState } from "../catalogue/catalogueStore";
 import { checkLine, type LineIssue } from "./lineCheck";
 import { findMenuItem, type MenuItem, type MenuVariant } from "./menu";
-import { MOCK_QR_ORDERS, type QrOrder, type QrOrderLine } from "./qrOrders";
+import type { QrOrder, QrOrderLine } from "./qrOrders";
 
 export interface BillLine {
   id: string;
@@ -120,7 +120,7 @@ export function usePosBills(noNewBills = false) {
   const counter = useRef(1);
   const [bills, setBills] = useState<PosBill[]>(() => [emptyBill(1)]);
   const [activeId, setActiveId] = useState("bill-1");
-  const [qrOrders, setQrOrders] = useState<QrOrder[]>(MOCK_QR_ORDERS);
+  const [qrOrders, setQrOrders] = useState<QrOrder[]>([]);
   // The line just deleted, so a slip of the finger can be undone. Only shown on its own bill.
   const [lastRemoved, setLastRemoved] = useState<{
     billId: string;

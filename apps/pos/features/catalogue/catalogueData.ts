@@ -95,7 +95,6 @@ function item(
   return { id, name, categoryId, kind, pricing: "fixed", price, variantCount, enabled: true };
 }
 
-// The ids match the QR orders' items (features/billing/qrOrders.ts).
 export const SEED_ITEMS: CatalogueItem[] = [
   item("h1", "Masala Chai", "cat-hot", 2000),
   item("h2", "Filter Coffee", "cat-hot", 3000),
