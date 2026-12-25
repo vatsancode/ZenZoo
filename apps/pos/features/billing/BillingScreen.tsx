@@ -10,7 +10,6 @@ import MenuPanel from "./MenuPanel";
 import OrderChips from "./OrderChips";
 import { formatRupees } from "./money";
 import PaymentDialog from "../payment/PaymentDialog";
-import ScanCatcher from "./ScanCatcher";
 import { usePosBills } from "./usePosBills";
 import { useScan } from "./useScan";
 
@@ -81,11 +80,11 @@ export default function BillingScreen() {
         onCamera={() => setCameraOpen(true)}
       />
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} current="billing" />
-      <ScanCatcher active={!paying && !menuOpen && !cameraOpen} onScan={(code) => scan(code)} />
       <CameraScanner
         open={cameraOpen}
         onClose={() => setCameraOpen(false)}
         onCode={(code) => scan(code, { fromCamera: true })}
+        onScannerCode={(code) => scan(code)}
       />
     </View>
   );

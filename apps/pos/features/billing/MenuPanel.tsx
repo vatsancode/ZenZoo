@@ -16,7 +16,7 @@ interface MenuPanelProps {
   onAdd: (item: MenuItem, variant?: MenuVariant) => void;
   /** An exact barcode in the search box (a scanner typing into it): true when it added an item. */
   onCode: (code: string) => boolean;
-  /** Opens the camera scanner. */
+  /** Opens the scan popup (camera and connected scanners). */
   onCamera: () => void;
 }
 
@@ -111,7 +111,7 @@ export default function MenuPanel({ width, quantityInCart, onAdd, onCode, onCame
           <Pressable
             onPress={onCamera}
             accessibilityRole="button"
-            accessibilityLabel="Scan a barcode with the camera"
+            accessibilityLabel="Scan barcodes"
             style={({ pressed }) => ({
               height: boxHeight,
               paddingHorizontal: small ? spacing[4] : spacing[5],

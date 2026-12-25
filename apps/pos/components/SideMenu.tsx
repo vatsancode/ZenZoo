@@ -65,8 +65,12 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
 
   function go(item: (typeof ITEMS)[number]) {
     onClose();
-    // `navigate` returns to a screen already open (keeping its bills) instead of stacking a copy.
-    if (item.id !== current) router.navigate(item.href);
+    if (item.id === current) return;
+    // Billing stays open at the bottom (it holds the open bills) with at most one other page on
+    // top. Pages are closed or swapped, never reordered: Android can keep showing the old one.
+    if (item.id === "billing") router.dismissTo(item.href);
+    else if (current === "billing") router.navigate(item.href);
+    else router.replace(item.href);
   }
 
   return (

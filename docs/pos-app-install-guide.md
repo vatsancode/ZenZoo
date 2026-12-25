@@ -103,7 +103,7 @@ The same APK installs on a phone. Pair a Bluetooth printer with the phone and fo
 
 ## 6. Barcode scanners
 
-- **USB or Bluetooth scanner** (keyboard mode, the default): pair/plug it in, open Billing, and scan. The item with that SKU is added. Nothing to tap first.
+- **USB or Bluetooth scanner** (keyboard mode, the default): pair/plug it in, open Billing, tap **Scan**, and scan. The item with that SKU is added. The popup stays open for more items; tap **Done** when finished.
 - **Camera**: tap **Scan** beside the search box. Each item is added as it is read; tap **Done** when finished.
 - A product's barcode is its **SKU** in admin (Inventory → the variant's SKU). Unknown barcode: "No item with barcode …". Switched-off item: says so.
 - Scanning while typing in the search box also works: the exact barcode adds the item.

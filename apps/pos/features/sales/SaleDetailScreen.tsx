@@ -72,7 +72,8 @@ export default function SaleDetailScreen({ saleId }: { saleId: string }) {
 
   const backButton = (
     <Pressable
-      onPress={() => router.navigate("/sales")}
+      // Closes this sale, so looking through many doesn't leave them all open behind the list.
+      onPress={() => router.dismissTo("/sales")}
       accessibilityRole="button"
       accessibilityLabel="Back to sales"
       style={({ pressed }) => ({
