@@ -48,7 +48,10 @@ Secrets (Settings → Secrets and variables → Actions):
 | `SSH_HOST` | the server's public address |
 | `SSH_USER` | `deploy` |
 | `SSH_PRIVATE_KEY` | contents of the private deploy key |
-| `SSH_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <server address>` (run once, check it matches the server's real fingerprint) |
+
+The server's public key is not a secret: it is pinned in `deploy/known_hosts` under the name
+`zenzoo-server`. For a new server, replace it with that server's `ssh-keyscan -t ed25519 <address>`
+line (address changed to `zenzoo-server`) after checking the fingerprint matches.
 
 Variable (same page, Variables tab):
 
@@ -64,6 +67,14 @@ as a required reviewer to approve each release.
 Push to `main`. The first run also creates the database (the migrations create the `app_role`
 login; `deploy.sh` then sets its password from `.env`). Check `https://<API_DOMAIN>/health`.
 
+### The current server
+
+This server was first started by hand from `~/ZenZoo/deploy`, so its containers and data volumes are
+named `deploy_...`. Its `/opt/zenzoo/.env` therefore has `COMPOSE_PROJECT_NAME=deploy`.
+**Never remove that line:** without it, compose starts a second, empty database.
+
+Until the `API_URL` variable is set in GitHub, a push to `main` runs the checks only.
+
 ## Things to know
 
 - **A rollback does not undo database migrations.** Write each migration so the previous
@@ -77,3 +88,4 @@ login; `deploy.sh` then sets its password from `.env`). Check `https://<API_DOMA
 - **Backups are not part of this.** Add a nightly `pg_dump` copied off the server, and test a restore.
 - **Creating the first account** on the production database is not covered here.
 - Manual rollback: `cd /opt/zenzoo && IMAGE_TAG=$(cat .previous_tag) docker compose up -d api admin`.
+  Also set `IMAGE_TAG` in `.env` to that version, or the next hand-run command brings the new one back.

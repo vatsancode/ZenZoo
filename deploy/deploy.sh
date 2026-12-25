@@ -70,6 +70,12 @@ wait_healthy admin 90 || rollback
 echo "$PREVIOUS" > .previous_tag
 echo "$TAG" > .current_tag
 echo "$TAG" >> .tag_history
+# Keep .env in step, so a docker compose command run by hand here uses the live version.
+if grep -q '^IMAGE_TAG=' .env; then
+  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" .env
+else
+  printf '\nIMAGE_TAG=%s\n' "$TAG" >> .env
+fi
 echo "Live: $TAG"
 
 # Keep the newest $KEEP versions on disk (the live one, and the ones to roll back to).
