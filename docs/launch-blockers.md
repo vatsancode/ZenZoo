@@ -4,6 +4,8 @@ Found 22 Dec 2026 by reading the code. Nothing here was run against a large data
 
 **Must fix before a real shop uses it:** 1, 2, 3, 5, 7, 9, 10.
 
+**Also must fix:** the 6 main till problems in [pos-crash-test-findings.md](pos-crash-test-findings.md) (25 Dec 2026).
+
 ---
 
 ## A. Looks real but isn't saved on the server
