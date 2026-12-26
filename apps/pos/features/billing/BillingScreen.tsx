@@ -16,6 +16,10 @@ import PaymentDialog from "../payment/PaymentDialog";
 import { signOutForNewPin } from "../staff-sign-in/staffService";
 import TillNotice from "../till-status/TillNotice";
 import { useTillStatus } from "../till-status/useTillStatus";
+import ServingPanel from "../kitchen/ServingPanel";
+import { syncKitchen } from "../../services/kitchen/kitchenSync";
+import { billsToServe, withoutCancelled } from "../kitchen/kitchenView";
+import { kitchenState, loadKitchen, onKitchenProblem } from "../../services/kitchen/kitchenStore";
 import { loadSavedBills, type SavedBills } from "./savedBills";
 import { usePosBills } from "./usePosBills";
 import { useScan } from "./useScan";
@@ -32,13 +36,19 @@ export default function BillingScreen() {
   const [saved, setSaved] = useState<SavedBills | null>(null);
 
   useEffect(() => {
+    // Now rather than within the minute: this till may have been paired a moment ago.
+    void syncKitchen();
     let storeId = "";
     getPairedTill()
       .then((till) => {
         storeId = till?.storeId ?? "";
-        return loadSavedBills(storeId);
+        // Before the bills: a line the kitchen has must never show as one it hasn't.
+        return loadKitchen();
       })
-      .then(setSaved)
+      .then(() => loadSavedBills(storeId))
+      .then((bills) => {
+        setSaved({ ...bills, bills: withoutCancelled(bills.bills, kitchenState().orders) });
+      })
       .catch((error) => {
         // Selling goes on. The bills stay on the tablet and are read again next time.
         console.error("[billing] could not read the open bills:", error);
@@ -71,6 +81,13 @@ function BillingTill({ saved }: { saved: SavedBills }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // A paid bill being looked at instead of the active one; gone once its food is served.
+  const [servingId, setServingId] = useState<string | null>(null);
+  const toServe = billsToServe(
+    bill.kitchen.orders,
+    bill.bills.map((open) => open.id),
+  );
+  const serving = toServe.find((paid) => paid.billId === servingId);
   const [cameraOpen, setCameraOpen] = useState(false);
   const scan = useScan(addItem);
 
@@ -84,24 +101,41 @@ function BillingTill({ saved }: { saved: SavedBills }) {
     }, [askNow, router]),
   );
 
+  const servingGone = servingId !== null && !serving;
+  useEffect(() => {
+    if (!servingGone) return;
+    setServingId(null);
+    setCartOpen(false);
+  }, [servingGone]);
+
+  useEffect(() => onKitchenProblem((message) => toast.show(message, { tone: "error" })), [toast]);
+
   function sayWhyNot() {
     if (till.noNewBills) toast.show(till.noNewBills, { tone: "error" });
   }
 
   function addItem(item: MenuItem, variant?: MenuVariant): boolean {
+    if (serving) {
+      // Not onto whichever bill was open before it: that may be another table's.
+      toast.show(`${serving.name} is already paid. Open a bill first.`, { tone: "error" });
+      return false;
+    }
     const allowed = bill.add(item, variant);
     if (!allowed) sayWhyNot();
     return allowed;
   }
 
   function quantityInCart(itemId: string, variantId?: string) {
+    if (serving) return 0;
     return bill.lines
       .filter((line) => line.itemId === itemId && (!variantId || line.variantId === variantId))
       .reduce((sum, line) => sum + line.quantity, 0);
   }
 
   function handleCharge() {
-    if (bill.lines.length > 0) setPaying(true);
+    if (bill.lines.length === 0) return;
+    bill.tellNewName();
+    setPaying(true);
   }
 
   function handlePaid() {
@@ -112,6 +146,7 @@ function BillingTill({ saved }: { saved: SavedBills }) {
 
   function handleNewBill() {
     sayWhyNot();
+    setServingId(null);
     bill.newBill();
     setCartOpen(false);
   }
@@ -121,6 +156,7 @@ function BillingTill({ saved }: { saved: SavedBills }) {
       sayWhyNot();
       return;
     }
+    setServingId(null);
     bill.openQrOrder(orderId);
     setCartOpen(true);
   }
@@ -132,11 +168,19 @@ function BillingTill({ saved }: { saved: SavedBills }) {
     <View style={{ flex: 1 }}>
       <OrderChips
         bills={bill.bills}
-        activeId={bill.active.id}
+        activeId={serving?.billId ?? bill.active.id}
+        serving={toServe}
+        onServing={(id) => {
+          setServingId(id);
+          setCartOpen(true);
+        }}
         newQrOrders={newQrOrders}
         onNew={handleNewBill}
         onMenu={() => setMenuOpen(true)}
-        onSwitch={bill.switchBill}
+        onSwitch={(id) => {
+          setServingId(null);
+          bill.switchBill(id);
+        }}
         onOpenQr={handleOpenQrOrder}
       />
       {till.notice ? (
@@ -166,12 +210,18 @@ function BillingTill({ saved }: { saved: SavedBills }) {
     <PaymentDialog bill={bill} onBack={() => setPaying(false)} onDone={handlePaid} />
   ) : null;
 
+  const panel = serving ? (
+    <ServingPanel bill={serving} stuck={bill.kitchen.stuck} />
+  ) : (
+    <CartPanel bill={bill} onCharge={handleCharge} />
+  );
+
   if (sideBySide) {
     return (
       <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors.surfaceCanvas }}>
         {left}
         <View style={{ width: cartWidth, borderLeftWidth: 1, borderLeftColor: colors.inkFaint }}>
-          <CartPanel bill={bill} onCharge={handleCharge} />
+          {panel}
         </View>
         {dialog}
       </View>
@@ -190,7 +240,7 @@ function BillingTill({ saved }: { saved: SavedBills }) {
             &larr; Back
           </Text>
         </Pressable>
-        <CartPanel bill={bill} onCharge={handleCharge} />
+        {panel}
         {dialog}
       </View>
     );
@@ -199,7 +249,7 @@ function BillingTill({ saved }: { saved: SavedBills }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }}>
       {left}
-      {bill.itemCount > 0 ? (
+      {bill.itemCount > 0 && !serving ? (
         <Pressable
           onPress={() => setCartOpen(true)}
           accessibilityRole="button"

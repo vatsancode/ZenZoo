@@ -1,4 +1,15 @@
-/** A pretend ZenZoo server: one owner PIN, and a list of the sales it has saved. */
+interface PretendOrder {
+  id: string;
+  billId: string;
+  billName: string;
+  number: number;
+  heldSeconds: number;
+  paid: boolean;
+  status: string;
+  items: { id: string; name: string; done?: boolean; started?: boolean; cancelled?: boolean }[];
+}
+
+/** A pretend ZenZoo server: one owner PIN, and the sales and kitchen orders it has saved. */
 export const server = {
   online: true,
   /** The connection opens but no answer ever comes, as on bad Wi-Fi. */
@@ -12,9 +23,58 @@ export const server = {
   milkPrice: 3000,
   sales: new Map<string, unknown>(),
   calls: [] as string[],
+  /** The next answer is lost on its way back, though the server did what was asked. */
+  loseNextAnswer: false,
+  kitchenOn: true,
+  kitchen: new Map<string, PretendOrder>(),
   /** The keys the till has shown, in order: its access token, or the refresh token it swaps. */
   keysSeen: [] as string[],
 };
+
+/** The kitchen's part of the pretend server (the real one is tested by qa/flows/m14). */
+function kitchen(method: string, path: string, body: Record<string, never>) {
+  const [, , , what, id, action] = path.split("/");
+  if (method === "GET") {
+    const orders = [...server.kitchen.values()].filter(
+      (order) => !["served", "cancelled"].includes(order.status),
+    );
+    return json(200, { enabled: server.kitchenOn, now: new Date().toISOString(), orders });
+  }
+  if (what === "bills") {
+    for (const order of server.kitchen.values()) {
+      if (order.billId !== id) continue;
+      if (body.name) order.billName = body.name;
+      if (body.paid) order.paid = true;
+    }
+    return json(200, { ok: true });
+  }
+  if (!id) {
+    const sent = body as unknown as PretendOrder;
+    if (!server.kitchen.has(sent.id)) {
+      if (!server.kitchenOn) {
+        return json(409, { error: "Kitchen orders are switched off.", code: "KITCHEN_OFF" });
+      }
+      const blank = { note: "", category: null, started: false, done: false, cancelled: false };
+      server.kitchen.set(sent.id, {
+        ...sent,
+        paid: false,
+        status: "new",
+        items: sent.items.map((item) => ({ ...blank, ...item })),
+      });
+    }
+    return json(200, server.kitchen.get(sent.id));
+  }
+  const order = server.kitchen.get(id);
+  if (!order) return json(404, { error: "That order isn't here.", code: "NOT_FOUND" });
+  if (action === "served") order.status = "served";
+  if (action === "cancel") {
+    for (const item of order.items) {
+      if ((body.itemIds as string[]).includes(item.id)) item.cancelled = true;
+    }
+    if (order.items.every((item) => item.cancelled)) order.status = "cancelled";
+  }
+  return json(200, order);
+}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -33,6 +93,12 @@ globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
   if (server.failing) return json(503, { error: "Temporary problem, please try again." });
   if (server.tillRefused) return json(401, { error: "This till has been switched off." });
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, never>) : {};
+  if (path.startsWith("/pos/kitchen/")) {
+    const answer = kitchen(init.method ?? "GET", path, body);
+    if (!server.loseNextAnswer) return answer;
+    server.loseNextAnswer = false;
+    throw new TypeError("Network request failed");
+  }
   switch (path) {
     case "/pos/token/refresh":
       server.keysSeen.push(String(body.refreshToken));

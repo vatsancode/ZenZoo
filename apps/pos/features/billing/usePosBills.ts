@@ -1,5 +1,11 @@
 import { parseTypedDiscount, priceCart, type Paise } from "@zenzoo/pricing";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  cancelKitchenItem,
+  renameKitchenBill,
+  sendToKitchen,
+  voidKitchenBill,
+} from "../../services/kitchen/kitchenStore";
 import { useCatalogueState } from "../catalogue/catalogueStore";
 import {
   billLabel,
@@ -12,7 +18,9 @@ import {
   type PosBill,
 } from "./bill";
 import { checkLine, type LineIssue } from "./lineCheck";
-import { findMenuItem, type MenuItem, type MenuVariant } from "./menu";
+import { openOrdersOf, sentLineIds } from "../kitchen/kitchenView";
+import { useKitchen } from "../kitchen/useKitchen";
+import { findMenuItem, topCategoryOf, type MenuItem, type MenuVariant } from "./menu";
 import type { QrOrder, QrOrderLine } from "./qrOrders";
 import { keepBillsSaved, type SavedBills } from "./savedBills";
 
@@ -20,6 +28,9 @@ import { keepBillsSaved, type SavedBills } from "./savedBills";
 function onlyVariant(item: MenuItem): MenuVariant | undefined {
   return item.variants.length === 1 ? item.variants[0] : undefined;
 }
+
+/** A new name goes to the kitchen once the cashier has stopped typing for this long. */
+const NAME_SETTLES_MS = 1000;
 
 /** The variant's name is only worth showing when there was a choice. */
 function lineName(item: MenuItem, variant: MenuVariant): string {
@@ -53,7 +64,7 @@ function billFromQrOrder(order: QrOrder): PosBill {
     });
   }
   return {
-    id: `bill-${order.id}`,
+    id: newId(),
     number: 0,
     name: "",
     defaultLabel: `QR · ${order.table}`,
@@ -117,6 +128,25 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
 
   const active = bills.find((bill) => bill.id === activeId) ?? bills[0]!;
 
+  // Lines the kitchen has: they stay as they are, and more of the same goes on a new line.
+  const kitchen = useKitchen();
+  const sentIds = useMemo(
+    () => sentLineIds(kitchen.orders, active.id),
+    [kitchen.orders, active.id],
+  );
+  const unsent = active.lines.filter((line) => !sentIds.has(line.id));
+
+  function tellNewName(bill: PosBill) {
+    const label = billLabel(bill);
+    if (openOrdersOf(kitchen.orders, bill.id).some((order) => order.billName !== label)) {
+      void renameKitchenBill(bill.id, label);
+    }
+  }
+  useEffect(() => {
+    const timer = setTimeout(() => bills.forEach(tellNewName), NAME_SETTLES_MS);
+    return () => clearTimeout(timer);
+  }, [bills, kitchen.orders]);
+
   const priced = useMemo(
     () =>
       priceCart({
@@ -132,10 +162,12 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     const issues = new Map<string, LineIssue>();
     for (const line of active.lines) {
       const issue = checkLine(line, catalogueItems);
+      // A dish that sold out after it was sent is still on its way to the table, or eaten.
+      if (issue?.kind === "unavailable" && sentIds.has(line.id)) continue;
       if (issue) issues.set(line.id, issue);
     }
     return issues;
-  }, [active.lines, catalogueItems]);
+  }, [active.lines, catalogueItems, sentIds]);
 
   const toPay = priced.total;
   const itemCount = active.lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -154,7 +186,7 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     if (!variant || variant.disabled) return true;
     updateActive((bill) => {
       const existing = bill.lines.find(
-        (line) => line.itemId === item.id && line.variantId === variant.id,
+        (line) => line.itemId === item.id && line.variantId === variant.id && !sentIds.has(line.id),
       );
       if (existing) {
         return {
@@ -226,13 +258,45 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     updateActive((bill) => ({ ...bill, lines: bill.lines.filter((l) => l.id !== id) }));
   }
 
+  /** Sends every line the kitchen doesn't have yet as the bill's next order. */
+  function sendUnsent() {
+    void sendToKitchen(
+      { id: active.id, name: billLabel(active) },
+      unsent.map(({ id, itemId, name, quantity, note }) => ({
+        id,
+        name,
+        quantity,
+        note,
+        category: topCategoryOf(itemId),
+      })),
+    );
+  }
+
+  /** Takes a sent line off the bill. The kitchen is told, unless its order was already served. */
+  async function cancelSentLine(orderId: string, lineId: string) {
+    const billId = active.id;
+    if (!(await cancelKitchenItem(orderId, lineId))) return;
+    setBills((current) =>
+      current.map((bill) =>
+        bill.id === billId
+          ? { ...bill, lines: bill.lines.filter((line) => line.id !== lineId) }
+          : bill,
+      ),
+    );
+  }
+
+  function voidBill(id: string) {
+    void voidKitchenBill(id);
+    removeBill(id);
+  }
+
   function undoRemove() {
     if (!lastRemoved || lastRemoved.billId !== active.id) return;
     const { line, index } = lastRemoved;
     setLastRemoved(null);
     updateActive((bill) => {
       const same = bill.lines.find(
-        (l) => l.itemId === line.itemId && l.variantId === line.variantId,
+        (l) => l.itemId === line.itemId && l.variantId === line.variantId && !sentIds.has(l.id),
       );
       if (same) {
         return {
@@ -320,6 +384,13 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     discountKind: active.discountKind,
     toPay,
     lineIssues,
+    kitchen,
+    /** The active bill's lines the kitchen doesn't have. */
+    unsent,
+    sendUnsent,
+    cancelSentLine,
+    /** Before paying: a name typed a moment ago still has to reach the kitchen. */
+    tellNewName: () => tellNewName(active),
     /** True while the bill can't be charged until the cashier deals with a flagged line. */
     needsReview: lineIssues.size > 0,
     acceptPrice,
@@ -339,7 +410,7 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     newBill,
     switchBill,
     openQrOrder,
-    voidBill: removeBill,
+    voidBill,
     finishBill: removeBill,
   };
 }

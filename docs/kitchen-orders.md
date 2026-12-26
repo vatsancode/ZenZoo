@@ -6,7 +6,7 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 
 - [x] **Server** (26 Dec 2026): tables, store setting, tablet type, routes, push connection. Tests: `qa/flows/m14-kitchen-orders.mjs`.
 - [x] **Admin** (26 Dec 2026): "Turn on kitchen orders" under Stores, and Till or Kitchen screen when adding a device under POS devices.
-- [ ] **Till:** Send to kitchen, status on each bill, Mark served, paid bills that stay until served.
+- [x] **Till** (26 Dec 2026): Send to kitchen, status on each bill, Mark served, paid bills that stay until served. Tests: `apps/pos/test/kitchen*.test.ts`. Not yet tried on a real tablet.
 - [ ] **Kitchen screen:** a mode in the till app, on its own tablet, with a category filter (below).
 - [ ] **Outage:** a warning on the till, and a printed ticket instead.
 
@@ -28,6 +28,15 @@ Every kitchen screen gets every order. A filter **on the tablet** chooses which 
 - The filter in use is always visible at the top, with one tap to show everything.
 - A ticket with hidden dishes says so: "+ 2 dishes in another kitchen". One with nothing to show isn't there.
 - "Start preparing" and "Mark ready" name the dishes on that screen, so they never touch another kitchen's.
+
+## Rules on the till
+
+- Every change is saved on the tablet first (`services/local-db/kitchenOrders.ts`), then sent in the order it was made (`services/kitchen/kitchenSync.ts`). An order made offline shows "Waiting for internet" and goes out by itself.
+- A sent line can't be edited, only cancelled whole. More of the same dish becomes a new line. A sent dish that has since sold out doesn't block payment.
+- An order can be marked served before the kitchen says it is ready.
+- Charging a bill with unsent items asks first: "Only charge" or "Send and charge".
+- The sale and "paid" are saved together. The paid bill then stays on the tabs, and can't be charged again.
+- With the store setting off, nothing of this shows. Orders already sent can still be finished.
 
 ## Rules on the server
 

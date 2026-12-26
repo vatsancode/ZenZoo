@@ -84,6 +84,15 @@ export function useMenu() {
   return useMemo(() => build(items, categories), [items, categories]);
 }
 
+/** The menu category an item is under, for the kitchen to filter by. Null if it has none. */
+export function topCategoryOf(itemId: string): { id: string; name: string } | null {
+  const { items, categories } = getCatalogueState();
+  const item = items.find((candidate) => candidate.id === itemId);
+  const topId = item ? topLevelCategoryId(categories, item.categoryId) : "";
+  const top = categories.find((category) => category.id === topId);
+  return top ? { id: top.id, name: top.name } : null;
+}
+
 /** One item by id, even if disabled (an open QR order may still hold it). */
 export function findMenuItem(id: string): MenuItem | undefined {
   const item = getCatalogueState().items.find((candidate) => candidate.id === id);

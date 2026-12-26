@@ -19,6 +19,7 @@ import { onPairingEnded } from "../services/api/client";
 import { startContactWatch } from "../services/connection/contact";
 import { startSessionKeeper } from "../services/sync/sessionKeeper";
 import { startSalesUpload } from "../services/sync/salesUpload";
+import { startKitchenSync } from "../services/kitchen/kitchenSync";
 import { prepareHistory } from "../services/local-db/salesHistory";
 import { refreshCatalogueState } from "../services/catalogue/catalogueRepo";
 import ScreenArea from "../components/ScreenArea";
@@ -43,6 +44,8 @@ export default function RootLayout() {
   // Sales saved on this tablet go to the server from the moment the app opens, with no PIN needed.
   useEffect(() => {
     startSalesUpload();
+    // Kitchen orders too, for the same reason.
+    startKitchenSync();
     // Sales saved before the Sales screen read the database get their list columns, and uploaded
     // sales past 90 days leave the tablet (at most once a day).
     prepareHistory().catch((error) => console.error("[sales] history upkeep failed:", error));

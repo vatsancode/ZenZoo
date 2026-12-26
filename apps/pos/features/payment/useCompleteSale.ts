@@ -4,6 +4,7 @@ import { getPairedTill } from "../../services/api/deviceSession";
 import { getSignedInStaff } from "../../services/api/tillSession";
 import { findSavedSale, saveSaleOffline } from "../../services/local-db/outbox";
 import { getReceiptPrefix } from "../../services/local-db/receiptCounter";
+import { kitchenBillPaid } from "../../services/kitchen/kitchenStore";
 import { wakeUploader } from "../../services/sync/salesUpload";
 import {
   buildSaleRecord,
@@ -80,12 +81,14 @@ export function useCompleteSale(billId: string, lineCount: number) {
       });
       // Saved. The server hears about it shortly; the cashier never waits for that.
       wakeUploader();
+      kitchenBillPaid();
       return record;
     } catch (cause) {
       console.error("[payment] saving the sale failed:", cause);
       // An error can arrive after the save went through: look before saying it did not.
       const saved = await findSavedSale<SaleRecord>(id).catch(() => null);
-      if (!saved) setError(NOT_SAVED);
+      if (saved) kitchenBillPaid();
+      else setError(NOT_SAVED);
       return saved;
     } finally {
       busy.current = false;

@@ -1,11 +1,14 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { Input, textStyle } from "@zenzoo/ui-native";
-import { useEffect, useState } from "react";
+import { Children, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
 import { useScreen } from "../../components/useScreen";
 import { MAX_BILL_NAME, type DiscountKind } from "./bill";
+import { markServed } from "../../services/kitchen/kitchenStore";
+import OrderTicket from "../kitchen/OrderTicket";
+import { openOrdersOf } from "../kitchen/kitchenView";
 import type { LineIssue } from "./lineCheck";
 import { formatRupees } from "./money";
 import type { Bill } from "./usePosBills";
@@ -21,11 +24,28 @@ interface CartPanelProps {
 export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   const { colors, spacing, radius } = useTheme();
   // On a sideways phone only the total and Charge stay pinned; the discount scrolls with the items.
-  const { short } = useScreen();
+  const { short, phone } = useScreen();
   const [noteOpenId, setNoteOpenId] = useState<string | null>(null);
   const [namingId, setNamingId] = useState<string | null>(null);
   const [confirmingVoid, setConfirmingVoid] = useState(false);
   const [voidReason, setVoidReason] = useState("");
+  // The bill being charged with something on it the kitchen was never sent.
+  const [chargingId, setChargingId] = useState<string | null>(null);
+
+  const { kitchen, unsent } = bill;
+  const orders = kitchen.orders.filter((order) => order.billId === bill.active.id);
+  const cooking = openOrdersOf(orders, bill.active.id).length > 0;
+  const canSend = kitchen.enabled && unsent.length > 0;
+  const unsentBlocked = unsent.some((l) => bill.lineIssues.get(l.id)?.kind === "unavailable");
+  const askBeforeCharge = canSend && chargingId === bill.active.id;
+  const grossOf = new Map(
+    bill.lines.map((line, index) => [line.id, bill.priced.lines[index]?.gross ?? 0]),
+  );
+
+  function charge() {
+    if (canSend) setChargingId(bill.active.id);
+    else onCharge();
+  }
   const empty = bill.lines.length === 0;
   // A blank counter bill has nothing to void. A QR bill can always be rejected.
   const canVoid = !bill.blank;
@@ -126,7 +146,9 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
             {bill.active.source === "qr"
               ? "Void this bill? The customer's QR order is rejected."
-              : "Void this bill? Its items are thrown away."}
+              : cooking
+                ? "Void this bill? Its items are thrown away and the kitchen is told."
+                : "Void this bill? Its items are thrown away."}
           </Text>
           <Input
             placeholder="Reason (optional)"
@@ -192,12 +214,17 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: spacing[4], gap: spacing[3] }}
       >
+        {canSend && orders.length > 0 ? (
+          <Text style={[textStyle("caption"), { color: colors.accent, fontWeight: "700" }]}>
+            Not sent yet
+          </Text>
+        ) : null}
         {empty ? (
           <Text style={[textStyle("body"), { color: colors.inkMuted, paddingVertical: spacing[8] }]}>
             Tap an item to add it to the bill.
           </Text>
         ) : (
-          bill.lines.map((line, index) => (
+          unsent.map((line) => (
             <View
               key={line.id}
               style={{
@@ -217,7 +244,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
                   </Text>
                 </View>
                 <Text style={[textStyle("body"), { color: colors.ink, fontWeight: "700" }]}>
-                  {formatRupees(bill.priced.lines[index]?.gross ?? 0)}
+                  {formatRupees(grossOf.get(line.id) ?? 0)}
                 </Text>
                 <DeleteButton name={line.name} onPress={() => bill.removeLine(line.id)} />
               </View>
@@ -277,6 +304,20 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             </View>
           ))
         )}
+        {/* What the kitchen has, newest order first. */}
+        {[...orders].reverse().map((order) => (
+          <OrderTicket
+            key={order.id}
+            order={order}
+            stuck={kitchen.stuck}
+            onServed={() => void markServed(order.id)}
+            priceOf={(id) => grossOf.get(id)}
+            onCancel={(id) => void bill.cancelSentLine(order.id, id)}
+            hintFor={(id) => (
+              <LineHint issue={bill.lineIssues.get(id)} onAccept={() => bill.acceptPrice(id)} />
+            )}
+          />
+        ))}
         {short ? <DiscountRow bill={bill} /> : null}
       </ScrollView>
 
@@ -303,18 +344,71 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           <TotalRow label="To pay" value={formatRupees(bill.toPay)} strong />
         </View>
 
-        <BigButton
-          label={
-            bill.needsReview
-              ? "Check marked items"
-              : empty
-                ? "Charge"
-                : `Charge ${formatRupees(bill.toPay)}`
-          }
-          disabled={empty || bill.needsReview}
-          onPress={onCharge}
-        />
+        {askBeforeCharge ? (
+          <View style={{ gap: short ? spacing[2] : spacing[3] }}>
+            <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
+              {unsent.length === 1
+                ? `${unsent[0]!.name} was not sent to the kitchen.`
+                : `${unsent.length} items were not sent to the kitchen.`}
+            </Text>
+            <Buttons stacked={phone}>
+              <BigButton
+                label="Only charge"
+                variant="secondary"
+                onPress={() => {
+                  setChargingId(null);
+                  onCharge();
+                }}
+              />
+              <BigButton
+                label="Send and charge"
+                disabled={bill.needsReview}
+                onPress={() => {
+                  setChargingId(null);
+                  bill.sendUnsent();
+                  onCharge();
+                }}
+              />
+            </Buttons>
+          </View>
+        ) : (
+          <Buttons stacked={phone}>
+            <BigButton
+              label={
+                bill.needsReview
+                  ? "Check marked items"
+                  : empty
+                    ? "Charge"
+                    : `Charge ${formatRupees(bill.toPay)}`
+              }
+              variant={canSend ? "secondary" : "primary"}
+              disabled={empty || bill.needsReview}
+              onPress={charge}
+            />
+            {canSend ? (
+              <BigButton
+                label={short ? "Send" : "Send to kitchen"}
+                disabled={unsentBlocked}
+                onPress={bill.sendUnsent}
+              />
+            ) : null}
+          </Buttons>
+        )}
       </View>
+    </View>
+  );
+}
+
+/** One or two buttons beside each other, or below each other on an upright phone. */
+function Buttons({ stacked, children }: { stacked: boolean; children: ReactNode }) {
+  const { spacing } = useTheme();
+  return (
+    <View style={{ flexDirection: stacked ? "column" : "row", gap: spacing[3] }}>
+      {Children.toArray(children).map((child, index) => (
+        <View key={index} style={stacked ? null : { flex: 1 }}>
+          {child}
+        </View>
+      ))}
     </View>
   );
 }

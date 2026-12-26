@@ -8,7 +8,9 @@ interface BigButtonProps {
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger";
+  /** Small sits inside a card. */
+  size?: "large" | "small";
 }
 
 // Large touch target for use in a hurry. The shared Button is a fixed 44px; if
@@ -19,11 +21,18 @@ export default function BigButton({
   loading,
   disabled,
   variant = "primary",
+  size = "large",
 }: BigButtonProps) {
   const { colors, radius } = useTheme();
   const { short } = useScreen();
   const isDisabled = disabled || loading;
-  const primary = variant === "primary";
+  const small = size === "small";
+  const fill = {
+    primary: colors.accent,
+    secondary: colors.surfaceSunken,
+    danger: colors.danger,
+  }[variant];
+  const ink = variant === "secondary" ? colors.ink : colors.onAccent;
 
   return (
     <Pressable
@@ -31,18 +40,24 @@ export default function BigButton({
       disabled={isDisabled}
       accessibilityRole="button"
       style={({ pressed }) => ({
-        height: short ? 52 : 72,
+        height: small ? 48 : short ? 52 : 72,
         borderRadius: radius.full,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: primary ? colors.accent : colors.surfaceSunken,
+        backgroundColor: fill,
         opacity: isDisabled ? 0.4 : pressed ? 0.85 : 1,
       })}
     >
       {loading ? (
-        <ActivityIndicator color={primary ? colors.onAccent : colors.ink} />
+        <ActivityIndicator color={ink} />
       ) : (
-        <Text style={[textStyle("title3"), { color: primary ? colors.onAccent : colors.ink }]}>
+        <Text
+          numberOfLines={1}
+          style={[
+            small ? textStyle("callout") : textStyle("title3"),
+            { color: ink, ...(small ? { fontWeight: "700" as const } : null) },
+          ]}
+        >
           {label}
         </Text>
       )}

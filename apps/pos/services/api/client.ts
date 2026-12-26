@@ -37,6 +37,8 @@ export class ApiError extends Error {
     public readonly status: number,
     /** From a 429: how many seconds until the till may try again. */
     public readonly retryAfterSeconds?: number,
+    /** The server's own name for the problem, when it gave one. */
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -89,13 +91,27 @@ async function endPairing(notice: string): Promise<void> {
 
 // --- plain requests ---------------------------------------------------------------------------
 
-async function errorMessage(response: Response, fallback: string): Promise<string> {
+async function errorBody(response: Response): Promise<{ error?: string; code?: string }> {
   try {
-    const data = (await response.json()) as { error?: string };
-    return data.error ?? fallback;
+    return (await response.json()) as { error?: string; code?: string };
   } catch {
-    return fallback;
+    return {};
   }
+}
+
+async function errorMessage(response: Response, fallback: string): Promise<string> {
+  return (await errorBody(response)).error ?? fallback;
+}
+
+async function errorFrom(response: Response, fallback: string): Promise<ApiError> {
+  const { error, code } = await errorBody(response);
+  const retry = Number(response.headers.get("Retry-After"));
+  return new ApiError(
+    error ?? fallback,
+    response.status,
+    Number.isFinite(retry) && retry > 0 ? retry : undefined,
+    code,
+  );
 }
 
 async function send(
@@ -262,7 +278,7 @@ async function answerFrom<T>(response: Response): Promise<T> {
 export async function apiGet<T>(path: string, headers?: Record<string, string>): Promise<T> {
   const response = await authed(path, { headers });
   if (!response.ok) {
-    throw new ApiError(await errorMessage(response, `GET ${path} failed`), response.status);
+    throw await errorFrom(response, `GET ${path} failed`);
   }
   return answerFrom<T>(response);
 }
@@ -279,7 +295,7 @@ export async function apiPut<T>(
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    throw new ApiError(await errorMessage(response, `PUT ${path} failed`), response.status);
+    throw await errorFrom(response, `PUT ${path} failed`);
   }
   return answerFrom<T>(response);
 }
@@ -299,12 +315,58 @@ export async function apiPost<T>(
     options?.timeoutMs,
   );
   if (!response.ok) {
-    const retry = Number(response.headers.get("Retry-After"));
-    throw new ApiError(
-      await errorMessage(response, `POST ${path} failed`),
-      response.status,
-      Number.isFinite(retry) && retry > 0 ? retry : undefined,
-    );
+    throw await errorFrom(response, `POST ${path} failed`);
   }
   return answerFrom<T>(response);
+}
+
+// --- being told by the server ---------------------------------------------------------------------
+
+/** The server says something at least every 25 seconds, so a line this quiet is dead. */
+const SILENT_MS = 60_000;
+
+/**
+ * Keeps a connection open on which the server says when something changed (server-sent events).
+ * `onEnd` is called once, whatever ended it, but not after closing it from here. Returns the closer.
+ * XMLHttpRequest, because React Native's fetch only hands over an answer once it is complete.
+ */
+export async function openEvents(
+  path: string,
+  onEvent: () => void,
+  onEnd: () => void,
+): Promise<() => void> {
+  const session = await validSession();
+  const xhr = new XMLHttpRequest();
+  let read = 0;
+  let over = false;
+  let silence: ReturnType<typeof setTimeout>;
+
+  function finish(tell: boolean) {
+    if (over) return;
+    over = true;
+    clearTimeout(silence);
+    xhr.abort();
+    if (tell) onEnd();
+  }
+  function heard() {
+    clearTimeout(silence);
+    silence = setTimeout(() => finish(true), SILENT_MS);
+  }
+
+  xhr.open("GET", `${API_URL}${path}`);
+  xhr.setRequestHeader("Authorization", `Bearer ${session.accessToken}`);
+  xhr.onprogress = () => {
+    if (over || xhr.status !== 200) return;
+    heard();
+    // Whole messages only: the last one may still be on its way.
+    const end = xhr.responseText.lastIndexOf("\n\n");
+    if (end < read) return;
+    const fresh = xhr.responseText.slice(read, end);
+    read = end + 2;
+    if (fresh.includes("data:")) onEvent();
+  };
+  xhr.onloadend = () => finish(true);
+  xhr.send();
+  heard();
+  return () => finish(false);
 }

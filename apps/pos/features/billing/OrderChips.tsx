@@ -8,10 +8,20 @@ import { billLabel, type PosBill } from "./bill";
 import { formatRupees } from "./money";
 import type { QrOrder } from "./qrOrders";
 import { linesTotal, qrOrderTotal } from "./usePosBills";
+import {
+  billLabelFrom,
+  openOrdersOf,
+  type KitchenLabel,
+  type ServingBill,
+} from "../kitchen/kitchenView";
+import { useKitchen } from "../kitchen/useKitchen";
 
 interface OrderChipsProps {
   bills: PosBill[];
   activeId: string;
+  /** Paid bills whose food is still to be served, after the open ones. */
+  serving: ServingBill[];
+  onServing: (billId: string) => void;
   /** QR orders not yet opened as a bill. */
   newQrOrders: QrOrder[];
   onNew: () => void;
@@ -25,6 +35,8 @@ interface OrderChipsProps {
 export default function OrderChips({
   bills,
   activeId,
+  serving,
+  onServing,
   newQrOrders,
   onNew,
   onMenu,
@@ -34,6 +46,7 @@ export default function OrderChips({
   const { colors, spacing, radius } = useTheme();
   const { phone, short } = useScreen();
   const height = short ? 48 : phone ? 56 : 64;
+  const { orders, stuck } = useKitchen();
 
   const chips = (
     <ScrollView
@@ -49,44 +62,38 @@ export default function OrderChips({
       {bills.map((bill) => {
         const active = bill.id === activeId;
         const itemCount = bill.lines.reduce((sum, line) => sum + line.quantity, 0);
+        const status = billLabelFrom(openOrdersOf(orders, bill.id), stuck);
+        const total = formatRupees(linesTotal(bill.lines));
         return (
-          <Pressable
+          <BillChip
             key={bill.id}
+            name={billLabel(bill)}
+            detail={
+              status
+                ? total
+                : itemCount === 0
+                  ? "Empty"
+                  : `${itemCount} ${itemCount === 1 ? "item" : "items"} · ${total}`
+            }
+            status={status}
+            active={active}
+            height={height}
             onPress={() => onSwitch(bill.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            style={{
-              height,
-              minWidth: 120,
-              maxWidth: 240,
-              paddingHorizontal: spacing[5],
-              borderRadius: radius.md,
-              justifyContent: "center",
-              backgroundColor: active ? colors.ink : colors.surfaceSunken,
-            }}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                textStyle("callout"),
-                { color: active ? colors.surfaceCanvas : colors.ink, fontWeight: "700" },
-              ]}
-            >
-              {billLabel(bill)}
-            </Text>
-            <Text
-              style={[
-                textStyle("caption"),
-                { color: active ? colors.surfaceCanvas : colors.inkMuted },
-              ]}
-            >
-              {itemCount === 0
-                ? "Empty"
-                : `${itemCount} ${itemCount === 1 ? "item" : "items"} · ${formatRupees(linesTotal(bill.lines))}`}
-            </Text>
-          </Pressable>
+          />
         );
       })}
+
+      {serving.map((bill) => (
+        <BillChip
+          key={bill.billId}
+          name={bill.name}
+          detail={bill.paid ? "Paid" : "To serve"}
+          status={billLabelFrom(bill.orders, stuck)}
+          active={bill.billId === activeId}
+          height={height}
+          onPress={() => onServing(bill.billId)}
+        />
+      ))}
 
       {newQrOrders.map((order) => (
         <Pressable
@@ -173,5 +180,71 @@ export default function OrderChips({
       {/* An upright phone has no room beside the buttons: the chips get their own line. */}
       {phone ? chips : null}
     </View>
+  );
+}
+
+function BillChip({
+  name,
+  detail,
+  status,
+  active,
+  height,
+  onPress,
+}: {
+  name: string;
+  detail: string;
+  /** How far the kitchen is, when it has something of this bill. */
+  status: KitchenLabel | null;
+  active: boolean;
+  height: number;
+  onPress: () => void;
+}) {
+  const { colors, spacing, radius } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={{
+        height,
+        minWidth: 120,
+        maxWidth: 240,
+        paddingHorizontal: spacing[5],
+        borderRadius: radius.md,
+        justifyContent: "center",
+        backgroundColor: active ? colors.ink : colors.surfaceSunken,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={[
+          textStyle("callout"),
+          { color: active ? colors.surfaceCanvas : colors.ink, fontWeight: "700" },
+        ]}
+      >
+        {name}
+      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+        {status ? (
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: radius.full,
+              backgroundColor: colors[status.color],
+            }}
+          />
+        ) : null}
+        <Text
+          numberOfLines={1}
+          style={[
+            textStyle("caption"),
+            { flexShrink: 1, color: active ? colors.surfaceCanvas : colors.inkMuted },
+          ]}
+        >
+          {status ? `${status.text} · ${detail}` : detail}
+        </Text>
+      </View>
+    </Pressable>
   );
 }

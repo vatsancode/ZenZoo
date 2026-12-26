@@ -212,6 +212,38 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 9,
+    name: "kitchen_orders",
+    sql: `
+      -- What was sent to the kitchen from this till's bills. closed is served or cancelled; a row
+      -- leaves when its order is closed and its bill paid, or its bill is voided. payload is the
+      -- order's status, time and items.
+      CREATE TABLE kitchen_orders (
+        id TEXT PRIMARY KEY NOT NULL,
+        store_id TEXT NOT NULL,
+        bill_id TEXT NOT NULL,
+        bill_name TEXT NOT NULL,
+        order_number INTEGER NOT NULL,
+        paid INTEGER NOT NULL DEFAULT 0,
+        closed INTEGER NOT NULL DEFAULT 0,
+        payload TEXT NOT NULL
+      );
+      CREATE INDEX idx_kitchen_orders_bill ON kitchen_orders (bill_id);
+
+      -- Changes the server has not heard yet, sent one at a time in this order.
+      CREATE TABLE kitchen_queue (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        store_id TEXT NOT NULL,
+        order_id TEXT,
+        bill_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_kitchen_queue_order ON kitchen_queue (order_id);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
