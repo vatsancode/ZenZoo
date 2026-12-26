@@ -223,6 +223,45 @@ Added 26 Dec 2026. Not planned in detail; nothing built.
 
 **Decide:** (1) Do only staff take table orders, or can customers order by scanning a QR code on the table? QR ordering is much bigger, so it should come after the staff part. (2) Must two tills see the same table's bill? If so, open bills have to be shared through the server, which they aren't today.
 
+## 13. The till app updates itself
+
+Added 26 Dec 2026. Not planned in detail; nothing built.
+
+**Goal:** when we release a new version, every till and kitchen tablet gets it without anyone sending and installing an APK by hand.
+
+**Today:** a new APK is shared and installed by hand. The app has Expo Updates in it (`expo-updates`, and channels in `eas.json`), but `app.json` has no `updates` address, so it receives nothing yet. Problem 15 in [pos-crash-test-findings.md](pos-crash-test-findings.md) covers the same gap. We also can't see which version a tablet runs.
+
+**Two kinds of update:**
+
+| | Screens and logic (most changes) | Native parts (printer, sound, permissions) |
+|---|---|---|
+| Sent as | A small download inside the app | A whole new app version |
+| Best way | Expo Updates | Google Play, which updates apps by itself |
+| Without that | - | The app downloads the APK, and someone at the shop taps Install |
+
+Android doesn't let an ordinary app replace itself silently. Only a store such as Google Play, or a company-managed tablet, can do that.
+
+**Part 1: screens and logic**
+
+- [ ] Finish the Expo Updates set-up (`eas update:configure`) and release one APK with it. That APK is the last one needed for this kind of change.
+- [ ] Download in the background and apply at a quiet moment, never while a bill or payment is being worked on.
+- [ ] Release to our own test tablet first, then to shops, with a tried way to go back to the previous version.
+
+**Part 2: whole app versions**
+
+- [ ] Put the app on Google Play (see Decide): developer account, listing, privacy policy (item 11), and the app bundle Google Play needs instead of an APK.
+- [ ] Work out how tablets with today's APK move over. If the signing key differs, the app must be removed first, which deletes sales not sent yet, so it must never happen before they are uploaded.
+- [ ] Check Google's developer verification rules, which also cover apps installed outside Google Play and are due to go worldwide in 2027.
+
+**Both parts**
+
+- [ ] The till sends its version to the server, and Admin shows it for each tablet under POS devices.
+- [ ] The server can say "this version is too old". The app then asks for the update, and sales already made still upload.
+- [ ] Edge cases to cover: the internet drops halfway, a tablet that was offline for weeks, a full tablet, an update that crashes on opening, unsent sales and open bills kept through the update, and a server newer than the app.
+- [ ] Tests, and a check on a real tablet: update it with an open bill and an unsent sale on it.
+
+**Decide:** (1) Google Play for whole versions (suggested), or keep APKs with a tap to install? (2) Does an update wait for the next time the app opens, or show "Update ready" for the cashier to tap? (3) Who may see the app on Google Play: anyone, or only shops we invite?
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
