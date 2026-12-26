@@ -13,6 +13,7 @@ import {
 import { hideCategories } from "../../services/kitchen/kitchenBoard";
 import FilterPanel from "./FilterPanel";
 import TicketCard from "./TicketCard";
+import { useNewOrderSound } from "./useNewOrderSound";
 import { useBoard, useNow, useWithoutOldCancelled } from "./useBoard";
 
 const COLUMNS: { id: Column; title: string; empty: string; color: keyof ColorTokens }[] = [
@@ -35,6 +36,7 @@ export default function KitchenScreen() {
 
   // A category deleted from the menu can't be unhidden any more, so it no longer hides anything.
   const hidden = board.hidden.filter((id) => board.categories.some((one) => one.id === id));
+  useNewOrderSound(board, hidden);
   const tickets = useWithoutOldCancelled(
     board.orders.flatMap((order) => ticketFor(order, hidden) ?? []),
     now,

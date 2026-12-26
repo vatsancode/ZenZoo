@@ -46,6 +46,8 @@ Every kitchen screen gets every order. A filter **on the tablet** chooses which 
 - A tap shows at once and is sent after. Taps not sent yet, the last orders and the filter are kept on the tablet (`services/kitchen/kitchenBoard.ts`), so a restart or an outage loses none.
 - Dishes can be ticked after "Start preparing". Tapping a tick takes it back, on a ready ticket too.
 - An order not ready after 15 minutes shows its time in red.
+- A two-note chime rings once when new orders arrive for that screen (`services/sound/newOrderSound.ts`), also for ones that arrive after an outage. It stays quiet for ticks, cancellations, another kitchen's orders and whatever is there when the app opens. It follows the tablet's media volume.
+- The chime needs an app installed with `expo-audio` in it. An older app that gets this code as an update stays silent.
 - With no connection the screen says that new orders can't arrive.
 - Three columns side by side from 840 wide, one at a time with tabs on anything narrower.
 - Sales left unsent on a till that is paired again as a kitchen screen stay on the tablet until it is a till again. Pairing says so.

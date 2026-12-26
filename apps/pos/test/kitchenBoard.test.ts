@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, beforeEach, mock, test } from "node:test";
 import NetInfo from "@react-native-community/netinfo";
 import { saveSession, type PairedTill } from "../services/api/deviceSession";
-import { minutesSince, ticketFor, waitLabel } from "../services/kitchen/boardRules";
+import { hasNewOrder, minutesSince, ticketFor, waitLabel } from "../services/kitchen/boardRules";
 import {
   boardState,
   changeOrder,
@@ -220,6 +220,31 @@ test("a kitchen tablet never acts as a till, nor a till as a kitchen", async () 
   await syncBoard();
   assert.equal(boardState().loaded, false);
   assert.equal(await loadKitchen(), "store-1");
+});
+
+test("only an unseen order with dishes to start here rings", () => {
+  const cake = arrives(["Cake", "bakes"]);
+  const soda = arrives(["Lime soda", "drinks"]);
+  const none = new Set<string>();
+  assert.equal(hasNewOrder([cake], [], none), true);
+  assert.equal(hasNewOrder([cake], [], new Set([cake.id])), false);
+  assert.equal(hasNewOrder([soda], ["drinks"], none), false, "another kitchen's");
+  assert.equal(hasNewOrder([soda, cake], ["drinks"], new Set([soda.id])), true);
+  cake.items[0]!.cancelled = true;
+  assert.equal(hasNewOrder([cake], [], none), false, "cancelled before it was seen");
+});
+
+test("what was already there when the app opened isn't new", async () => {
+  arrives(["Soup", null]);
+  await syncBoard();
+  await settle();
+  server.online = false;
+  await reopen();
+  assert.equal(boardState().orders.length, 1, "from the tablet");
+  assert.equal(boardState().answered, false);
+  server.online = true;
+  await syncBoard();
+  assert.equal(boardState().answered, true);
 });
 
 test("waiting times", () => {

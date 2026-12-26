@@ -13,6 +13,8 @@ import { createFollower, isRefusal } from "./follower";
 export interface BoardState {
   /** False until the tablet's own copy has been read. */
   loaded: boolean;
+  /** The server has told its orders since the app was opened. */
+  answered: boolean;
   /** The store sends orders to its kitchen. */
   enabled: boolean;
   /** Oldest first, with this screen's own taps already in them. */
@@ -41,6 +43,7 @@ const SETTING = "kitchen_board";
 
 const EMPTY: BoardState = {
   loaded: false,
+  answered: false,
   enabled: true,
   orders: [],
   categories: [],
@@ -153,6 +156,7 @@ async function round(): Promise<void> {
   }>("/pos/kitchen/orders");
   known = answer.orders;
   publish({
+    answered: true,
     enabled: answer.enabled,
     categories: answer.categories ?? state.categories,
     clockOffset: new Date(answer.now).getTime() - Date.now(),

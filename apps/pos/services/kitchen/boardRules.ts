@@ -56,6 +56,15 @@ export function ticketFor(order: KitchenOrder, hidden: string[]): Ticket | null 
   };
 }
 
+/** Whether an order the screen hasn't had before has something for this kitchen to start on. */
+export function hasNewOrder(orders: KitchenOrder[], hidden: string[], seen: Set<string>): boolean {
+  return orders.some((order) => {
+    if (seen.has(order.id)) return false;
+    const ticket = ticketFor(order, hidden);
+    return ticket !== null && ticket.column === "new" && !ticket.cancelled;
+  });
+}
+
 /** Not ready after this long: its time turns red. */
 export const LATE_AFTER_MIN = 15;
 
