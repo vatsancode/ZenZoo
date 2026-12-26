@@ -169,6 +169,60 @@ Added 26 Dec 2026. Not planned in detail; nothing built. The rest of kitchen ord
 
 **Decide:** (1) Does it print by itself during an outage, or only when the cashier taps Print? (2) Does it use the receipt printer at the counter, or a printer in the kitchen? (3) With two kitchens, one ticket or one for each?
 
+## 10. Subscription management
+
+Added 26 Dec 2026. Not planned in detail; nothing built.
+
+**Goal:** businesses pay to use ZenZoo. ZenZoo staff can see each business's plan, when it ends and whether it is paid, and the business Owner can see their own.
+
+**Today:** a business has a status (`trial`, `active`, `suspended`, `archived`) and ZenZoo staff can list businesses under `/platform/tenants`. There are no plans, prices, end dates or payments, and nothing in the server stops a suspended business from signing in.
+
+- [ ] Write the plan (`docs/subscription-plan.md`) once the decisions below are made.
+- [ ] Data: plans, and each business's subscription (plan, start, end, payments). Kept apart from the business's status, as `docs/db-design.md` already decided.
+- [ ] Platform pages: see and change a business's plan, trial and end date.
+- [ ] Admin: the Owner sees their plan, renewal date and past payments.
+- [ ] Take the payments, by hand first or through a payment provider (see Decide).
+- [ ] Reminders before a plan ends, and what happens after it ends.
+- [ ] Edge cases to cover: a plan ends in the middle of a working day, a till that is offline when it ends (sales already made must always upload), a failed or late payment, and changing plan partway through.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`.
+
+**Decide:** (1) What are the plans and prices, and is it charged per business, per store or per till? (2) How long is the trial? (3) After it ends, what stops working, and after how many days? (4) Paid by hand (UPI or bank, marked by ZenZoo staff) or charged automatically?
+
+## 11. Website for ZenZoo
+
+Added 26 Dec 2026. Not planned in detail; nothing built.
+
+**Goal:** a public website that explains ZenZoo to shop owners and gives them a way to get started.
+
+**Today:** there is none. The server only serves Admin and the API, and new businesses are added by ZenZoo staff.
+
+- [ ] Agree the pages, the words and the design before any code. Start with home, features, pricing and contact.
+- [ ] Privacy policy and terms pages. The words need a legal check.
+- [ ] Choose how it is built and hosted, separate from Admin, so a website change can't affect a shop.
+- [ ] Build it, with search and sharing details, and check it on phones.
+- [ ] Put it live on the ZenZoo domain with HTTPS.
+
+**Decide:** (1) What should a visitor do: ask for a demo, or sign up alone? Signing up alone needs new work and fits with item 10. (2) Who writes the content, and in which languages?
+
+## 12. Tables and table orders
+
+Added 26 Dec 2026. Not planned in detail; nothing built.
+
+**Goal:** set up a store's tables once, then open an order by tapping a table on the till instead of typing its name.
+
+**Today:** the till can keep several open bills, and staff can name one "Table 4" by hand. That name goes to the kitchen screen. Tables themselves don't exist anywhere, and each till only knows its own open bills. The till has an unused design for orders customers place by scanning a QR code (`apps/pos/features/billing/qrOrders.ts`).
+
+- [ ] Write the plan (`docs/tables-plan.md`), with an image of the table screen before any code.
+- [ ] Data: tables that belong to a store (name, and an area such as "Garden" if wanted).
+- [ ] Admin: add, rename, reorder and switch off tables.
+- [ ] Till sync: send the tables to the till, so they work offline.
+- [ ] Till: a table view showing which are free and which have an open bill. Tapping one opens its bill, and the kitchen ticket carries the table's name.
+- [ ] Till: move a bill to another table.
+- [ ] Edge cases to cover: two bills on one table, a table switched off while it has an open bill, takeaway bills with no table, and two tills using the same table.
+- [ ] Tests, and a manual QA pass added to `docs/test-plan.md`. Needs a new till app version.
+
+**Decide:** (1) Do only staff take table orders, or can customers order by scanning a QR code on the table? QR ordering is much bigger, so it should come after the staff part. (2) Must two tills see the same table's bill? If so, open bills have to be shared through the server, which they aren't today.
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
