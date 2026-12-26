@@ -8,7 +8,7 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 - [x] **Admin** (26 Dec 2026): "Turn on kitchen orders" under Stores, and Till or Kitchen screen when adding a device under POS devices.
 - [x] **Till** (26 Dec 2026): Send to kitchen, status on each bill, Mark served, paid bills that stay until served. Tests: `apps/pos/test/kitchen*.test.ts`. Not yet tried on a real tablet.
 - [x] **Kitchen screen** (26 Dec 2026): a mode in the till app, on its own tablet, with a category filter (below). Tests: `apps/pos/test/kitchenBoard.test.ts`. Not yet tried on a real tablet.
-- [ ] **Outage:** a warning on the till, and a printed ticket instead.
+- [ ] **Outage:** a warning on the till, and a printed ticket instead (item 9 of [todo-next.md](todo-next.md)).
 
 ## What was decided
 

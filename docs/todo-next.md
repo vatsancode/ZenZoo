@@ -153,6 +153,22 @@ Added 24 Dec 2026. Plan agreed in outline; nothing built.
 
 **Decide:** one limit per size, or one shared by every size of a product? Sharing fits better if Large and Small come from the same prepared batch. Settle this first, because it changes how the limit is stored. Item 6 (prepared batches) overlaps: once a prepared batch is counted as stock, it can run out by itself, so check whether both are needed.
 
+## 9. Printed kitchen ticket when the internet is down
+
+Added 26 Dec 2026. Not planned in detail; nothing built. The rest of kitchen orders is built: [kitchen-orders.md](kitchen-orders.md).
+
+**Goal:** when a till can't reach the server, the cashier is told so and can print the order on paper for the kitchen, so cooking doesn't stop.
+
+**Today:** "Send to kitchen" works offline, but the order waits on the till and reaches the kitchen screen only when the internet is back. The till can already print receipts.
+
+- [ ] Agree the plan: the logic, and an image of the warning and the ticket before any code.
+- [ ] Till: warn that orders aren't reaching the kitchen.
+- [ ] Till: print a kitchen ticket with the bill's name, order number, time, dishes and quantities. No prices.
+- [ ] Edge cases to cover: the order also shows on the kitchen screen when the internet returns, so it must not be cooked twice; a dish cancelled after printing; printing the same ticket again, marked as a copy; the printer is off or out of paper.
+- [ ] Tests, and a check on a real tablet and printer. Needs a new till app version.
+
+**Decide:** (1) Does it print by itself during an outage, or only when the cashier taps Print? (2) Does it use the receipt printer at the counter, or a printer in the kitchen? (3) With two kitchens, one ticket or one for each?
+
 ## Later
 
 - [ ] Batch scanning on the tablet till app (needs batch codes in the sync).
