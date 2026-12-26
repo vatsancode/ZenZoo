@@ -120,8 +120,10 @@ export function isValidHost(host: string): boolean {
 }
 
 /** The cashier-facing reason, from the native module's error. */
-function reasonOf(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+export function reasonOf(error: unknown): string {
+  const full = error instanceof Error ? error.message : String(error);
+  // Expo puts "Call to function ... has been rejected. → Caused by: " in front of the reason.
+  const message = full.split("Caused by: ").pop() ?? "";
   // Messages from ZenzooDevicesModule.kt are already written for the cashier.
   return message.trim() !== "" ? message : "The printer didn't answer. Check it and print again.";
 }

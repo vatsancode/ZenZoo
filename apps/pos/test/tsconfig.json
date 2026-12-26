@@ -4,6 +4,7 @@
     "paths": {
       "expo-sqlite": ["./stubs/expo-sqlite.ts"],
       "expo-secure-store": ["./stubs/expo-secure-store.ts"],
+      "expo-modules-core": ["./stubs/expo-modules-core.ts"],
       "expo-crypto": ["./stubs/expo-crypto.ts"],
       "react-native": ["./stubs/react-native.ts"],
       "@react-native-community/netinfo": ["./stubs/netinfo.ts"]

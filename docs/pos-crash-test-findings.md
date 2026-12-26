@@ -26,7 +26,8 @@ No product code was changed. **Fixed so far:** 3, 4, 5, 6 and 16. Tick each one 
 - **Why:** Printing and saving share one queue, so Priya's sale waits behind Ravi's stuck receipt.
 - **Where:** `apps/pos/modules/zenzoo-devices/android/src/main/java/expo/modules/zenzoodevices/ZenzooDevicesModule.kt:185` (`send`) and `:215` (`status`). They block Expo's shared `AsyncFunctionQueue`, which `expo-sqlite` and `expo-secure-store` also use. A Bluetooth write has no time limit, and the USB permission prompt can wait 60 seconds.
 - **Fix:** Give the printer module its own queue (`runOnQueue`) and put a time limit on writes. Needs a new APK.
-- **Check on the tablet:** Switch the printer off, print a receipt, then complete another sale straight away.
+- **Built 26 Dec 2026, to be ticked after the tablet check:** everything that waits for a printer runs on its own background thread, and a printer that takes no data for 10 seconds is given up on (Bluetooth connecting too). A receipt that got stuck is never sent again by itself. `runOnQueue` can't take a custom queue in this Expo version, so the functions use `Coroutine` with `Dispatchers.IO`. Checked with the real Kotlin code against pretend network printers: with a stuck printer a sale waited over 14 seconds before, under 10 ms now. Bluetooth and USB only compile-checked. Needs a new APK, not an over-the-air update.
+- **Check on the tablet:** Switch the printer off, print a receipt, then complete another sale straight away. Also pull the paper or walk out of Bluetooth range during a receipt.
 
 ### 2. One screen error takes down the whole app
 - **Example:** A cashier has 12 items on a bill and one small part of the screen fails. The app goes blank or closes, and all 12 items must be scanned again.

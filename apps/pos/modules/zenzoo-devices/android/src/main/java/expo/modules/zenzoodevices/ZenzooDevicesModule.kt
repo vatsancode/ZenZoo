@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import expo.modules.interfaces.permissions.Permissions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.IOException
@@ -35,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** A failure the till can explain to the cashier. `code` tells the JavaScript side which one. */
 class DeviceException(code: String, message: String, cause: Throwable? = null) :
@@ -45,6 +48,9 @@ class DeviceException(code: String, message: String, cause: Throwable? = null) :
  * printer on port 9100, a classic Bluetooth printer, or a USB printer. Connections are kept open
  * between receipts, so a receipt goes out without waiting to connect. Everything here only moves
  * bytes; what to print is built on the JavaScript side.
+ *
+ * Anything that waits for a device runs on `Dispatchers.IO`. Expo runs the plain functions of every
+ * module on one shared thread, the one that also saves sales, so waiting there would stop the till.
  */
 class ZenzooDevicesModule : Module() {
   private val context: Context
@@ -125,6 +131,10 @@ class ZenzooDevicesModule : Module() {
   /** A Wi-Fi link idle longer than this is opened afresh (it costs a few ms on a shop network). */
   private val TCP_MAX_IDLE_MS = 20_000L
 
+  /** A printer that takes no data for this long is stuck. */
+  private val STUCK_MS = 10_000L
+  private val BLUETOOTH_CONNECT_MS = 10_000L
+
   private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
   private val usbPermissionAction = "com.zenzoo.pos.USB_PERMISSION"
 
@@ -132,8 +142,8 @@ class ZenzooDevicesModule : Module() {
     Name("ZenzooDevices")
 
     /** Addresses on this tablet's network that answer on the printer port (usually 9100). */
-    AsyncFunction("networkScan") { port: Int, timeoutMs: Int ->
-      scanNetwork(port, timeoutMs.coerceIn(100, 3000))
+    AsyncFunction("networkScan") Coroutine { port: Int, timeoutMs: Int ->
+      withContext(Dispatchers.IO) { scanNetwork(port, timeoutMs.coerceIn(100, 3000)) }
     }
 
     /** Paired Bluetooth devices, as { id: address, name }. Printers must be paired in Android first. */
@@ -182,64 +192,86 @@ class ZenzooDevicesModule : Module() {
      * address or the USB device name. Bluetooth is sent in chunks with a short pause, so slow
      * printers don't drop data. A broken kept-open link is reopened once and the send repeated.
      */
-    AsyncFunction("send") { kind: String, address: String, port: Int, data: String, chunkSize: Int, chunkDelayMs: Int, timeoutMs: Int ->
-      val bytes = Base64.decode(data, Base64.DEFAULT)
-      val key = keyOf(kind, address, port)
-      synchronized(lockFor(key)) {
-        // Bytes the printer has taken. A link that breaks before taking any is reopened once and
-        // the receipt sent again; one that breaks part-way is not, so half a receipt is never
-        // followed by a second copy.
-        val sent = IntArray(1)
-        try {
-          write(link(kind, address, port, timeoutMs), bytes, chunkSize, chunkDelayMs, sent)
-        } catch (first: IOException) {
-          drop(key)
-          if (sent[0] > 0) {
-            throw DeviceException("WRITE_FAILED", "The printer stopped part-way. Check it, then print again.", first)
-          }
-          try {
-            write(link(kind, address, port, timeoutMs), bytes, chunkSize, chunkDelayMs, sent)
-          } catch (second: IOException) {
-            drop(key)
-            throw DeviceException("WRITE_FAILED", "The printer stopped answering while printing.", second)
-          }
-        }
-        (links[key] as? TcpLink)?.lastUsed = System.currentTimeMillis()
-      }
+    AsyncFunction("send") Coroutine { kind: String, address: String, port: Int, data: String, chunkSize: Int, chunkDelayMs: Int, timeoutMs: Int ->
+      withContext(Dispatchers.IO) { send(kind, address, port, data, chunkSize, chunkDelayMs, timeoutMs) }
     }
 
     /**
      * Asks an ESC/POS printer for its state. Resolves to null when it doesn't answer in time (many
      * printers don't support this, or USB has no way back), so the caller just prints.
      */
-    AsyncFunction("status") { kind: String, address: String, port: Int, timeoutMs: Int ->
-      if (kind == "usb") return@AsyncFunction null
-      val key = keyOf(kind, address, port)
-      synchronized(lockFor(key)) {
-        try {
-          val link = link(kind, address, port, timeoutMs)
-          val offline = ask(link, 2, timeoutMs) ?: return@synchronized null
-          val paper = ask(link, 4, timeoutMs)
-          mapOf(
-            "coverOpen" to (offline and 0x04 != 0),
-            "paperOut" to ((offline and 0x20 != 0) || (paper != null && paper and 0x60 != 0)),
-            "paperLow" to (paper != null && paper and 0x0C != 0),
-            "error" to (offline and 0x40 != 0),
-          )
-        } catch (error: IOException) {
-          drop(key)
-          null
-        }
-      }
+    AsyncFunction("status") Coroutine { kind: String, address: String, port: Int, timeoutMs: Int ->
+      withContext(Dispatchers.IO) { status(kind, address, port, timeoutMs) }
     }
 
     /** Closes every kept-open link, e.g. when the printer is changed in Settings. */
-    AsyncFunction("disconnectAll") {
-      for (key in links.keys.toList()) drop(key)
+    AsyncFunction("disconnectAll") Coroutine { ->
+      withContext(Dispatchers.IO) {
+        // Each waits for a receipt still printing, so none is cut off or sent twice.
+        for (key in links.keys.toList()) synchronized(lockFor(key)) { drop(key) }
+      }
     }
 
     OnDestroy {
       for (key in links.keys.toList()) drop(key)
+    }
+  }
+
+  // --- printing --------------------------------------------------------------------------------
+
+  private fun send(kind: String, address: String, port: Int, data: String, chunkSize: Int, chunkDelayMs: Int, timeoutMs: Int) {
+    val bytes = Base64.decode(data, Base64.DEFAULT)
+    val key = keyOf(kind, address, port)
+    synchronized(lockFor(key)) {
+      // Bytes the printer has taken. A link that breaks before taking any is reopened once and
+      // the receipt sent again; one that breaks part-way is not, so half a receipt is never
+      // followed by a second copy.
+      val sent = IntArray(1)
+      try {
+        write(link(kind, address, port, timeoutMs), bytes, chunkSize, chunkDelayMs, sent)
+      } catch (stuck: StuckException) {
+        // It may have taken part of a piece, so this is never sent again by itself.
+        drop(key)
+        throw stopped(stuck)
+      } catch (first: IOException) {
+        drop(key)
+        if (sent[0] > 0) {
+          throw DeviceException("WRITE_FAILED", "The printer stopped part-way. Check it, then print again.", first)
+        }
+        try {
+          write(link(kind, address, port, timeoutMs), bytes, chunkSize, chunkDelayMs, sent)
+        } catch (second: IOException) {
+          drop(key)
+          throw stopped(second)
+        }
+      }
+      (links[key] as? TcpLink)?.lastUsed = System.currentTimeMillis()
+    }
+  }
+
+  private fun stopped(cause: IOException) =
+    DeviceException("WRITE_FAILED", "The printer stopped answering while printing. Check it, then print again.", cause)
+
+  private fun status(kind: String, address: String, port: Int, timeoutMs: Int): Map<String, Boolean>? {
+    if (kind == "usb") return null
+    val key = keyOf(kind, address, port)
+    synchronized(lockFor(key)) {
+      // Connecting over Bluetooth can take many seconds: not worth it only to ask.
+      if (kind == "bluetooth" && links[key] == null) return null
+      try {
+        val link = link(kind, address, port, timeoutMs)
+        val offline = ask(link, 2, timeoutMs) ?: return null
+        val paper = ask(link, 4, timeoutMs)
+        return mapOf(
+          "coverOpen" to (offline and 0x04 != 0),
+          "paperOut" to ((offline and 0x20 != 0) || (paper != null && paper and 0x60 != 0)),
+          "paperLow" to (paper != null && paper and 0x0C != 0),
+          "error" to (offline and 0x40 != 0),
+        )
+      } catch (error: IOException) {
+        drop(key)
+        return null
+      }
     }
   }
 
@@ -319,8 +351,12 @@ class ZenzooDevicesModule : Module() {
     for (make in attempts) {
       val socket = make()
       try {
-        socket.connect()
+        withTimeLimit(BLUETOOTH_CONNECT_MS, { socket.close() }) { socket.connect() }
         return BluetoothLink(socket)
+      } catch (stuck: StuckException) {
+        // It isn't there: the other kind of socket would only wait as long again.
+        last = stuck
+        break
       } catch (error: IOException) {
         last = error
         runCatching { socket.close() }
@@ -392,25 +428,18 @@ class ZenzooDevicesModule : Module() {
 
   // --- moving bytes ----------------------------------------------------------------------------
 
-  private fun write(link: Link, bytes: ByteArray, chunkSize: Int, chunkDelayMs: Int, sent: IntArray) {
-    val size = if (chunkSize > 0) chunkSize else bytes.size
-    var offset = 0
-    while (offset < bytes.size) {
-      val end = minOf(offset + size, bytes.size)
-      link.output.write(bytes, offset, end - offset)
-      link.output.flush()
-      sent[0] += end - offset
-      offset = end
-      if (offset < bytes.size && chunkDelayMs > 0) Thread.sleep(chunkDelayMs.toLong())
-    }
-  }
+  private fun write(link: Link, bytes: ByteArray, chunkSize: Int, chunkDelayMs: Int, sent: IntArray) =
+    sendInPieces(link.output, link::close, bytes, chunkSize, chunkDelayMs, STUCK_MS, sent)
 
   /** DLE EOT n: one status byte back, or null if the printer doesn't answer in time. */
   private fun ask(link: Link, n: Int, timeoutMs: Int): Int? {
     val input = link.input ?: return null
     while (input.available() > 0) input.read()
-    link.output.write(byteArrayOf(0x10, 0x04, n.toByte()))
-    link.output.flush()
+    // Not timeoutMs: a slow printer may still be busy with the receipt, and closing would cut it off.
+    withTimeLimit(STUCK_MS, link::close) {
+      link.output.write(byteArrayOf(0x10, 0x04, n.toByte()))
+      link.output.flush()
+    }
     val until = System.currentTimeMillis() + timeoutMs.coerceIn(100, 2000)
     while (System.currentTimeMillis() < until) {
       if (input.available() > 0) {
