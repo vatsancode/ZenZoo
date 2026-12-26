@@ -502,6 +502,94 @@ r.eq(
   await Promise.all(orders.map((one) => act(till, one, "served")));
 }
 
+// --- Dishes served one at a time ---
+{
+  const order = newOrder("Table 3", [item("Dosa"), item("Coffee", 2), item("Paneer Roll")]);
+  await send(till, order);
+  await tick(kitchen, order, 0);
+  const only = (...indexes) => ({ itemIds: indexes.map((i) => order.items[i].id) });
+  const serve = (tablet, body) => act(tablet, order, "items/served", body);
+  const states = (o) => [o.status, o.items.map((i) => i.served)];
+  r.eq(
+    "M14-13a",
+    "one dish is served, the order stays",
+    ["preparing", [true, false, false]],
+    states((await serve(till, only(0))).body),
+  );
+  r.eq("M14-13b", "the same again is fine", 200, (await serve(till, only(0))).status);
+  r.eq(
+    "M14-13c",
+    "the kitchen sees which one is out",
+    ["preparing", [true, false, false]],
+    states(await seen(kitchen, order.id)),
+  );
+  r.eq(
+    "M14-13d",
+    "it can't be unticked or cancelled any more",
+    [
+      [409, "ORDER_CLOSED"],
+      [409, "ORDER_CLOSED"],
+    ],
+    [await tick(kitchen, order, 0, false), await act(till, order, "cancel", only(0))].map((x) => [
+      x.status,
+      x.body.code,
+    ]),
+  );
+  r.eq(
+    "M14-13e",
+    "the kitchen and another till can't serve it",
+    [403, 404],
+    [(await serve(kitchen, only(1))).status, (await serve(till2, only(1))).status],
+  );
+  r.eq(
+    "M14-13f",
+    "a dish from another order, or none, is refused",
+    [404, 400],
+    [(await serve(till, { itemIds: [newId()] })).status, (await serve(till, {})).status],
+  );
+  const early = (await serve(till, only(1))).body;
+  r.eq("M14-13g", "one the kitchen forgot to tick counts as cooked", true, early.items[1].done);
+  r.eq(
+    "M14-13h",
+    "cancelling the only one left closes the order",
+    "served",
+    (await act(till, order, "cancel", only(2))).body.status,
+  );
+  r.eq(
+    "M14-13i",
+    "and it leaves both screens",
+    [undefined, undefined],
+    [await seen(till, order.id), await seen(kitchen, order.id)],
+  );
+  r.eq("M14-13j", "a late copy is still fine", 200, (await serve(till, only(1))).status);
+
+  // Every dish of 10 orders served at the same instant, while the cook unticks them.
+  const orders = Array.from({ length: 10 }, (_, i) =>
+    newOrder(`Serve ${i}`, [item("Rice"), item("Dal"), item("Roti")]),
+  );
+  await Promise.all(orders.map((one) => send(till, one)));
+  const answers = await Promise.all(
+    orders.flatMap((one) =>
+      one.items.flatMap((dish, n) => [
+        act(till, one, "items/served", { itemIds: [dish.id] }),
+        tick(kitchen, one, n, false),
+      ]),
+    ),
+  );
+  r.eq(
+    "M14-13k",
+    "all at once gives only clear answers",
+    true,
+    answers.every((x) => x.status === 200 || x.body.code === "ORDER_CLOSED"),
+  );
+  r.eq(
+    "M14-13l",
+    "and the last dish closed every order",
+    0,
+    count("kitchen_orders", `bill_name LIKE 'Serve%' AND served_at IS NULL`),
+  );
+}
+
 // --- Requests that make no sense ---
 {
   const good = () => newOrder("Bad", [item("Soup")]);

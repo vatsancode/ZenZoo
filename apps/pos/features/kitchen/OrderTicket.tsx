@@ -13,6 +13,7 @@ interface OrderTicketProps {
   order: SavedKitchenOrder;
   stuck: boolean;
   onServed: () => void;
+  onItemServed: (itemId: string) => void;
   /** What an item costs on the bill; undefined when it isn't on it (a paid bill). */
   priceOf?: (itemId: string) => Paise | undefined;
   /** Takes an item off the order and the bill. Left out where nothing can be changed. */
@@ -21,11 +22,12 @@ interface OrderTicketProps {
   hintFor?: (itemId: string) => ReactNode;
 }
 
-/** One order sent to the kitchen: how far it is, its items, and the button to mark it served. */
+/** One order sent to the kitchen: how far it is, and its items, served one by one or all at once. */
 export default function OrderTicket({
   order,
   stuck,
   onServed,
+  onItemServed,
   priceOf,
   onCancel,
   hintFor,
@@ -35,12 +37,13 @@ export default function OrderTicket({
   const label = orderLabel(order, stuck);
   const color = colors[label.color];
   const served = order.status === "served";
-  const ready = order.status === "ready";
   const progress = served ? null : progressOf([order]);
   // A served item taken off the bill is no longer worth showing.
   const items = order.items.filter(
-    (item) => !item.cancelled && !(served && priceOf && priceOf(item.id) === undefined),
+    (item) =>
+      !item.cancelled && !((served || item.served) && priceOf && priceOf(item.id) === undefined),
   );
+  const left = served ? [] : items.filter((item) => !item.served);
   if (items.length === 0) return null;
 
   return (
@@ -59,7 +62,6 @@ export default function OrderTicket({
           alignItems: "center",
           justifyContent: "space-between",
           gap: spacing[3],
-          minHeight: ready ? 44 : undefined,
         }}
       >
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
@@ -73,24 +75,7 @@ export default function OrderTicket({
             {label.text} &middot; Order {order.number}
           </Text>
         </View>
-        {ready ? (
-          <Pressable
-            onPress={onServed}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              minHeight: 44,
-              paddingHorizontal: spacing[5],
-              borderRadius: radius.full,
-              justifyContent: "center",
-              backgroundColor: colors.success,
-              opacity: pressed ? 0.85 : 1,
-            })}
-          >
-            <Text style={[textStyle("callout"), { color: colors.onAccent, fontWeight: "700" }]}>
-              Mark served
-            </Text>
-          </Pressable>
-        ) : progress ? (
+        {progress ? (
           <Text style={[textStyle("caption"), { color: colors.inkMuted }]}>{progress}</Text>
         ) : null}
       </View>
@@ -99,9 +84,12 @@ export default function OrderTicket({
         <View key={item.id} style={{ gap: spacing[2] }}>
           <ItemRow
             item={item}
-            muted={served}
-            showProgress={!served && !ready}
+            orderServed={served}
             price={priceOf?.(item.id)}
+            onServe={() => {
+              setCancelling(null);
+              onItemServed(item.id);
+            }}
             onRemove={onCancel ? () => setCancelling(item.id) : undefined}
           />
           {hintFor?.(item.id)}
@@ -115,7 +103,7 @@ export default function OrderTicket({
               }}
             >
               <Text style={[textStyle("callout"), { color: colors.ink, fontWeight: "600" }]}>
-                {served
+                {served || item.served
                   ? `Take ${item.name} off the bill? It was already served.`
                   : `Cancel ${item.name}? It comes off the bill and the kitchen is told.`}
               </Text>
@@ -130,7 +118,7 @@ export default function OrderTicket({
                 </View>
                 <View style={{ flex: 1 }}>
                   <BigButton
-                    label={served ? "Take off" : "Cancel item"}
+                    label={served || item.served ? "Take off" : "Cancel item"}
                     variant="danger"
                     size="small"
                     onPress={() => {
@@ -145,15 +133,15 @@ export default function OrderTicket({
         </View>
       ))}
 
-      {served || ready ? null : (
-        // The food decides: the kitchen may have forgotten to tick it.
+      {left.length === 0 || (left.length === 1 && left[0]?.done) ? null : (
+        // Also before it is ready. The food decides: the kitchen may have forgotten to tick it.
         <Pressable
           onPress={onServed}
           accessibilityRole="button"
           style={{ alignSelf: "flex-end", minHeight: 44, justifyContent: "center" }}
         >
           <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
-            Mark served
+            {left.length > 1 ? "Mark all served" : "Mark served"}
           </Text>
         </Pressable>
       )}
@@ -163,20 +151,22 @@ export default function OrderTicket({
 
 function ItemRow({
   item,
-  muted,
-  showProgress,
+  orderServed,
   price,
+  onServe,
   onRemove,
 }: {
   item: KitchenItem;
-  muted: boolean;
-  showProgress: boolean;
+  orderServed: boolean;
   price: Paise | undefined;
+  onServe: () => void;
   onRemove: (() => void) | undefined;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const muted = orderServed || item.served;
+  const ready = item.done && !muted;
   const ink = muted ? colors.inkMuted : colors.ink;
-  const cooking = showProgress && item.started && !item.done;
+  const cooking = !muted && item.started && !item.done;
   const detail = [cooking ? "Cooking" : "", item.note].filter(Boolean).join(" · ");
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[3] }}>
@@ -185,7 +175,12 @@ function ItemRow({
       </Text>
       <View style={{ flex: 1 }}>
         <Text style={[textStyle("body"), { color: ink, fontWeight: "600" }]}>{item.name}</Text>
-        {showProgress && item.done ? (
+        {item.served && !orderServed ? (
+          <Text style={[textStyle("callout"), { color: colors.inkMuted, fontWeight: "600" }]}>
+            ✓ Served
+          </Text>
+        ) : null}
+        {ready ? (
           <Text style={[textStyle("callout"), { color: colors.success, fontWeight: "600" }]}>
             ✓ Ready
           </Text>
@@ -199,7 +194,26 @@ function ItemRow({
           {formatRupees(price)}
         </Text>
       )}
-      {onRemove ? (
+      {ready ? (
+        // In place of the bin, so that cooked food isn't cancelled by mistake.
+        <Pressable
+          onPress={onServe}
+          accessibilityRole="button"
+          accessibilityLabel={`Serve ${item.name}`}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            paddingHorizontal: spacing[4],
+            borderRadius: radius.full,
+            justifyContent: "center",
+            backgroundColor: colors.success,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Text style={[textStyle("callout"), { color: colors.onAccent, fontWeight: "700" }]}>
+            Serve
+          </Text>
+        </Pressable>
+      ) : onRemove ? (
         <Pressable
           onPress={onRemove}
           accessibilityRole="button"

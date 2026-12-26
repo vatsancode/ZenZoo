@@ -2,7 +2,7 @@ import type { Express, Request, Response } from "express";
 import { setCatalogueItemEnabled } from "../capabilities/actions/setCatalogueItemEnabled";
 import { runInTenantContext } from "../shared/tenantContext";
 import { getPosDevice } from "./requirePosDevice";
-import { getTillActor, requireTillSession } from "./requireTillSession";
+import { getTillActor, requireOrderingSession, requireTillSession } from "./requireTillSession";
 import { cursorParam, CURSOR_TIME as TS, REPLAY_SECONDS, ZERO_UUID } from "./syncCursor";
 
 /** Items and variants are sent in pages this big; the till keeps asking until `hasMore` is false. */
@@ -199,6 +199,6 @@ function safe(handler: (req: Request, res: Response) => Promise<void>) {
 }
 
 export function registerCatalogueSync(app: Express): void {
-  app.get("/pos/sync/catalogue", requireTillSession, safe(pullCatalogue));
+  app.get("/pos/sync/catalogue", requireOrderingSession, safe(pullCatalogue));
   app.put("/pos/catalogue/items/:id/status", requireTillSession, safe(switchItem));
 }

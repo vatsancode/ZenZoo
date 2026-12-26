@@ -85,7 +85,7 @@ Two tills together were fine (60 sales in 1 second). No till sales are lost: the
 |---|---|---|---|---|---|
 | 7 | [ ] | **Slow menu.** Each tap takes about half a second with 1,500 items, and 1.4 seconds with 4,000. | `apps/pos/features/billing/MenuPanel.tsx:175` draws every item | Draw only what's on screen (a virtualised list) | Seen on a simulated slow device |
 | 8 | [ ] | **USB printer forgotten.** Unplug it to clean the counter and it may need choosing again. | `ZenzooDevicesModule.kt:174`, `:354` remember it by device path | Remember vendor, product and serial number | Read in the code |
-| 9 | [ ] | **Wrong name.** Every till's menu says "Counter 1". | `apps/pos/components/SideMenu.tsx:112` | Show the till's real name | Seen |
+| 9 | [x] | **Wrong name.** Every till's menu says "Counter 1". | `apps/pos/components/SideMenu.tsx:112` | **Fixed 26 Dec 2026:** shows the tablet's real name and store. Needs the next app version; not yet seen on a tablet | Seen |
 | 10 | [ ] | **Blank start.** If the fonts fail to load, the screen stays empty. Unlikely, since they come with the app. | `apps/pos/app/_layout.tsx:56`, `:69` ignore the font error | Carry on with the tablet's own font | Seen, by blocking the fonts |
 | 11 | [ ] | **False "pair this till" screen** when the tablet briefly can't read its saved key at start-up. | `apps/pos/services/api/secureStorage.ts:13` treats a read error as "not paired" | Try again, and show the error | Read in the code |
 | 12 | [ ] | **Wrong server address.** If it's left out of a build, every till says it can't reach the server. | `apps/pos/services/api/client.ts:17` falls back to `http://localhost:4000` | Stop the build when it's missing | Read in the code |

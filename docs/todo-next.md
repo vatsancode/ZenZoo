@@ -155,7 +155,7 @@ Added 24 Dec 2026. Plan agreed in outline; nothing built.
 
 ## 9. Printed kitchen ticket when the internet is down
 
-Added 26 Dec 2026. Not planned in detail; nothing built. The rest of kitchen orders is built: [kitchen-orders.md](kitchen-orders.md).
+Added 26 Dec 2026. Tables themselves: not planned in detail, nothing built. Taking orders on several tablets and paying at one counter is built: [table-orders.md](table-orders.md). Still to come there: a PIN for each waiter. The rest of kitchen orders is built: [kitchen-orders.md](kitchen-orders.md).
 
 **Goal:** when a till can't reach the server, the cashier is told so and can print the order on paper for the kitchen, so cooking doesn't stop.
 

@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { billLabel, emptyBill, type PosBill } from "../features/billing/bill";
+import { billLabel, blankToReuse, emptyBill, type PosBill } from "../features/billing/bill";
 import { keepBillsSaved, loadSavedBills } from "../features/billing/savedBills";
 import { getDb } from "../services/local-db/database";
 import { saveSaleOffline } from "../services/local-db/outbox";
@@ -60,6 +60,19 @@ test("every open bill comes back exactly as it was, in the same order", async ()
   assert.deepEqual(again.bills.map(billLabel), ["Table 4", "Bill 2", "Bill 3"]);
 });
 
+test("empty bills from earlier days don't come back as extra tabs", async () => {
+  for (let day = 0; day < 5; day += 1) {
+    assert.deepEqual(await reopened(), []);
+    const blank = emptyBill(1);
+    keepBillsSaved(STORE, assert.fail).save([blank], blank.id);
+    await settle();
+  }
+  assert.deepEqual(await reopened(), []);
+  const tea = bill(1);
+  keepBillsSaved(STORE, assert.fail).save([tea], tea.id);
+  assert.deepEqual(await reopened(), [tea]);
+});
+
 test("the last of many quick changes is the one kept", async () => {
   const keeper = keepBillsSaved(STORE, assert.fail);
   let table = bill(1, "Table 1");
@@ -107,6 +120,14 @@ test("with nothing on any bill the till starts fresh, as before", async () => {
   const blank = emptyBill(7);
   keepBillsSaved(STORE, assert.fail).save([blank], blank.id);
   assert.deepEqual(await reopened(), []);
+});
+
+test("New bill goes to a bill that is still empty instead of adding another", () => {
+  const [busy, blank, named] = [bill(1), emptyBill(2), { ...emptyBill(3), name: "Table 4" }];
+  assert.equal(blankToReuse([busy, blank], blank), blank, "already on it");
+  assert.equal(blankToReuse([blank, busy], busy), blank, "open behind this one");
+  assert.equal(blankToReuse([blank, emptyBill(4)], blank), blank, "stays on the one in front");
+  assert.equal(blankToReuse([busy, named], busy), undefined, "a named bill is somebody's");
 });
 
 test("another store's bills are not shown, and not lost", async () => {

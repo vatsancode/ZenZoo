@@ -14,17 +14,36 @@ import {
   KitchenError,
   listKitchenOrders,
   sendKitchenOrder,
+  serveKitchenItems,
   serveKitchenOrder,
   startKitchenItems,
   tickKitchenItem,
   updateKitchenBill,
 } from "../capabilities/kitchen/orders";
+import {
+  closeTableBill,
+  getTableBill,
+  listTableBills,
+  openTableBill,
+  sendBackTableBill,
+  sendTableBill,
+  TableBillError,
+  takeBackTableBill,
+} from "../capabilities/tableBills/bills";
+import {
+  closeSchema,
+  sendBackSchema,
+  tableBillSchema,
+  takeBackSchema,
+} from "../capabilities/tableBills/input";
 import { kitchenEvents } from "./kitchenEvents";
 import {
   getPosDevice,
   requireAnyPosDevice,
   requireKitchenDevice,
+  requireOrderingDevice,
   requirePosDevice,
+  requireTableDevice,
 } from "./requirePosDevice";
 
 /** Far above normal use: a busy kitchen ticks a few items a second at most. */
@@ -61,7 +80,7 @@ function answer(handle: (req: Request) => Promise<object>): RequestHandler {
     } catch (error) {
       if (error instanceof UnreadableError) {
         res.status(400).json({ error: "That request couldn't be read.", code: "UNREADABLE" });
-      } else if (error instanceof KitchenError) {
+      } else if (error instanceof KitchenError || error instanceof TableBillError) {
         res.status(error.status).json({ error: error.message, code: error.code });
       } else {
         console.error("[pos] kitchen request failed:", error);
@@ -71,28 +90,42 @@ function answer(handle: (req: Request) => Promise<object>): RequestHandler {
   };
 }
 
-/** Kitchen orders (docs/kitchen-orders.md): what the till does, what the kitchen does, and both. */
+/** The open orders and, for a till or table tablet, the bills between them: one look for both. */
+async function ordersAndBills(req: Request): Promise<object> {
+  const device = getPosDevice(req);
+  const orders = await listKitchenOrders(device);
+  if (device.deviceType === "kitchen") return orders;
+  return { ...orders, tableBills: await listTableBills(device) };
+}
+
+/**
+ * Kitchen orders (docs/kitchen-orders.md): what the till does, what the kitchen does, and both.
+ * With them the bills that table tablets send to the counter (docs/table-orders.md).
+ */
 export function registerKitchen(app: Express): void {
   const either = [requireAnyPosDevice, limiter];
+  const ordering = [requireOrderingDevice, limiter];
+  const table = [requireTableDevice, limiter];
   const till = [requirePosDevice, limiter];
   const kitchen = [requireKitchenDevice, limiter];
 
-  app.get(
-    "/pos/kitchen/orders",
-    either,
-    answer((req) => listKitchenOrders(getPosDevice(req))),
-  );
+  app.get("/pos/kitchen/orders", either, answer(ordersAndBills));
   app.get("/pos/kitchen/events", either, kitchenEvents);
 
   app.post(
     "/pos/kitchen/orders",
-    till,
+    ordering,
     answer((req) => sendKitchenOrder(getPosDevice(req), read(kitchenOrderSchema, req.body))),
   );
   app.post(
     "/pos/kitchen/orders/:id/served",
-    till,
+    ordering,
     answer((req) => serveKitchenOrder(getPosDevice(req), idOf(req))),
+  );
+  app.post(
+    "/pos/kitchen/orders/:id/items/served",
+    ordering,
+    answer((req) => serveKitchenItems(getPosDevice(req), idOf(req), itemIdsOf(req))),
   );
   app.post(
     "/pos/kitchen/orders/:id/cancel",
@@ -103,7 +136,7 @@ export function registerKitchen(app: Express): void {
   );
   app.put(
     "/pos/kitchen/bills/:id",
-    till,
+    ordering,
     answer(async (req) => {
       await updateKitchenBill(getPosDevice(req), idOf(req), read(kitchenBillSchema, req.body));
       return { ok: true };
@@ -131,5 +164,40 @@ export function registerKitchen(app: Express): void {
         read(kitchenTickSchema, req.body).done,
       ),
     ),
+  );
+
+  app.get(
+    "/pos/table-bills/:id",
+    table,
+    answer((req) => getTableBill(getPosDevice(req), idOf(req))),
+  );
+  app.put(
+    "/pos/table-bills/:id",
+    table,
+    answer((req) => sendTableBill(getPosDevice(req), idOf(req), read(tableBillSchema, req.body))),
+  );
+  app.post(
+    "/pos/table-bills/:id/take-back",
+    table,
+    answer((req) =>
+      takeBackTableBill(getPosDevice(req), idOf(req), read(takeBackSchema, req.body).version),
+    ),
+  );
+  app.post(
+    "/pos/table-bills/:id/open",
+    till,
+    answer((req) => openTableBill(getPosDevice(req), idOf(req))),
+  );
+  app.post(
+    "/pos/table-bills/:id/send-back",
+    till,
+    answer((req) =>
+      sendBackTableBill(getPosDevice(req), idOf(req), read(sendBackSchema, req.body)),
+    ),
+  );
+  app.post(
+    "/pos/table-bills/:id/close",
+    till,
+    answer((req) => closeTableBill(getPosDevice(req), idOf(req), read(closeSchema, req.body))),
   );
 }

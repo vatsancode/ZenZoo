@@ -49,7 +49,7 @@ export default function TicketCard({ ticket, minutes }: { ticket: Ticket; minute
             key={item.id}
             item={item}
             onTick={
-              column === "new" || item.cancelled
+              column === "new" || item.cancelled || item.served
                 ? undefined
                 : () =>
                     changeOrder({
@@ -117,6 +117,10 @@ function DishRow({ item, onTick }: { item: KitchenItem; onTick: (() => void) | u
         {item.cancelled ? (
           <Text style={[textStyle("body"), { color: colors.danger, fontWeight: "700" }]}>
             Cancelled
+          </Text>
+        ) : item.served ? (
+          <Text style={[textStyle("body"), { color: colors.inkMuted, fontWeight: "600" }]}>
+            ✓ Served
           </Text>
         ) : null}
       </View>

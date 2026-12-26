@@ -1,7 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import { AppState } from "react-native";
 import { ApiError, NetworkError, TimeoutError, apiPost } from "../api/client";
-import { getPairedTill, isKitchen } from "../api/deviceSession";
+import { getPairedTill, isTill } from "../api/deviceSession";
 import {
   applyOutcomes,
   backfillStoreIds,
@@ -237,7 +237,7 @@ async function sendBatch(all: QueuedSale[]): Promise<boolean> {
 /** Sales left on a tablet that is now a kitchen screen stay safe until it is a till again. */
 async function sellingTill() {
   const tablet = await getPairedTill();
-  return tablet && !isKitchen(tablet) ? tablet : null;
+  return tablet && isTill(tablet) ? tablet : null;
 }
 
 async function drain(): Promise<void> {

@@ -7,11 +7,13 @@ import {
   saveCancelledItem,
   saveKitchenOrder,
   saveServed,
+  saveServedItem,
   saveVoidedBill,
   type KitchenItem,
   type KitchenOrder,
   type SavedKitchenOrder,
 } from "../local-db/kitchenOrders";
+import { loadTableBills } from "../table-bills/tableBillStore";
 
 /**
  * This till's kitchen orders as the screens see them. Everything the cashier does is saved on the
@@ -97,6 +99,7 @@ export async function loadKitchen(): Promise<string | null> {
   const tablet = await getPairedTill();
   // A kitchen screen has its own list of orders (kitchenBoard.ts).
   const paired = tablet && !isKitchen(tablet) ? tablet.storeId : null;
+  await loadTableBills(paired === null ? null : tablet);
   if (paired === null || paired === storeId) return paired;
   const setting = await readDeviceSetting<Setting>(SETTING);
   const { orders } = await readKitchenOrders(paired);
@@ -163,7 +166,13 @@ export async function sendToKitchen(
     status: "new",
     paid: false,
     sentAt: new Date().toISOString(),
-    items: items.map((item) => ({ ...item, started: false, done: false, cancelled: false })),
+    items: items.map((item) => ({
+      ...item,
+      started: false,
+      done: false,
+      cancelled: false,
+      served: false,
+    })),
   };
   const shown = { ...order, waiting: true };
   saving = [...saving, shown];
@@ -177,6 +186,10 @@ export function markServed(orderId: string): Promise<boolean> {
   return change((store) => saveServed(store, orderId));
 }
 
+export function markItemServed(orderId: string, itemId: string): Promise<boolean> {
+  return change((store) => saveServedItem(store, orderId, itemId));
+}
+
 export function cancelKitchenItem(orderId: string, itemId: string): Promise<boolean> {
   return change((store) => saveCancelledItem(store, orderId, itemId));
 }
@@ -184,6 +197,11 @@ export function cancelKitchenItem(orderId: string, itemId: string): Promise<bool
 export async function voidKitchenBill(billId: string): Promise<void> {
   if (!state.orders.some((order) => order.billId === billId)) return;
   await change((store) => saveVoidedBill(store, billId));
+}
+
+/** A table's bill, thrown away at the counter: its table is told too. False when it wasn't saved. */
+export function voidTableBill(billId: string, reason: string): Promise<boolean> {
+  return change((store) => saveVoidedBill(store, billId, reason));
 }
 
 export async function renameKitchenBill(billId: string, name: string): Promise<void> {

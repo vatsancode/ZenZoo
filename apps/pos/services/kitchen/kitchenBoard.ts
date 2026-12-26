@@ -174,6 +174,9 @@ const follower = createFollower({
 
 export const syncBoard = follower.sync;
 
+/** Taps the server hasn't heard yet. */
+export const boardWaiting = () => changes.length;
+
 /** Follows the orders while the kitchen screen is open. Returns what ends it. */
 export function startBoard(): () => void {
   follower.start();

@@ -2,6 +2,7 @@ import { UserFacingError } from "../../shared/errors";
 import { assertStoreAccess } from "../../shared/storeAccess";
 import { runInTenantContext } from "../../shared/tenantContext";
 import { defineCapability } from "../capability";
+import { switchOffPosDevice } from "../posDevices/switchOff";
 
 export interface RevokePosDeviceInput {
   deviceId: string;
@@ -37,28 +38,9 @@ export const revokePosDevice = defineCapability<RevokePosDeviceInput, RevokedPos
     await assertStoreAccess(actor, device.store_id, { allowInactive: true });
 
     return runInTenantContext(actor, async (tx) => {
-      const now = new Date();
-      // Only a device that isn't already revoked is changed, so two people tapping at once
-      // can't overwrite the first revoke time. The code is cleared too: the database requires
-      // a code only while a device is pending.
-      const { count } = await tx.pos_devices.updateMany({
-        where: { id: input.deviceId, tenant_id: actor.tenantId, status: { not: "revoked" } },
-        data: {
-          status: "revoked",
-          revoked_at: now,
-          code_hash: null,
-          code_expires_at: null,
-          updated_at: now,
-        },
-      });
-      if (count === 0) throw new UserFacingError("That device is already switched off.");
-
-      await tx.pos_device_tokens.updateMany({
-        where: { tenant_id: actor.tenantId, device_id: input.deviceId, revoked_at: null },
-        data: { revoked_at: now },
-      });
-
-      return { id: input.deviceId, status: "revoked" as const, revokedAt: now.toISOString() };
+      const at = await switchOffPosDevice(tx, actor.tenantId, input.deviceId);
+      if (!at) throw new UserFacingError("That device is already switched off.");
+      return { id: input.deviceId, status: "revoked" as const, revokedAt: at.toISOString() };
     });
   },
 });

@@ -6,8 +6,14 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
 export type PosDeviceStatus = "pending" | "active" | "revoked";
 
-/** What a tablet is for: selling, or showing the kitchen its orders. */
-export type PosDeviceType = "till" | "kitchen";
+/** What a tablet is for: selling, taking orders at the tables, or showing the kitchen its orders. */
+export type PosDeviceType = "till" | "table" | "kitchen";
+
+export const POS_DEVICE_TYPES: { value: PosDeviceType; label: string }[] = [
+  { value: "till", label: "Till" },
+  { value: "table", label: "Table orders" },
+  { value: "kitchen", label: "Kitchen screen" },
+];
 
 export interface PosDevice {
   id: string;

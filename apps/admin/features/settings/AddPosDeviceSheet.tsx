@@ -7,6 +7,7 @@ import FormField from "../../components/FormField";
 import { NAME_MAX } from "../../lib/text";
 import { useSingleFlight } from "../../lib/useSingleFlight";
 import {
+  POS_DEVICE_TYPES,
   PosDeviceInputError,
   createPosDevice,
   type PairingCode,
@@ -26,10 +27,20 @@ interface AddPosDeviceSheetProps {
   prefill?: { name: string; storeId: string; storeName: string } | null;
 }
 
-const TYPES: { value: PosDeviceType; label: string }[] = [
-  { value: "till", label: "Till" },
-  { value: "kitchen", label: "Kitchen screen" },
-];
+/** What each kind of tablet does, and an example of its name. */
+const ABOUT: Record<PosDeviceType, { text: string; example: string; enterOn: string }> = {
+  till: { text: "Sells and takes payments.", example: "e.g. Counter 1", enterOn: "till" },
+  table: {
+    text: "Takes orders at the tables and sends the bills to your till. No payments and no sales. The till and this tablet both need the latest app.",
+    example: "e.g. Tables 1",
+    enterOn: "table orders tablet",
+  },
+  kitchen: {
+    text: "Shows kitchen orders only. No PIN, no prices and no sales.",
+    example: "e.g. Main kitchen",
+    enterOn: "kitchen tablet",
+  },
+};
 
 function formatRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -67,8 +78,7 @@ function CodeReveal({ issued }: { issued: PairingCode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
       <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-        Enter this code on the {issued.device.type === "kitchen" ? "kitchen tablet" : "till"} to
-        pair it.
+        Enter this code on the {ABOUT[issued.device.type].enterOn} to pair it.
       </div>
 
       <div
@@ -200,14 +210,12 @@ export default function AddPosDeviceSheet({
             </div>
             <Chips
               aria-label="What is this tablet for?"
-              options={TYPES}
+              options={POS_DEVICE_TYPES}
               value={type}
-              onChange={(value) => setType(value === "kitchen" ? "kitchen" : "till")}
+              onChange={(value) => setType(value as PosDeviceType)}
             />
             <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
-              {type === "kitchen"
-                ? "Shows kitchen orders only. No PIN, no prices and no sales."
-                : "Sells and takes payments."}
+              {ABOUT[type].text}
             </div>
           </div>
 
@@ -223,7 +231,7 @@ export default function AddPosDeviceSheet({
               autoFocus
               autoComplete="off"
               maxLength={NAME_MAX}
-              placeholder={type === "kitchen" ? "e.g. Main kitchen" : "e.g. Counter 1"}
+              placeholder={ABOUT[type].example}
               value={name}
               disabled={busy}
               onChange={(event) => {

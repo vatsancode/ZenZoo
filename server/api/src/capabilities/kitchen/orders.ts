@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { runInTenantContext, type TenantTx } from "../../shared/tenantContext";
+import { billHolders, holdsOrder } from "../tableBills/access";
 import { kitchenChanged } from "./changes";
 import type { KitchenOrderInput } from "./input";
 import { isOpen, kitchenStatus, MAX_OPEN_MS, type KitchenStatus } from "./status";
@@ -16,7 +17,7 @@ export interface KitchenDevice {
   deviceId: string;
   tenantId: string;
   storeId: string;
-  deviceType: "till" | "kitchen";
+  deviceType: "till" | "kitchen" | "table";
 }
 
 export interface KitchenOrderDto {
@@ -37,6 +38,7 @@ export interface KitchenOrderDto {
     started: boolean;
     done: boolean;
     cancelled: boolean;
+    served: boolean;
   }[];
 }
 
@@ -66,6 +68,7 @@ function timesOf(row: OrderRow) {
       startedAt: item.started_at,
       doneAt: item.done_at,
       cancelledAt: item.cancelled_at,
+      servedAt: item.served_at,
     })),
   };
 }
@@ -91,6 +94,7 @@ function toDto(row: OrderRow): KitchenOrderDto {
       started: item.started_at !== null,
       done: item.done_at !== null,
       cancelled: item.cancelled_at !== null,
+      served: item.cancelled_at === null && (item.served_at ?? row.served_at) !== null,
     })),
   };
 }
@@ -100,13 +104,37 @@ const contextOf = (device: KitchenDevice) => ({
   userId: device.deviceId,
 });
 
+/** The orders a till or table tablet may see and change. */
+async function onlyHeldBy(
+  tx: TenantTx,
+  device: KitchenDevice,
+  rows: OrderRow[],
+): Promise<OrderRow[]> {
+  const bills = rows.map((row) => row.bill_id);
+  const holders = await billHolders(tx, device.tenantId, bills);
+  return rows.filter((row) => holdsOrder(device.deviceId, row, holders));
+}
+
+/** Everything the kitchen was sent from one bill, served and cancelled ones too. */
+export async function kitchenOrdersOf(
+  tx: TenantTx,
+  tenantId: string,
+  billId: string,
+): Promise<KitchenOrderDto[]> {
+  const rows = await tx.kitchen_orders.findMany({
+    where: { tenant_id: tenantId, bill_id: billId },
+    orderBy: [{ sent_at: "asc" }, { id: "asc" }],
+    include: WITH_ITEMS,
+  });
+  return rows.map(toDto);
+}
+
 /**
- * The orders still open, oldest first: the whole store's for a kitchen screen, its own for a till.
+ * The orders still open, oldest first: the whole store's for a kitchen screen, its own for a till or
+ * table tablet (tableBills/access.ts says which those are).
  * `now` is this server's clock, so a tablet with a wrong one still shows the right waiting time.
  */
-export async function listKitchenOrders(
-  device: KitchenDevice,
-): Promise<{
+export async function listKitchenOrders(device: KitchenDevice): Promise<{
   enabled: boolean;
   now: string;
   orders: KitchenOrderDto[];
@@ -119,17 +147,17 @@ export async function listKitchenOrders(
       where: { tenant_id: device.tenantId, id: device.storeId },
       select: { kitchen_enabled: true },
     });
-    const rows = await tx.kitchen_orders.findMany({
+    const found = await tx.kitchen_orders.findMany({
       where: {
         tenant_id: device.tenantId,
         store_id: device.storeId,
-        ...(device.deviceType === "till" ? { pos_device_id: device.deviceId } : {}),
         served_at: null,
         created_at: { gt: new Date(now.getTime() - MAX_OPEN_MS) },
       },
       orderBy: [{ sent_at: "asc" }, { id: "asc" }],
       include: WITH_ITEMS,
     });
+    const rows = device.deviceType === "kitchen" ? found : await onlyHeldBy(tx, device, found);
     const categories =
       device.deviceType === "kitchen"
         ? await tx.categories.findMany({
@@ -141,7 +169,11 @@ export async function listKitchenOrders(
     return {
       enabled: store?.kitchen_enabled ?? false,
       now: now.toISOString(),
-      orders: rows.filter((row) => isOpen(timesOf(row), device.deviceType, now)).map(toDto),
+      orders: rows
+        .filter((row) =>
+          isOpen(timesOf(row), device.deviceType === "kitchen" ? "kitchen" : "till", now),
+        )
+        .map(toDto),
       ...(categories ? { categories } : {}),
     };
   });
@@ -220,16 +252,14 @@ async function changeOrder(
     `;
     const find = () =>
       tx.kitchen_orders.findFirst({
-        where: {
-          tenant_id: device.tenantId,
-          id: orderId,
-          store_id: device.storeId,
-          ...(device.deviceType === "till" ? { pos_device_id: device.deviceId } : {}),
-        },
+        where: { tenant_id: device.tenantId, id: orderId, store_id: device.storeId },
         include: WITH_ITEMS,
       });
     const before = await find();
-    if (!before) throw new KitchenError(404, "NOT_FOUND", "That order isn't here.");
+    const mine =
+      before &&
+      (device.deviceType === "kitchen" || (await onlyHeldBy(tx, device, [before])).length > 0);
+    if (!mine) throw new KitchenError(404, "NOT_FOUND", "That order isn't here.");
     await change(tx, before, new Date());
     return toDto((await find()) as OrderRow);
   });
@@ -258,7 +288,7 @@ function stamp(
   tx: TenantTx,
   order: OrderRow,
   itemIds: string[],
-  column: "started_at" | "done_at",
+  column: "started_at" | "done_at" | "served_at",
   now: Date,
 ) {
   return tx.kitchen_order_items.updateMany({
@@ -308,6 +338,9 @@ export function tickKitchenItem(
     if (item?.cancelled_at) {
       throw new KitchenError(409, "ORDER_CLOSED", "This item was already cancelled.");
     }
+    if (item?.served_at) {
+      throw new KitchenError(409, "ORDER_CLOSED", "This item was already served.");
+    }
     if (done) {
       await stamp(tx, order, [itemId], "started_at", now);
       await stamp(tx, order, [itemId], "done_at", now);
@@ -335,6 +368,41 @@ export function serveKitchenOrder(till: KitchenDevice, orderId: string) {
   });
 }
 
+/** Serves the order itself once every item left on it has been. */
+async function closeIfServed(tx: TenantTx, order: OrderRow, now: Date): Promise<void> {
+  const left = await tx.kitchen_order_items.groupBy({
+    by: ["order_id"],
+    where: { tenant_id: order.tenant_id, order_id: order.id, cancelled_at: null },
+    _count: { _all: true, served_at: true },
+  });
+  const count = left[0]?._count;
+  // Nothing left means cancelled, not served.
+  if (!count || count.served_at < count._all) return;
+  await tx.kitchen_orders.updateMany({
+    where: { tenant_id: order.tenant_id, id: order.id, served_at: null },
+    data: { served_at: now },
+  });
+}
+
+/**
+ * Till: these items reached the customer, the rest of the order is still to come. An item that went
+ * out was cooked, ticked or not.
+ */
+export function serveKitchenItems(till: KitchenDevice, orderId: string, itemIds: string[]) {
+  return changeOrder(till, orderId, async (tx, order, now) => {
+    itemsOf(order, itemIds);
+    const status = kitchenStatus(timesOf(order));
+    if (status === "served") return;
+    if (status === "cancelled") {
+      throw new KitchenError(409, "ORDER_CLOSED", "This order was already cancelled.");
+    }
+    await stamp(tx, order, itemIds, "started_at", now);
+    await stamp(tx, order, itemIds, "done_at", now);
+    await stamp(tx, order, itemIds, "served_at", now);
+    await closeIfServed(tx, order, now);
+  });
+}
+
 /** Till: takes items off the order. The kitchen still sees them, as cancelled. */
 export function cancelKitchenItems(till: KitchenDevice, orderId: string, itemIds: string[]) {
   return changeOrder(till, orderId, async (tx, order, now) => {
@@ -342,6 +410,9 @@ export function cancelKitchenItems(till: KitchenDevice, orderId: string, itemIds
     if (items.every((item) => item.cancelled_at)) return;
     if (order.served_at) {
       throw new KitchenError(409, "ORDER_CLOSED", "This order was already served.");
+    }
+    if (items.some((item) => item.served_at)) {
+      throw new KitchenError(409, "ORDER_CLOSED", "This item was already served.");
     }
     await tx.kitchen_order_items.updateMany({
       where: {
@@ -352,6 +423,8 @@ export function cancelKitchenItems(till: KitchenDevice, orderId: string, itemIds
       },
       data: { cancelled_at: now },
     });
+    // The last item still to come was cancelled, and the others are already out.
+    await closeIfServed(tx, order, now);
   });
 }
 
@@ -362,11 +435,14 @@ export async function updateKitchenBill(
   bill: { name?: string; paid?: true },
 ): Promise<void> {
   await runInTenantContext(contextOf(till), async (tx) => {
+    const holders = (await billHolders(tx, till.tenantId, [billId])).get(billId);
+    if (holders && !holders.includes(till.deviceId)) return;
     const orders = {
       tenant_id: till.tenantId,
       store_id: till.storeId,
-      pos_device_id: till.deviceId,
       bill_id: billId,
+      // Both tablets that hold a table's bill may have sent some of its orders.
+      ...(holders ? {} : { pos_device_id: till.deviceId }),
     };
     if (bill.name !== undefined) {
       await tx.kitchen_orders.updateMany({ where: orders, data: { bill_name: bill.name } });

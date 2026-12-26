@@ -7,6 +7,7 @@ import { beforeEach, mock, test } from "node:test";
 import {
   billLabelFrom,
   billsToServe,
+  progressOf,
   sentLineIds,
   withoutCancelled,
 } from "../features/kitchen/kitchenView";
@@ -15,6 +16,7 @@ import {
   cancelKitchenItem,
   kitchenState,
   loadKitchen,
+  markItemServed,
   markServed,
   onKitchenProblem,
   renameKitchenBill,
@@ -205,6 +207,63 @@ test("a paid bill stays until its food is served, also after a restart", async (
 
   await markServed(left!.orders[0]!.id);
   assert.deepEqual(orders(), []);
+});
+
+test("dishes are served one by one, and the last one closes the order", async () => {
+  const bill = table();
+  const [soup, rice, tea] = [item("Soup"), item("Rice"), item("Tea")];
+  await sendToKitchen(bill, [soup, rice, tea]);
+  await settle();
+  const id = orders()[0]!.id;
+  Object.assign(onServer()[0]!.items[0]!, { started: true, done: true });
+  Object.assign(onServer()[0]!.items[1]!, { started: true, done: true });
+  onServer()[0]!.status = "preparing";
+  await syncKitchen();
+  await settle();
+
+  server.online = false;
+  await Promise.all([markItemServed(id, soup.id), markItemServed(id, soup.id)]);
+  assert.equal(orders()[0]!.status, "preparing");
+  assert.equal(progressOf(orders()), "1 ready · 1 of 3 served");
+  await reopen();
+  assert.equal(orders()[0]!.items[0]!.served, true, "kept on the tablet");
+  await cancelKitchenItem(id, soup.id);
+  assert.equal(orders()[0]!.items[0]!.cancelled, false, "food that is out can't be cancelled");
+
+  server.online = true;
+  server.calls.length = 0;
+  await syncKitchen();
+  await settle();
+  const told = server.calls.filter((path) => path.endsWith("/items/served"));
+  assert.equal(told.length, 1, "a double tap is told once");
+  assert.deepEqual(
+    onServer()[0]!.items.map((one) => one.served),
+    [true, false, false],
+  );
+
+  await pay(bill.id);
+  await markItemServed(id, rice.id);
+  await cancelKitchenItem(id, tea.id);
+  await settle();
+  assert.equal(onServer()[0]!.status, "served", "the only one left was cancelled");
+  assert.deepEqual(orders(), [], "paid and served: nothing left to do");
+});
+
+test("voiding a bill cancels only what is not out yet", async () => {
+  const bill = table();
+  const [soup, rice] = [item("Soup"), item("Rice")];
+  await sendToKitchen(bill, [soup, rice]);
+  await markItemServed(orders()[0]!.id, soup.id);
+  await voidKitchenBill(bill.id);
+  await settle();
+  assert.deepEqual(
+    onServer()[0]!.items.map((one) => [one.served, one.cancelled]),
+    [
+      [true, false],
+      [false, true],
+    ],
+  );
+  assert.deepEqual([orders(), problems], [[], []]);
 });
 
 test("a paid order the server has cleared goes from the till too", async () => {

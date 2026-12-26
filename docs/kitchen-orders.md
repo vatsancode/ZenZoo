@@ -8,6 +8,7 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 - [x] **Admin** (26 Dec 2026): "Turn on kitchen orders" under Stores, and Till or Kitchen screen when adding a device under POS devices.
 - [x] **Till** (26 Dec 2026): Send to kitchen, status on each bill, Mark served, paid bills that stay until served. Tests: `apps/pos/test/kitchen*.test.ts`. Not yet tried on a real tablet.
 - [x] **Kitchen screen** (26 Dec 2026): a mode in the till app, on its own tablet, with a category filter (below). Tests: `apps/pos/test/kitchenBoard.test.ts`. Not yet tried on a real tablet.
+- [x] **Serving one dish at a time** (26 Dec 2026): Serve on each ready dish. Needs the migration `20261230000000_kitchen_item_served` before the new server, and the new server before the new app. Not yet tried on a real tablet.
 - [ ] **Outage:** a warning on the till, and a printed ticket instead (item 9 of [todo-next.md](todo-next.md)).
 
 ## What was decided
@@ -36,15 +37,18 @@ Every kitchen screen gets every order. A filter **on the tablet** chooses which 
 - Every change is saved on the tablet first (`services/local-db/kitchenOrders.ts`), then sent in the order it was made (`services/kitchen/kitchenSync.ts`). An order made offline shows "Waiting for internet" and goes out by itself.
 - A sent line can't be edited, only cancelled whole. More of the same dish becomes a new line. A sent dish that has since sold out doesn't block payment.
 - An order can be marked served before the kitchen says it is ready.
+- Each ready dish has its own Serve button, in place of the bin so cooked food isn't cancelled by mistake. "Mark all served" does the whole order. The order closes when its last dish is served, or when the only ones left are cancelled.
+- A served dish can't be cancelled, only taken off the bill. Voiding a bill cancels only the dishes that are not out yet.
 - Charging a bill with unsent items asks first: "Only charge" or "Send and charge".
 - The sale and "paid" are saved together. The paid bill then stays on the tabs, and can't be charged again.
 - With the store setting off, nothing of this shows. Orders already sent can still be finished.
 
 ## Rules on the kitchen screen
 
-- Which screen a tablet opens is decided by what Admin added it as (`type`, saved when pairing). There is no switch in the app.
+- Which screen a tablet opens is decided by what Admin added it as (`type`, saved when pairing). There is no switch in the app, but Settings in its menu has "Disconnect this tablet": it then asks for a new code, which decides the store and type (`features/pairing/disconnectService.ts`; needs the new server first).
 - A tap shows at once and is sent after. Taps not sent yet, the last orders and the filter are kept on the tablet (`services/kitchen/kitchenBoard.ts`), so a restart or an outage loses none.
 - Dishes can be ticked after "Start preparing". Tapping a tick takes it back, on a ready ticket too.
+- A served dish says so and can't be unticked. A ticket leaves the screen once all the dishes it shows are served, also when another kitchen still cooks the rest.
 - An order not ready after 15 minutes shows its time in red.
 - A two-note chime rings once when new orders arrive for that screen (`services/sound/newOrderSound.ts`), also for ones that arrive after an outage. It stays quiet for ticks, cancellations, another kitchen's orders and whatever is there when the app opens. It follows the tablet's media volume.
 - The chime needs an app installed with `expo-audio` in it. An older app that gets this code as an update stays silent.
@@ -62,14 +66,15 @@ Every kitchen screen gets every order. A filter **on the tablet** chooses which 
 
 ## Routes
 
-All need the tablet's pairing token. The other kind of tablet gets 403 `WRONG_DEVICE`, never 401, which would make it forget its pairing.
+Table tablets, and whose order it is once a bill went to the counter: [table-orders.md](table-orders.md). All need the tablet's pairing token. The other kind of tablet gets 403 `WRONG_DEVICE`, never 401, which would make it forget its pairing.
 
 | Who | Route | What |
 |---|---|---|
-| Both | `GET /pos/kitchen/orders` | Open orders. A till gets its own, a kitchen the whole store's |
+| All | `GET /pos/kitchen/orders` | Open orders. A till or table tablet gets its own, a kitchen the whole store's |
 | Both | `GET /pos/kitchen/events` | The push connection |
-| Till | `POST /pos/kitchen/orders` | Send an order |
-| Till | `POST /pos/kitchen/orders/:id/served` | Mark served |
+| Till, table | `POST /pos/kitchen/orders` | Send an order |
+| Till, table | `POST /pos/kitchen/orders/:id/served` | Mark served |
+| Till, table | `POST /pos/kitchen/orders/:id/items/served` `{ itemIds }` | Mark some dishes served; the last one serves the order |
 | Till | `POST /pos/kitchen/orders/:id/cancel` `{ itemIds }` | Cancel items |
 | Till | `PUT /pos/kitchen/bills/:billId` `{ name?, paid? }` | The bill was renamed or paid |
 | Kitchen | `POST /pos/kitchen/orders/:id/start` `{ itemIds }` | Start preparing the dishes on that screen |

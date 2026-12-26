@@ -14,14 +14,14 @@ export interface CreatePosDeviceInput {
   storeId: string;
   name: string;
   /** Left out: a till. */
-  type?: "till" | "kitchen";
+  type?: "till" | "kitchen" | "table";
 }
 
 export interface CreatedPosDeviceDto {
   id: string;
   storeId: string;
   name: string;
-  type: "till" | "kitchen";
+  type: "till" | "kitchen" | "table";
   status: "pending";
   /** Shown once, here only. Only a fingerprint of it is saved, so it can't be read back later. */
   pairingCode: string;
@@ -44,8 +44,8 @@ export const createPosDevice = defineCapability<CreatePosDeviceInput, CreatedPos
     if (!name) throw new UserFacingError("Enter a name for the device.");
     assertFits(name, 100, "The device name");
     const type = input.type ?? "till";
-    if (type !== "till" && type !== "kitchen") {
-      throw new UserFacingError("Choose a till or a kitchen screen.");
+    if (type !== "till" && type !== "kitchen" && type !== "table") {
+      throw new UserFacingError("Choose a till, a table orders tablet or a kitchen screen.");
     }
     await assertStoreAccess(actor, input.storeId);
 

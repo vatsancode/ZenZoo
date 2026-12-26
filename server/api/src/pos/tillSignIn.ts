@@ -3,7 +3,7 @@ import { TILL_PIN_LENGTH } from "../capabilities/actions/setTillPin";
 import { signSessionToken } from "../shared/jwt";
 import { verifyPassword } from "../shared/password";
 import { runInTenantContext } from "../shared/tenantContext";
-import { getPosDevice, requirePosDevice, type PosDeviceContext } from "./requirePosDevice";
+import { getPosDevice, requireOrderingDevice, type PosDeviceContext } from "./requirePosDevice";
 
 /** A person signed in on a till lasts one shift: the same 12 hours as every other session. */
 export const TILL_SESSION_TTL_SECONDS = 12 * 60 * 60;
@@ -193,6 +193,6 @@ function safe(handler: (req: Request, res: Response) => Promise<void>) {
 
 /** The routes a paired till uses to sign a person in with their PIN. */
 export function registerTillSignIn(app: Express): void {
-  app.post("/pos/sign-in", requirePosDevice, safe(signIn));
-  app.get("/pos/till-pin", requirePosDevice, safe(pinStatus));
+  app.post("/pos/sign-in", requireOrderingDevice, safe(signIn));
+  app.get("/pos/till-pin", requireOrderingDevice, safe(pinStatus));
 }

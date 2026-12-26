@@ -56,7 +56,15 @@ export default function RootLayout() {
     startSessionKeeper();
   }, []);
   // If admin switches this till off, the next request finds out and the till returns to pairing.
-  useEffect(() => onPairingEnded(() => router.replace("/pair")), [router]);
+  // Every page goes, or the back button would return to the old store's billing.
+  useEffect(
+    () =>
+      onPairingEnded(() => {
+        if (router.canDismiss()) router.dismissAll();
+        router.replace("/pair");
+      }),
+    [router],
+  );
 
   const [fontsLoaded] = useFonts({
     Manrope_400Regular,

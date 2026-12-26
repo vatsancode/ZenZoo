@@ -10,6 +10,7 @@ import {
   getPairingKey,
   saveSession,
   type PairedTill,
+  type TabletType,
 } from "../../services/api/deviceSession";
 
 export type { PairedTill };
@@ -19,14 +20,17 @@ export const PAIRING_CODE_LENGTH = 8;
 export type PairResult = { ok: true; till: PairedTill } | { ok: false; error: string };
 
 export function normalizeCode(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, PAIRING_CODE_LENGTH);
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, PAIRING_CODE_LENGTH);
 }
 
 interface PairResponse {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
-  device: { id: string; name: string; type?: "till" | "kitchen" };
+  device: { id: string; name: string; type?: TabletType };
   store: { id: string; name: string };
 }
 
@@ -34,7 +38,12 @@ interface PairResponse {
 export async function pairTill(code: string): Promise<PairResult> {
   try {
     const deviceKey = await getPairingKey();
-    const result = await apiPostPublic<PairResponse>("/pos/pair", { code, deviceKey });
+    const result = await apiPostPublic<PairResponse>("/pos/pair", {
+      code,
+      deviceKey,
+      // The server refuses a table tablet's code to an app that would act as a till on it.
+      supports: ["table"],
+    });
     const till: PairedTill = {
       deviceId: result.device.id,
       tillName: result.device.name,

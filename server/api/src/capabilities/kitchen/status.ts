@@ -6,7 +6,12 @@ export interface OrderTimes {
   createdAt: Date;
   servedAt: Date | null;
   paidAt: Date | null;
-  items: { startedAt: Date | null; doneAt: Date | null; cancelledAt: Date | null }[];
+  items: {
+    startedAt: Date | null;
+    doneAt: Date | null;
+    cancelledAt: Date | null;
+    servedAt: Date | null;
+  }[];
 }
 
 const MINUTE = 60_000;
@@ -21,6 +26,7 @@ export function kitchenStatus(order: OrderTimes): KitchenStatus {
   if (order.servedAt) return "served";
   const live = order.items.filter((item) => !item.cancelledAt);
   if (live.length === 0) return "cancelled";
+  if (live.every((item) => item.servedAt)) return "served";
   if (live.every((item) => item.doneAt)) return "ready";
   return live.some((item) => item.startedAt) ? "preparing" : "new";
 }

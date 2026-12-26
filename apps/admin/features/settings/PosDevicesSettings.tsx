@@ -23,6 +23,7 @@ import AddPosDeviceSheet from "./AddPosDeviceSheet";
 import TillPinCard from "./TillPinCard";
 import { getTillPinStatus, type TillPinStatus } from "./tillPin";
 import {
+  POS_DEVICE_TYPES,
   PosDeviceInputError,
   codeExpired,
   listPosDevices,
@@ -152,7 +153,8 @@ export default function PosDevicesSettings() {
       try {
         if (kind === "rename") {
           const name = await renamePosDevice(device, draftName);
-          if (name !== device.name) toast.show(`Renamed ${device.name} to ${name}.`, { tone: "success" });
+          if (name !== device.name)
+            toast.show(`Renamed ${device.name} to ${name}.`, { tone: "success" });
         } else {
           await revokePosDevice(device);
           toast.show(`${device.name} is revoked.`, { tone: "success" });
@@ -200,11 +202,17 @@ export default function PosDevicesSettings() {
     {
       key: "type",
       header: "Used as",
-      width: "11%",
-      render: (device) => muted(device.type === "kitchen" ? "Kitchen" : "Till"),
+      width: "14%",
+      render: (device) =>
+        muted(POS_DEVICE_TYPES.find((type) => type.value === device.type)?.label ?? "Till"),
     },
     { key: "store", header: "Store", render: (device) => muted(device.storeName || "-") },
-    { key: "status", header: "Status", width: "18%", render: (device) => <StatusBadge device={device} /> },
+    {
+      key: "status",
+      header: "Status",
+      width: "18%",
+      render: (device) => <StatusBadge device={device} />,
+    },
     { key: "seen", header: "Last seen", render: (device) => muted(lastSeen(device.lastSeenAt)) },
     {
       key: "actions",
@@ -362,7 +370,9 @@ export default function PosDevicesSettings() {
               >
                 {dialog.device.type === "kitchen"
                   ? "The kitchen screen will stop showing orders until it is paired again."
-                  : "The till will be signed out and can't sell until it is paired again."}{" "}
+                  : dialog.device.type === "table"
+                    ? "The tablet will be signed out and can't take orders until it is paired again. Bills it already sent stay at the counter."
+                    : "The till will be signed out and can't sell until it is paired again."}{" "}
                 You can bring it back later with &quot;Pair again&quot;.
               </div>
             </>

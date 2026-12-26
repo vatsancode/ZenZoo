@@ -2,24 +2,33 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Animated, Easing, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { isKitchen, isTable } from "../services/api/deviceSession";
+import { usePairedTill } from "./usePairedTill";
 import { useScreen } from "./useScreen";
 
-export type MenuTarget = "billing" | "sales" | "catalogue" | "settings";
+export type MenuTarget = "billing" | "sales" | "catalogue" | "settings" | "kitchen";
 
-const ITEMS: { id: MenuTarget; label: string; href: "/billing" | "/sales" | "/catalogue" | "/settings" }[] = [
+interface MenuItem {
+  id: MenuTarget;
+  label: string;
+  href: `/${MenuTarget}`;
+}
+
+// The first one stays open at the bottom; see go().
+const TILL_ITEMS: MenuItem[] = [
   { id: "billing", label: "Billing", href: "/billing" },
   { id: "sales", label: "Sales", href: "/sales" },
   { id: "catalogue", label: "Catalogue", href: "/catalogue" },
+  { id: "settings", label: "Settings", href: "/settings" },
+];
+// Table tablets take orders only: nothing about money already earned, and no switching items off.
+const TABLE_ITEMS: MenuItem[] = [
+  { id: "billing", label: "Billing", href: "/billing" },
+  { id: "settings", label: "Settings", href: "/settings" },
+];
+const KITCHEN_ITEMS: MenuItem[] = [
+  { id: "kitchen", label: "Kitchen orders", href: "/kitchen" },
   { id: "settings", label: "Settings", href: "/settings" },
 ];
 
@@ -39,6 +48,15 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
   const { colors, spacing, radius, elevation } = useTheme();
   const { width: screenWidth, short, insets } = useScreen();
   const router = useRouter();
+  const tablet = usePairedTill();
+  const items = !tablet
+    ? []
+    : isKitchen(tablet)
+      ? KITCHEN_ITEMS
+      : isTable(tablet)
+        ? TABLE_ITEMS
+        : TILL_ITEMS;
+  const home = items[0]?.id;
   const drawerWidth = Math.min(DRAWER_WIDTH, screenWidth * 0.85) + insets.left;
 
   // The Modal stays on screen until the slide-out has finished.
@@ -63,13 +81,12 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
     return () => animation.stop();
   }, [open, progress]);
 
-  function go(item: (typeof ITEMS)[number]) {
+  function go(item: MenuItem) {
     onClose();
     if (item.id === current) return;
-    // Billing stays open at the bottom (it holds the open bills) with at most one other page on
-    // top. Pages are closed or swapped, never reordered: Android can keep showing the old one.
-    if (item.id === "billing") router.dismissTo(item.href);
-    else if (current === "billing") router.navigate(item.href);
+    // Billing (or the kitchen's orders) stays open at the bottom with at most one other page on top. Pages are closed or swapped, never reordered: Android can keep showing the old one.
+    if (item.id === home) router.dismissTo(item.href);
+    else if (current === home) router.navigate(item.href);
     else router.replace(item.href);
   }
 
@@ -109,14 +126,16 @@ export default function SideMenu({ open, onClose, current }: SideMenuProps) {
         >
           <View style={{ gap: spacing[1], paddingTop: spacing[2] }}>
             <Text style={[textStyle("title2"), { color: colors.ink }]}>ZenZoo POS</Text>
-            <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>Counter 1</Text>
+            <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+              {tablet ? `${tablet.tillName} · ${tablet.storeName}` : ""}
+            </Text>
           </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ gap: spacing[2] }}
           >
-            {ITEMS.map((item) => {
+            {items.map((item) => {
               const active = item.id === current;
               return (
                 <Pressable

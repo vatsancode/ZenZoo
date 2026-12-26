@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { hashPairingCode } from "../capabilities/posDevices/pairingCode";
+import { switchOffPosDevice } from "../capabilities/posDevices/switchOff";
 import { prisma } from "../shared/prisma";
 import { runInTenantContext } from "../shared/tenantContext";
 import {
@@ -9,10 +10,12 @@ import {
   posAuthLimiter,
   refreshFailureLimiter,
 } from "./rateLimit";
+import { getPosDevice, requireAnyPosDevice } from "./requirePosDevice";
 import { POS_ACCESS_TTL_SECONDS, hashPosToken, newPosTokens } from "./tokens";
 
 const BAD_CODE = "This code has expired or was already used. Ask admin for a new one.";
 const NEEDS_PAIRING = "This till needs to be paired.";
+const UPDATE_FIRST = "Update the ZenZoo app on this tablet first, then enter the code again.";
 const SWITCHED_OFF = "This till has been switched off. Ask admin to pair it again.";
 
 /** The random key the till makes once per pairing attempt, so a retry is told apart from a stranger. */
@@ -37,9 +40,11 @@ function safe(handler: (req: Request, res: Response) => Promise<void>) {
 }
 
 /**
- * POST /pos/pair  { code, deviceKey }
+ * POST /pos/pair  { code, deviceKey, supports? }
  * Swaps a one-time pairing code for the till's first pair of tokens. If the reply is lost, the same
  * till asks again with the same code and key and gets a fresh pair (see redeem_pos_device_code).
+ * `supports` lists the kinds of tablet the app knows besides till and kitchen. An older app would
+ * act as a till on a table tablet's code and take payments, so it isn't given the tokens.
  */
 async function pair(req: Request, res: Response): Promise<void> {
   res.set("Cache-Control", "no-store");
@@ -85,6 +90,12 @@ async function pair(req: Request, res: Response): Promise<void> {
         select: { device_type: true },
       }),
   );
+
+  const supports = Array.isArray(body.supports) ? body.supports : [];
+  if (device.device_type === "table" && !supports.includes("table")) {
+    res.status(409).json({ error: UPDATE_FIRST });
+    return;
+  }
 
   res.status(200).json({
     accessToken: tokens.accessToken,
@@ -143,8 +154,22 @@ async function refresh(req: Request, res: Response): Promise<void> {
   });
 }
 
+/**
+ * POST /pos/disconnect
+ * The tablet lets go of its pairing, to be paired again as something else. The same as switching it
+ * off in Admin, whose list it then leaves.
+ */
+async function disconnect(req: Request, res: Response): Promise<void> {
+  const { tenantId, deviceId } = getPosDevice(req);
+  await runInTenantContext({ tenantId, userId: deviceId }, (tx) =>
+    switchOffPosDevice(tx, tenantId, deviceId),
+  );
+  res.status(200).json({ ok: true });
+}
+
 /** The routes a paired (or about-to-be-paired) till uses. Nothing here needs a signed-in person. */
 export function registerPosRoutes(app: Express): void {
   app.post("/pos/pair", posAuthLimiter, pairFailureLimiter, pairKeyFailureLimiter, safe(pair));
   app.post("/pos/token/refresh", posAuthLimiter, refreshFailureLimiter, safe(refresh));
+  app.post("/pos/disconnect", requireAnyPosDevice, safe(disconnect));
 }

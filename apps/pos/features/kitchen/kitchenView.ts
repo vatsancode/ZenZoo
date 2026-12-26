@@ -44,9 +44,17 @@ export interface KitchenLabel {
 const liveItems = (orders: Orders) =>
   orders.flatMap((order) => order.items.filter((item) => !item.cancelled));
 
-/** "1 of 2 ready", or null when none or all of them are. */
+/**
+ * "1 of 2 ready", or null when none or all of them are. Once some dishes are out, what waits to be
+ * served and what was: "1 ready · 1 of 3 served".
+ */
 export function progressOf(orders: Orders): string | null {
   const items = liveItems(orders);
+  const served = items.filter((item) => item.served).length;
+  if (served > 0) {
+    const ready = items.filter((item) => item.done && !item.served).length;
+    return `${ready > 0 ? `${ready} ready · ` : ""}${served} of ${items.length} served`;
+  }
   const done = items.filter((item) => item.done).length;
   return done > 0 && done < items.length ? `${done} of ${items.length} ready` : null;
 }

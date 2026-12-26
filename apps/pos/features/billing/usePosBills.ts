@@ -5,11 +5,13 @@ import {
   renameKitchenBill,
   sendToKitchen,
   voidKitchenBill,
+  voidTableBill,
 } from "../../services/kitchen/kitchenStore";
 import { useCatalogueState } from "../catalogue/catalogueStore";
 import {
   billLabel,
   emptyBill,
+  blankToReuse,
   isBlank,
   MAX_BILL_NAME,
   newId,
@@ -110,6 +112,9 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
   const [activeId, setActiveId] = useState(
     () => (bills.find((bill) => bill.id === saved.activeId) ?? bills[bills.length - 1]!).id,
   );
+  // As they are now, for what goes on after waiting for the tablet's database or the server.
+  const latest = useRef({ bills, activeId });
+  latest.current = { bills, activeId };
   const [qrOrders, setQrOrders] = useState<QrOrder[]>([]);
   // The line just deleted, so a slip of the finger can be undone. Only shown on its own bill.
   const [lastRemoved, setLastRemoved] = useState<{
@@ -259,8 +264,8 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
   }
 
   /** Sends every line the kitchen doesn't have yet as the bill's next order. */
-  function sendUnsent() {
-    void sendToKitchen(
+  function sendUnsent(): Promise<void> {
+    return sendToKitchen(
       { id: active.id, name: billLabel(active) },
       unsent.map(({ id, itemId, name, quantity, note }) => ({
         id,
@@ -285,9 +290,25 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     );
   }
 
-  function voidBill(id: string) {
-    void voidKitchenBill(id);
+  async function voidBill(id: string, reason: string) {
+    if (bills.find((bill) => bill.id === id)?.table) {
+      // First on the tablet: its table must hear of it, or the bill would wait there for good.
+      if (!(await voidTableBill(id, reason))) return;
+    } else {
+      void voidKitchenBill(id);
+    }
     removeBill(id);
+  }
+
+  /** Shows a bill that is on this tablet already: from a table, or back from the counter. */
+  function adopt(bill: PosBill) {
+    const inFront = latest.current.activeId;
+    setBills((current) => [
+      // An empty bill in front makes room for it.
+      ...current.filter((one) => one.id !== bill.id && !(one.id === inFront && isBlank(one))),
+      bill,
+    ]);
+    setActiveId(bill.id);
   }
 
   function undoRemove() {
@@ -319,14 +340,19 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     }));
   }
 
-  function newBill() {
-    if (noNewBills) return;
-    // Already on a blank counter bill: reuse it instead of piling up empty ones.
-    if (isBlank(active)) return;
+  /** Opens a bill, or goes to one that is still empty instead of piling them up, and returns that. */
+  function newBill(): PosBill | undefined {
+    if (noNewBills) return undefined;
+    const blank = blankToReuse(bills, active);
+    if (blank) {
+      setActiveId(blank.id);
+      return blank;
+    }
     counter.current += 1;
     const bill = emptyBill(counter.current);
     setBills((current) => [...current, bill]);
     setActiveId(bill.id);
+    return undefined;
   }
 
   function switchBill(id: string) {
@@ -349,25 +375,28 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
   }
 
   /**
-   * Takes a bill off the till: thrown away (void) or paid (finish). Either way a QR order's bill
-   * also clears the order itself.
+   * Takes bills off the tablet: thrown away (void), paid (finish), or with someone else now. A QR
+   * order's bill also clears the order itself.
    */
-  function removeBill(id: string) {
-    const bill = bills.find((candidate) => candidate.id === id);
-    if (!bill) return;
-    if (bill.qrOrderId) {
-      setQrOrders((current) => current.filter((order) => order.id !== bill.qrOrderId));
+  function removeBill(...ids: string[]) {
+    const now = latest.current;
+    const going = now.bills.filter((bill) => ids.includes(bill.id));
+    if (going.length === 0) return;
+    const orders = going.flatMap((bill) => (bill.qrOrderId ? [bill.qrOrderId] : []));
+    if (orders.length > 0) {
+      setQrOrders((current) => current.filter((order) => !orders.includes(order.id)));
     }
-    const remaining = bills.filter((candidate) => candidate.id !== id);
-    if (remaining.length === 0) {
+    const remaining = now.bills.filter((bill) => !ids.includes(bill.id));
+    const next = remaining[remaining.length - 1];
+    if (!next) {
       counter.current += 1;
       const fresh = emptyBill(counter.current);
       setBills([fresh]);
       setActiveId(fresh.id);
       return;
     }
-    setBills(remaining);
-    if (activeId === id) setActiveId(remaining[remaining.length - 1]?.id ?? remaining[0]!.id);
+    setBills((current) => current.filter((bill) => !ids.includes(bill.id)));
+    if (ids.includes(now.activeId)) setActiveId(next.id);
   }
 
   return {
@@ -412,6 +441,7 @@ export function usePosBills(saved: SavedBills, onSaveProblem: () => void, noNewB
     openQrOrder,
     voidBill,
     finishBill: removeBill,
+    adopt,
   };
 }
 

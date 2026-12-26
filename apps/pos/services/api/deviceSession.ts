@@ -7,17 +7,25 @@
 import * as Crypto from "expo-crypto";
 import { readSecret, removeSecret, writeSecret } from "./secureStorage";
 
+export type TabletType = "till" | "kitchen" | "table";
+
 export interface PairedTill {
   deviceId: string;
   tillName: string;
   storeId: string;
   storeName: string;
   /** What Admin added this tablet as. Tablets paired before there was a choice are tills. */
-  type?: "till" | "kitchen";
+  type?: TabletType;
 }
 
 /** A kitchen screen: no PIN, and nothing but kitchen orders. */
 export const isKitchen = (tablet: PairedTill) => tablet.type === "kitchen";
+
+/** Takes orders at the tables and sends the bills to a till: it never sells (docs/table-orders.md). */
+export const isTable = (tablet: PairedTill) => tablet.type === "table";
+
+/** Sells and takes payments. */
+export const isTill = (tablet: PairedTill) => !isKitchen(tablet) && !isTable(tablet);
 
 export interface DeviceSession {
   till: PairedTill;

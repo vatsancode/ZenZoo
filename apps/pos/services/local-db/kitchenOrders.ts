@@ -20,6 +20,8 @@ export interface KitchenItem {
   started: boolean;
   done: boolean;
   cancelled: boolean;
+  /** Taken to the customer while the rest of the order was still to come. */
+  served: boolean;
 }
 
 export interface KitchenOrder {
@@ -41,8 +43,31 @@ export interface SavedKitchenOrder extends KitchenOrder {
 export type KitchenAction =
   | { action: "send"; orderId: string; billId: string }
   | { action: "served"; orderId: string; billId: string }
+  | { action: "serve-items"; orderId: string; billId: string; itemIds: string[] }
   | { action: "cancel"; orderId: string; billId: string; itemIds: string[] }
-  | { action: "bill"; orderId: null; billId: string; name?: string; paid?: true };
+  | { action: "bill"; orderId: null; billId: string; name?: string; paid?: true }
+  | TableBillAction;
+
+/**
+ * Bills between the tables and the counter (docs/table-orders.md). They wait in this same queue, so
+ * the counter never gets a bill before the kitchen orders that were made from it.
+ */
+export type TableBillAction = { orderId: null; billId: string; version: number } & (
+  | { action: "bill-send"; name: string; lines: TableBillLine[] }
+  | { action: "bill-take-back" }
+  | { action: "bill-back"; name: string; lines: TableBillLine[] }
+  | { action: "bill-close"; outcome: "paid" | "voided"; reason?: string }
+);
+
+export interface TableBillLine {
+  id: string;
+  itemId: string;
+  variantId: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  note: string;
+}
 
 export interface QueuedKitchenAction {
   seq: number;
@@ -57,6 +82,7 @@ export function statusOf(order: Pick<KitchenOrder, "status" | "items">): Kitchen
   if (order.status === "served") return "served";
   const live = order.items.filter((item) => !item.cancelled);
   if (live.length === 0) return "cancelled";
+  if (live.every((item) => item.served)) return "served";
   if (live.every((item) => item.done)) return "ready";
   return live.some((item) => item.started) ? "preparing" : "new";
 }
@@ -93,7 +119,7 @@ function fromRow(row: Row): SavedKitchenOrder {
 }
 
 /** Updates in place rather than replacing the row, so orders keep the order they were sent in. */
-async function putOrder(txn: WriteTxn, storeId: string, order: KitchenOrder): Promise<void> {
+export async function putOrder(txn: WriteTxn, storeId: string, order: KitchenOrder): Promise<void> {
   const { status, sentAt, items } = order;
   await txn.runAsync(
     `INSERT INTO kitchen_orders
@@ -112,7 +138,11 @@ async function putOrder(txn: WriteTxn, storeId: string, order: KitchenOrder): Pr
   );
 }
 
-async function enqueue(txn: WriteTxn, storeId: string, change: KitchenAction): Promise<void> {
+export async function enqueue(
+  txn: WriteTxn,
+  storeId: string,
+  change: KitchenAction,
+): Promise<void> {
   await txn.runAsync(
     `INSERT INTO kitchen_queue (store_id, order_id, bill_id, action, payload, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
@@ -173,11 +203,33 @@ export function saveServed(storeId: string, orderId: string): Promise<void> {
   });
 }
 
-/** Takes one item off an order, so it is also no longer a sent line. A served order isn't changed. */
+/** One item reached the customer. The last one to do so serves the order. */
+export function saveServedItem(storeId: string, orderId: string, itemId: string): Promise<void> {
+  return writeTransaction(async (txn) => {
+    const order = await findOrder(txn, orderId);
+    if (!order || isClosed(order)) return;
+    const found = order.items.find((item) => item.id === itemId);
+    if (!found || found.cancelled || found.served) return;
+    const items = order.items.map((item) =>
+      item === found ? { ...item, started: true, done: true, served: true } : item,
+    );
+    await putOrder(txn, storeId, { ...order, items, status: statusOf({ ...order, items }) });
+    await enqueue(txn, storeId, {
+      action: "serve-items",
+      orderId,
+      billId: order.billId,
+      itemIds: [itemId],
+    });
+    await forgetFinished(txn);
+  });
+}
+
+/** Takes one item off an order, so it is also no longer a sent line. A served one isn't changed. */
 export function saveCancelledItem(storeId: string, orderId: string, itemId: string): Promise<void> {
   return writeTransaction(async (txn) => {
     const order = await findOrder(txn, orderId);
     if (!order || isClosed(order)) return;
+    if (order.items.some((item) => item.id === itemId && item.served)) return;
     const items = order.items.map((item) =>
       item.id === itemId ? { ...item, cancelled: true } : item,
     );
@@ -196,18 +248,44 @@ export function saveCancelledItem(storeId: string, orderId: string, itemId: stri
  * The bill was thrown away: whatever the kitchen still has of it is cancelled. The bill goes in the
  * same step, so that a crash can't bring it back with its items looking as if they were never sent.
  */
-export function saveVoidedBill(storeId: string, billId: string): Promise<void> {
+export function saveVoidedBill(storeId: string, billId: string, reason?: string): Promise<void> {
   return writeTransaction(async (txn) => {
     const rows = await txn.getAllAsync<Row>(
       `SELECT ${COLUMNS} FROM kitchen_orders o WHERE bill_id = ? AND closed = 0`,
       billId,
     );
     for (const order of rows.map(fromRow)) {
-      const itemIds = order.items.filter((item) => !item.cancelled).map((item) => item.id);
+      const itemIds = order.items
+        .filter((item) => !item.cancelled && !item.served)
+        .map((item) => item.id);
       await enqueue(txn, storeId, { action: "cancel", orderId: order.id, billId, itemIds });
     }
+    await closeTableBill(txn, storeId, billId, "voided", reason);
     await txn.runAsync("DELETE FROM kitchen_orders WHERE bill_id = ?", billId);
     await txn.runAsync("DELETE FROM open_bills WHERE id = ?", billId);
+  });
+}
+
+/** Tells the server that a bill from a table is finished. Does nothing for this till's own bills. */
+export async function closeTableBill(
+  txn: WriteTxn,
+  storeId: string,
+  billId: string,
+  outcome: "paid" | "voided",
+  reason?: string,
+): Promise<void> {
+  const row = await txn.getFirstAsync<{ table_version: number | null }>(
+    "SELECT table_version FROM open_bills WHERE id = ?",
+    billId,
+  );
+  if (!row?.table_version) return;
+  await enqueue(txn, storeId, {
+    action: "bill-close",
+    orderId: null,
+    billId,
+    version: row.table_version,
+    outcome,
+    reason: reason?.trim() || undefined,
   });
 }
 

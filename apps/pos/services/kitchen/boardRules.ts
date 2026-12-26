@@ -17,6 +17,7 @@ export function applyChange(orders: KitchenOrder[], change: BoardChange): Kitche
     const items = order.items.map((item) => {
       if (item.cancelled || !change.itemIds.includes(item.id)) return item;
       if (change.action === "start") return { ...item, started: true };
+      if (item.served) return item;
       const done = change.action === "tick" ? change.done : true;
       return { ...item, started: item.started || done, done };
     });
@@ -38,13 +39,14 @@ export interface Ticket {
 }
 
 /**
- * What this screen shows of an order, or null when all of it is another kitchen's. A dish without a
- * category always shows: better in two kitchens than in none.
+ * What this screen shows of an order, or null when all of it is another kitchen's or already served.
+ * A dish without a category always shows: better in two kitchens than in none.
  */
 export function ticketFor(order: KitchenOrder, hidden: string[]): Ticket | null {
   const items = order.items.filter((item) => !item.category || !hidden.includes(item.category.id));
   if (items.length === 0) return null;
   const status = statusOf({ status: "new", items });
+  if (status === "served") return null;
   const cancelled = status === "cancelled";
   const started = items.some((item) => item.started);
   return {

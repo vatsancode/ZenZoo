@@ -6,7 +6,13 @@ import { join } from "node:path";
 import { after, beforeEach, mock, test } from "node:test";
 import NetInfo from "@react-native-community/netinfo";
 import { saveSession, type PairedTill } from "../services/api/deviceSession";
-import { hasNewOrder, minutesSince, ticketFor, waitLabel } from "../services/kitchen/boardRules";
+import {
+  applyChange,
+  hasNewOrder,
+  minutesSince,
+  ticketFor,
+  waitLabel,
+} from "../services/kitchen/boardRules";
 import {
   boardState,
   changeOrder,
@@ -70,6 +76,7 @@ function arrives(...dishes: [name: string, category: string | null][]): KitchenO
       started: false,
       done: false,
       cancelled: false,
+      served: false,
     })),
   };
   server.kitchen.set(order.id, { ...structuredClone(order), heldSeconds: 0 });
@@ -220,6 +227,18 @@ test("a kitchen tablet never acts as a till, nor a till as a kitchen", async () 
   await syncBoard();
   assert.equal(boardState().loaded, false);
   assert.equal(await loadKitchen(), "store-1");
+});
+
+test("a dish that is out can't be unticked, and leaves with the rest of its kitchen's", () => {
+  const order = arrives(["Cake", "bakes"], ["Lime soda", "drinks"]);
+  const [cake, soda] = order.items;
+  Object.assign(cake!, { started: true, done: true, served: true });
+  assert.equal(ticketFor(order, ["bakes"])?.column, "new", "the drink is still to make");
+  assert.equal(ticketFor(order, ["drinks"]), null, "nothing left for this kitchen");
+  const untick = { action: "tick", orderId: order.id, itemIds: [cake!.id], done: false } as const;
+  const [after] = applyChange([order], { ...untick, itemIds: [cake!.id] });
+  assert.equal(after!.items[0]!.done, true);
+  assert.equal(soda!.done, false);
 });
 
 test("only an unseen order with dishes to start here rings", () => {

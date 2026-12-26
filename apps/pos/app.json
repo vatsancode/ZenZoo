@@ -36,7 +36,7 @@
     },
     "android": {
       "package": "com.zenzoo.pos",
-      "versionCode": 1,
+      "versionCode": 3,
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",

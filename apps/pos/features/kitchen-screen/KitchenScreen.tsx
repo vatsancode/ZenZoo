@@ -3,6 +3,8 @@ import { textStyle } from "@zenzoo/ui-native";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import MenuIcon from "../../components/MenuIcon";
+import SideMenu from "../../components/SideMenu";
 import { useScreen } from "../../components/useScreen";
 import {
   minutesSince,
@@ -32,6 +34,7 @@ export default function KitchenScreen() {
   const board = useBoard();
   const now = useNow();
   const [filterOpen, setFilterOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [shown, setShown] = useState<Column>("new");
 
   // A category deleted from the menu can't be unhidden any more, so it no longer hides anything.
@@ -63,6 +66,7 @@ export default function KitchenScreen() {
         now={now}
         filter={filterLabel(board.categories.length, hidden.length)}
         filtered={hidden.length > 0}
+        onMenu={() => setMenuOpen(true)}
         onFilter={() => setFilterOpen(true)}
         onShowAll={() => hideCategories([])}
       />
@@ -126,6 +130,7 @@ export default function KitchenScreen() {
         </>
       )}
 
+      <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} current="kitchen" />
       <FilterPanel
         open={filterOpen}
         onClose={() => setFilterOpen(false)}
@@ -145,6 +150,7 @@ function Header({
   now,
   filter,
   filtered,
+  onMenu,
   onFilter,
   onShowAll,
 }: {
@@ -152,13 +158,30 @@ function Header({
   now: number;
   filter: string;
   filtered: boolean;
+  onMenu: () => void;
   onFilter: () => void;
   onShowAll: () => void;
 }) {
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const { phone } = useScreen();
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing[3] }}>
+      <Pressable
+        onPress={onMenu}
+        accessibilityRole="button"
+        accessibilityLabel="Open menu"
+        style={({ pressed }) => ({
+          width: 48,
+          height: 48,
+          borderRadius: radius.md,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: colors.surfaceSunken,
+          opacity: pressed ? 0.7 : 1,
+        })}
+      >
+        <MenuIcon color={colors.ink} />
+      </Pressable>
       <Text style={[textStyle("title1"), { color: colors.ink }]}>Kitchen</Text>
       <View style={{ flexGrow: 1, flexDirection: "row", gap: spacing[2] }}>
         <HeaderButton label={filter} filled={filtered} onPress={onFilter} />

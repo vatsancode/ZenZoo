@@ -640,6 +640,7 @@ model stores {
   expenses                expenses[]
   held_sales              held_sales[]
   kitchen_orders          kitchen_orders[]
+  table_bills             table_bills[]
 
   @@unique([tenant_id, code], map: "stores_tenant_code_unique")
   @@unique([tenant_id, id], map: "stores_tenant_id_id_unique")
@@ -1116,6 +1117,8 @@ model pos_devices {
   sales                    sales[]
   held_sales               held_sales[]
   kitchen_orders           kitchen_orders[]
+  table_bills_sent         table_bills[]       @relation("table_bills_table")
+  table_bills_taken        table_bills[]       @relation("table_bills_counter")
 
   @@unique([tenant_id, id], map: "pos_devices_tenant_id_id_unique")
   @@index([store_id], map: "idx_pos_devices_store_id")
@@ -1248,7 +1251,34 @@ model kitchen_order_items {
   started_at     DateTime?      @db.Timestamptz(6)
   done_at        DateTime?      @db.Timestamptz(6)
   cancelled_at   DateTime?      @db.Timestamptz(6)
+  served_at      DateTime?      @db.Timestamptz(6)
   kitchen_orders kitchen_orders @relation(fields: [tenant_id, order_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "kitchen_order_items_order_fk")
 
   @@id([tenant_id, order_id, id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model table_bills {
+  tenant_id         String       @db.Uuid
+  /// The table tablet's id for the bill: the same as kitchen_orders.bill_id.
+  id                String       @db.Uuid
+  store_id          String       @db.Uuid
+  table_device_id   String       @db.Uuid
+  counter_device_id String?      @db.Uuid
+  version           Int
+  name              String       @default("") @db.VarChar(100)
+  lines             Json         @default("[]")
+  status            String       @db.VarChar(10)
+  void_reason       String?      @db.VarChar(200)
+  sent_at           DateTime     @default(now()) @db.Timestamptz(6)
+  closed_at         DateTime?    @db.Timestamptz(6)
+  created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime     @default(now()) @db.Timestamptz(6)
+  stores            stores       @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "table_bills_store_fk")
+  table_device      pos_devices  @relation("table_bills_table", fields: [tenant_id, table_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "table_bills_table_fk")
+  counter_device    pos_devices? @relation("table_bills_counter", fields: [tenant_id, counter_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "table_bills_counter_fk")
+
+  @@id([tenant_id, id])
+  @@index([tenant_id, store_id, closed_at], map: "idx_table_bills_store")
 }

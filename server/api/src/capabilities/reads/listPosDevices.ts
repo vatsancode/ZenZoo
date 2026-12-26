@@ -14,7 +14,7 @@ export interface PosDeviceDto {
   storeId: string;
   storeName: string;
   name: string;
-  /** "till" or "kitchen". */
+  /** "till", "kitchen" or "table". */
   type: string;
   /** "pending" (waiting for its code), "active" (paired) or "revoked" (switched off). */
   status: string;

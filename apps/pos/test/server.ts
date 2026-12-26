@@ -6,7 +6,26 @@ interface PretendOrder {
   heldSeconds: number;
   paid: boolean;
   status: string;
-  items: { id: string; name: string; done?: boolean; started?: boolean; cancelled?: boolean }[];
+  items: {
+    id: string;
+    name: string;
+    done?: boolean;
+    started?: boolean;
+    cancelled?: boolean;
+    served?: boolean;
+  }[];
+}
+
+/** A table's bill, as the server keeps it (docs/table-orders.md). */
+export interface PretendTableBill {
+  id: string;
+  version: number;
+  name: string;
+  lines: unknown[];
+  status: string;
+  sentAt: string;
+  table: { id: string; name: string };
+  counter: { id: string; name: string } | null;
 }
 
 /** A pretend ZenZoo server: one owner PIN, and the sales and kitchen orders it has saved. */
@@ -27,6 +46,12 @@ export const server = {
   loseNextAnswer: false,
   kitchenOn: true,
   kitchen: new Map<string, PretendOrder>(),
+  tableBills: new Map<string, PretendTableBill>(),
+  tablesInUse: false,
+  /** The tablet that is asking: this server doesn't look at keys. */
+  asking: { id: "table-1", name: "Tables 1", type: "table" },
+  /** What each table bill was told, in order: "PUT", "take-back", "open"... */
+  billCalls: [] as string[],
   categories: [
     { id: "bakes", name: "Bakes" },
     { id: "drinks", name: "Drinks" },
@@ -43,7 +68,19 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
       (order) => !["served", "cancelled"].includes(order.status),
     );
     const now = new Date().toISOString();
-    return json(200, { enabled: server.kitchenOn, now, orders, categories: server.categories });
+    const bills = [...server.tableBills.values()].filter((bill) =>
+      server.asking.type === "table"
+        ? !["taken", "paid", "voided"].includes(bill.status)
+        : ["waiting", "open"].includes(bill.status),
+    );
+    const tableBills = { inUse: server.tablesInUse, bills, names: [] };
+    return json(200, {
+      enabled: server.kitchenOn,
+      now,
+      orders,
+      categories: server.categories,
+      tableBills,
+    });
   }
   if (what === "bills") {
     for (const order of server.kitchen.values()) {
@@ -59,7 +96,14 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
       if (!server.kitchenOn) {
         return json(409, { error: "Kitchen orders are switched off.", code: "KITCHEN_OFF" });
       }
-      const blank = { note: "", category: null, started: false, done: false, cancelled: false };
+      const blank = {
+        note: "",
+        category: null,
+        started: false,
+        done: false,
+        cancelled: false,
+        served: false,
+      };
       server.kitchen.set(sent.id, {
         ...sent,
         paid: false,
@@ -75,7 +119,16 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
     return json(409, { error: "This order was already closed.", code: "ORDER_CLOSED" });
   }
   if (action === "served") order.status = "served";
-  if (action === "start" || action === "ready" || action === "items") {
+  const servesItems = action === "items" && path.endsWith("/items/served");
+  if (servesItems) {
+    for (const item of order.items) {
+      if ((body.itemIds as string[]).includes(item.id) && !item.cancelled) {
+        Object.assign(item, { started: true, done: true, served: true });
+      }
+    }
+    if (order.items.every((item) => item.cancelled || item.served)) order.status = "served";
+  }
+  if (!servesItems && ["start", "ready", "items"].includes(action ?? "")) {
     const ids = action === "items" ? [path.split("/")[6]!] : (body.itemIds as string[]);
     for (const item of order.items.filter((one) => ids.includes(one.id))) {
       if (action === "items") item.done = Boolean(body.done);
@@ -88,9 +141,52 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
       if ((body.itemIds as string[]).includes(item.id)) item.cancelled = true;
     }
     if (order.items.every((item) => item.cancelled)) order.status = "cancelled";
+    else if (order.items.every((item) => item.cancelled || item.served)) order.status = "served";
   }
   return json(200, order);
 }
+
+/** The table bills' part (the real one is tested by qa/flows/m15). */
+function tableBills(method: string, path: string, body: Record<string, never>) {
+  const [, , , id, action] = path.split("/") as [string, string, string, string, string?];
+  const bill = server.tableBills.get(id);
+  if (method === "GET") {
+    return bill ? json(200, bill) : json(404, { error: "Not here.", code: "NOT_FOUND" });
+  }
+  server.billCalls.push(action ?? method);
+  const { version, name, lines } = body as unknown as PretendTableBill;
+  const taken = (who: string) =>
+    json(409, { error: `${who} has this bill open.`, code: "BILL_TAKEN" });
+  const put = (changes: Partial<PretendTableBill>) => {
+    const { id: tableId, name: tableName } = server.asking;
+    const blank = { id, version: 1, name: "", lines: [], status: "waiting", counter: null };
+    const sentAt = new Date().toISOString();
+    const table = { id: tableId, name: tableName };
+    const next = { ...blank, sentAt, table, ...bill, ...changes };
+    server.tableBills.set(id, next);
+    return json(200, action === "open" ? { ...next, orders: ordersOf(id) } : next);
+  };
+  if (!action) {
+    if (bill && version <= bill.version) return json(200, bill);
+    if (bill?.counter) return taken(bill.counter.name);
+    return put({ version, name, lines, status: "waiting" });
+  }
+  if (action === "take-back") {
+    if (bill?.counter) return taken(bill.counter.name);
+    return put({ version, status: "taken" });
+  }
+  if (!bill) return json(404, { error: "Not here.", code: "NOT_FOUND" });
+  const { id: tillId, name: tillName } = server.asking;
+  if (action === "open") {
+    if (bill.counter && bill.counter.id !== tillId) return taken(bill.counter.name);
+    return put({ status: "open", counter: { id: tillId, name: tillName } });
+  }
+  if (action === "send-back") return put({ status: "returned", counter: null, name, lines });
+  return put({ status: (body as unknown as { outcome: string }).outcome });
+}
+
+const ordersOf = (billId: string) =>
+  [...server.kitchen.values()].filter((order) => order.billId === billId);
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -109,8 +205,9 @@ globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
   if (server.failing) return json(503, { error: "Temporary problem, please try again." });
   if (server.tillRefused) return json(401, { error: "This till has been switched off." });
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, never>) : {};
-  if (path.startsWith("/pos/kitchen/")) {
-    const answer = kitchen(init.method ?? "GET", path, body);
+  if (path.startsWith("/pos/kitchen/") || path.startsWith("/pos/table-bills/")) {
+    const part = path.startsWith("/pos/kitchen/") ? kitchen : tableBills;
+    const answer = part(init.method ?? "GET", path, body);
     if (!server.loseNextAnswer) return answer;
     server.loseNextAnswer = false;
     throw new TypeError("Network request failed");
@@ -128,6 +225,8 @@ globalThis.fetch = (async (input: string, init: RequestInit = {}) => {
         receiptPrefix: "T1",
         pinSetAt: server.pinSetAt,
       });
+    case "/pos/disconnect":
+      return json(200, { ok: true });
     case "/pos/till-pin":
       return json(200, { pinSetAt: server.pinSetAt });
     case "/pos/sync/catalogue": {

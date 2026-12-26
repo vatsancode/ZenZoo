@@ -82,7 +82,7 @@ export function takePairingEndedNotice(): string | null {
   return notice;
 }
 
-async function endPairing(notice: string): Promise<void> {
+async function endPairing(notice: string | null): Promise<void> {
   await clearSession();
   await forgetOfflinePin();
   endedNotice = notice;
@@ -318,6 +318,12 @@ export async function apiPost<T>(
     throw await errorFrom(response, `POST ${path} failed`);
   }
   return answerFrom<T>(response);
+}
+
+/** Tells the server this tablet lets go of its pairing, and forgets it here once it knows. */
+export async function disconnectTablet(): Promise<void> {
+  await apiPost("/pos/disconnect", {});
+  await endPairing(null);
 }
 
 // --- being told by the server ---------------------------------------------------------------------

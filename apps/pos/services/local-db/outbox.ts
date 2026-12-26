@@ -1,5 +1,5 @@
 import { getDb, writeOne, writeTransaction } from "./database";
-import { markKitchenPaid } from "./kitchenOrders";
+import { closeTableBill, markKitchenPaid } from "./kitchenOrders";
 import { markBillPaid } from "./openBills";
 import { takeReceiptNumber } from "./receiptCounter";
 import { writeSaleColumns } from "./salesHistory";
@@ -106,6 +106,7 @@ export async function saveSaleOffline<T extends SavableSale>(input: {
     if (input.openBillId) {
       await markBillPaid(txn, input.openBillId, sale.storeId);
       await markKitchenPaid(txn, input.openBillId, sale.storeId);
+      await closeTableBill(txn, sale.storeId, input.openBillId, "paid");
     }
     saved = sale;
     added = true;

@@ -2,7 +2,7 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
 import { ScrollView, Text, View } from "react-native";
 import Badge from "../../components/Badge";
-import { markServed } from "../../services/kitchen/kitchenStore";
+import { markItemServed, markServed } from "../../services/kitchen/kitchenStore";
 import type { ServingBill } from "./kitchenView";
 import OrderTicket from "./OrderTicket";
 
@@ -41,6 +41,7 @@ export default function ServingPanel({ bill, stuck }: { bill: ServingBill; stuck
             order={order}
             stuck={stuck}
             onServed={() => void markServed(order.id)}
+            onItemServed={(id) => void markItemServed(order.id, id)}
           />
         ))}
       </ScrollView>

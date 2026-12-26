@@ -244,6 +244,26 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_kitchen_queue_order ON kitchen_queue (order_id);
     `,
   },
+  {
+    version: 10,
+    name: "table_bills",
+    sql: `
+      -- On a table tablet: bills sent to the counter and not finished there yet. payload is the whole
+      -- bill, to open it again when it comes back. A bill is here or in open_bills, never in both.
+      -- status is what the server last said; until the queue has sent the bill it says nothing.
+      CREATE TABLE sent_bills (
+        id TEXT PRIMARY KEY NOT NULL,
+        store_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'waiting',
+        counter_name TEXT,
+        payload TEXT NOT NULL
+      );
+
+      -- On a till: set for a bill that came from a table, and must be reported when it is finished.
+      ALTER TABLE open_bills ADD COLUMN table_version INTEGER;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

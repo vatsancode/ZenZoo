@@ -22,6 +22,12 @@ export async function readOpenBills(
   // Read in turn with the writes, so a change still being saved is never missed.
   await writeTransaction(async (txn) => {
     await txn.runAsync("DELETE FROM open_bills WHERE paid = 1");
+    // Sent to the counter, or given back to its table, just before the app closed: a last write of
+    // the bill may have come after that.
+    await txn.runAsync(
+      `DELETE FROM open_bills WHERE id IN (SELECT id FROM sent_bills)
+          OR id IN (SELECT bill_id FROM kitchen_queue WHERE action IN ('bill-back', 'bill-close'))`,
+    );
     bills = await txn.getAllAsync<StoredBill>(
       "SELECT id, payload FROM open_bills WHERE store_id = ? ORDER BY rowid",
       storeId,

@@ -1,13 +1,16 @@
 import { useTheme } from "@zenzoo/design-tokens";
 import { textStyle } from "@zenzoo/ui-native";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, Pressable, ScrollView, Text, View } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import { useScreen } from "../../components/useScreen";
 import UploadStatus from "../upload/UploadStatus";
 import { billLabel, type PosBill } from "./bill";
 import { formatRupees } from "./money";
 import type { QrOrder } from "./qrOrders";
+import type { BillPulse } from "./useNewBillCue";
 import { linesTotal, qrOrderTotal } from "./usePosBills";
+import { usePulse } from "./usePulse";
 import {
   billLabelFrom,
   openOrdersOf,
@@ -15,15 +18,25 @@ import {
   type ServingBill,
 } from "../kitchen/kitchenView";
 import { useKitchen } from "../kitchen/useKitchen";
+import type { SentBill } from "../../services/local-db/tableBills";
+import { savedBill, sentLabel } from "../table-bills/tableBill";
+import { useTableBills } from "../table-bills/useTableBills";
 
 interface OrderChipsProps {
   bills: PosBill[];
+  /** On a table tablet: bills that are at the counter, or on their way. */
+  sent: SentBill[];
+  /** On a till with table tablets: opens the list of bills they sent. */
+  onToPay: () => void;
   activeId: string;
   /** Paid bills whose food is still to be served, after the open ones. */
   serving: ServingBill[];
+  /** Opens a paid or sent bill. */
   onServing: (billId: string) => void;
   /** QR orders not yet opened as a bill. */
   newQrOrders: QrOrder[];
+  /** The tab to point out, after a tap on "New bill" that led to a bill already open. */
+  pulse: BillPulse | null;
   onNew: () => void;
   /** Opens the sidebar. */
   onMenu: () => void;
@@ -34,10 +47,13 @@ interface OrderChipsProps {
 /** One chip per open bill and per waiting QR order, so the cashier can jump between them. */
 export default function OrderChips({
   bills,
+  sent,
+  onToPay,
   activeId,
   serving,
   onServing,
   newQrOrders,
+  pulse,
   onNew,
   onMenu,
   onSwitch,
@@ -47,14 +63,33 @@ export default function OrderChips({
   const { phone, short } = useScreen();
   const height = short ? 48 : phone ? 56 : 64;
   const { orders, stuck } = useKitchen();
+  const tables = useTableBills();
+  const waitingToPay = tables.toPay.filter((bill) => !bill.counter).length;
+  const scroller = useRef<ScrollView>(null);
+  const chipStarts = useRef(new Map<string, number>());
+
+  const scrolledFor = useRef(pulse);
+  useEffect(() => {
+    if (pulse === scrolledFor.current) return;
+    scrolledFor.current = pulse;
+    const start = pulse ? chipStarts.current.get(pulse.billId) : undefined;
+    if (start === undefined) return;
+    scroller.current?.scrollTo({ x: Math.max(0, start - spacing[4]), animated: true });
+  }, [pulse, spacing]);
 
   const chips = (
     <ScrollView
+      ref={scroller}
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={phone ? { flexGrow: 0 } : { flex: 1 }}
+      // The margin and the padding cancel out: room for a pulsing tab, which would be cut off.
+      style={[
+        { marginVertical: -spacing[1] },
+        phone ? { flexGrow: 0 } : { flex: 1, marginLeft: -spacing[1] },
+      ]}
       contentContainerStyle={{
-        paddingLeft: phone ? spacing[4] : 0,
+        paddingVertical: spacing[1],
+        paddingLeft: phone ? spacing[4] : spacing[1],
         paddingRight: spacing[4],
         gap: spacing[2],
       }}
@@ -78,7 +113,28 @@ export default function OrderChips({
             status={status}
             active={active}
             height={height}
+            pulses={pulse?.billId === bill.id ? pulse.count : 0}
+            onStart={(x) => chipStarts.current.set(bill.id, x)}
             onPress={() => onSwitch(bill.id)}
+          />
+        );
+      })}
+
+      {sent.map((bill) => {
+        const whole = savedBill(bill.payload);
+        const kitchen = billLabelFrom(openOrdersOf(orders, bill.id), stuck);
+        const where = sentLabel(bill, stuck);
+        // Food that is ready can't wait, wherever its bill is.
+        const status = kitchen?.color === "success" && !stuck ? kitchen : where;
+        return (
+          <BillChip
+            key={bill.id}
+            name={billLabel(whole)}
+            detail={formatRupees(linesTotal(whole.lines))}
+            status={status}
+            active={bill.id === activeId}
+            height={height}
+            onPress={() => onServing(bill.id)}
           />
         );
       })}
@@ -155,6 +211,35 @@ export default function OrderChips({
         {/* Sales still on their way to the server; hidden when all have arrived. */}
         <UploadStatus />
 
+        {tables.inUse && !tables.table ? (
+          <Pressable
+            onPress={onToPay}
+            accessibilityRole="button"
+            accessibilityLabel={`Bills from the tables waiting to be paid: ${waitingToPay}`}
+            style={({ pressed }) => ({
+              height,
+              paddingHorizontal: phone || short ? spacing[3] : spacing[5],
+              borderRadius: radius.md,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: waitingToPay > 0 ? colors.success : colors.surfaceSunken,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Text
+              style={[
+                textStyle("body"),
+                {
+                  color: waitingToPay > 0 ? colors.onAccent : colors.inkMuted,
+                  fontWeight: "700",
+                },
+              ]}
+            >
+              {waitingToPay > 0 ? `To pay ${waitingToPay}` : "To pay"}
+            </Text>
+          </Pressable>
+        ) : null}
+
         {/* Stays put while the chips beside it scroll. */}
         <Pressable
           onPress={onNew}
@@ -189,6 +274,8 @@ function BillChip({
   status,
   active,
   height,
+  pulses = 0,
+  onStart,
   onPress,
 }: {
   name: string;
@@ -197,54 +284,64 @@ function BillChip({
   status: KitchenLabel | null;
   active: boolean;
   height: number;
+  /** Goes up each time the tab should pulse. */
+  pulses?: number;
+  /** Where the tab begins in the row, to scroll to it. */
+  onStart?: (x: number) => void;
   onPress: () => void;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const scale = usePulse(pulses);
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      style={{
-        height,
-        minWidth: 120,
-        maxWidth: 240,
-        paddingHorizontal: spacing[5],
-        borderRadius: radius.md,
-        justifyContent: "center",
-        backgroundColor: active ? colors.ink : colors.surfaceSunken,
-      }}
+    <Animated.View
+      onLayout={(event) => onStart?.(event.nativeEvent.layout.x)}
+      style={{ transform: [{ scale }] }}
     >
-      <Text
-        numberOfLines={1}
-        style={[
-          textStyle("callout"),
-          { color: active ? colors.surfaceCanvas : colors.ink, fontWeight: "700" },
-        ]}
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        style={{
+          height,
+          minWidth: 120,
+          maxWidth: 240,
+          paddingHorizontal: spacing[5],
+          borderRadius: radius.md,
+          justifyContent: "center",
+          backgroundColor: active ? colors.ink : colors.surfaceSunken,
+        }}
       >
-        {name}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
-        {status ? (
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: radius.full,
-              backgroundColor: colors[status.color],
-            }}
-          />
-        ) : null}
         <Text
           numberOfLines={1}
           style={[
-            textStyle("caption"),
-            { flexShrink: 1, color: active ? colors.surfaceCanvas : colors.inkMuted },
+            textStyle("callout"),
+            { color: active ? colors.surfaceCanvas : colors.ink, fontWeight: "700" },
           ]}
         >
-          {status ? `${status.text} · ${detail}` : detail}
+          {name}
         </Text>
-      </View>
-    </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing[2] }}>
+          {status ? (
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: radius.full,
+                backgroundColor: colors[status.color],
+              }}
+            />
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={[
+              textStyle("caption"),
+              { flexShrink: 1, color: active ? colors.surfaceCanvas : colors.inkMuted },
+            ]}
+          >
+            {status ? `${status.text} · ${detail}` : detail}
+          </Text>
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }

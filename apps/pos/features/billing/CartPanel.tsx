@@ -6,22 +6,30 @@ import BigButton from "../../components/BigButton";
 import TrashIcon from "../../components/TrashIcon";
 import { useScreen } from "../../components/useScreen";
 import { MAX_BILL_NAME, type DiscountKind } from "./bill";
-import { markServed } from "../../services/kitchen/kitchenStore";
+import { markItemServed, markServed } from "../../services/kitchen/kitchenStore";
 import OrderTicket from "../kitchen/OrderTicket";
 import { openOrdersOf } from "../kitchen/kitchenView";
 import type { LineIssue } from "./lineCheck";
 import { formatRupees } from "./money";
 import type { Bill } from "./usePosBills";
+import { nameTakenBy } from "../table-bills/tableBill";
+import { useTableBills } from "../table-bills/useTableBills";
+import { billLabel } from "./bill";
 
 /** Whole numbers only, up to 9 digits - rupees or percent is chosen with the toggle. */
 const DISCOUNT_TEXT = /^\d{0,9}$/;
 
 interface CartPanelProps {
   bill: Bill;
+  /** Pays the bill, or on a table tablet sends it to the counter. */
   onCharge: () => void;
+  /** The bill is on its way to the counter: nothing on it may change any more. */
+  busy?: boolean;
+  /** Gives a table's bill back to its table. */
+  onSendBack: () => void;
 }
 
-export default function CartPanel({ bill, onCharge }: CartPanelProps) {
+export default function CartPanel({ bill, onCharge, busy, onSendBack }: CartPanelProps) {
   const { colors, spacing, radius } = useTheme();
   // On a sideways phone only the total and Charge stay pinned; the discount scrolls with the items.
   const { short, phone } = useScreen();
@@ -31,6 +39,26 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   const [voidReason, setVoidReason] = useState("");
   // The bill being charged with something on it the kitchen was never sent.
   const [chargingId, setChargingId] = useState<string | null>(null);
+
+  const tables = useTableBills();
+  const atTable = tables.table;
+  const fromTable = bill.active.table;
+  const usedBy = atTable
+    ? nameTakenBy(
+        bill.active.name,
+        bill.active.id,
+        [
+          ...bill.bills.map((open) => ({ id: open.id, label: billLabel(open) })),
+          ...tables.sent.map((sent) => ({
+            id: sent.id,
+            label: billLabel(JSON.parse(sent.payload)),
+          })),
+        ],
+        tables.names,
+      )
+    : null;
+  // The counter's list would show several tablets' "Bill 3".
+  const nameless = atTable && !bill.active.name.trim();
 
   const { kitchen, unsent } = bill;
   const orders = kitchen.orders.filter((order) => order.billId === bill.active.id);
@@ -43,12 +71,18 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   );
 
   function charge() {
+    if (nameless) {
+      setNamingId(bill.active.id);
+      return;
+    }
     if (canSend) setChargingId(bill.active.id);
     else onCharge();
   }
   const empty = bill.lines.length === 0;
-  // A blank counter bill has nothing to void. A QR bill can always be rejected.
-  const canVoid = !bill.blank;
+  const kitchenHasIt = orders.some((order) => order.items.some((item) => !item.cancelled));
+  // A blank counter bill has nothing to void. A QR bill can always be rejected. What the kitchen has
+  // can only be cancelled at the counter.
+  const canVoid = !bill.blank && !(atTable && kitchenHasIt);
   const naming = namingId === bill.active.id;
 
   // The undo bar goes away on its own after a few seconds.
@@ -65,12 +99,15 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
   }
 
   function confirmVoid() {
-    bill.voidBill(bill.active.id);
+    void bill.voidBill(bill.active.id, voidReason);
     closeVoid();
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surfaceRaised }}>
+    <View
+      pointerEvents={busy ? "none" : "auto"}
+      style={{ flex: 1, backgroundColor: colors.surfaceRaised }}
+    >
       <View
         style={{
           flexDirection: "row",
@@ -111,9 +148,35 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
         ) : null}
       </View>
 
+      {fromTable ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: spacing[3],
+            paddingHorizontal: spacing[4],
+            paddingBottom: short ? spacing[2] : spacing[3],
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={[textStyle("callout"), { color: colors.inkMuted, flexShrink: 1 }]}
+          >
+            From {fromTable.tablet}
+          </Text>
+          <Pressable onPress={onSendBack} accessibilityRole="button" hitSlop={12}>
+            <Text style={[textStyle("callout"), { color: colors.accent, fontWeight: "600" }]}>
+              Send back to table
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {naming ? (
         <View
           style={{
+            gap: spacing[2],
             paddingHorizontal: spacing[4],
             paddingBottom: short ? spacing[2] : spacing[3],
           }}
@@ -127,7 +190,29 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             onSubmitEditing={() => setNamingId(null)}
             style={{ height: 52 }}
           />
+          {nameless ? (
+            <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+              Which table is this for? The counter needs to know.
+            </Text>
+          ) : null}
         </View>
+      ) : null}
+
+      {usedBy ? (
+        <Text
+          accessibilityRole="alert"
+          style={[
+            textStyle("callout"),
+            {
+              color: colors.warning,
+              fontWeight: "600",
+              paddingHorizontal: spacing[4],
+              paddingBottom: short ? spacing[2] : spacing[3],
+            },
+          ]}
+        >
+          {bill.active.name.trim()} already has an open bill on {usedBy}.
+        </Text>
       ) : null}
 
       {confirmingVoid ? (
@@ -311,14 +396,20 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             order={order}
             stuck={kitchen.stuck}
             onServed={() => void markServed(order.id)}
+            onItemServed={(id) => void markItemServed(order.id, id)}
             priceOf={(id) => grossOf.get(id)}
-            onCancel={(id) => void bill.cancelSentLine(order.id, id)}
+            onCancel={atTable ? undefined : (id) => void bill.cancelSentLine(order.id, id)}
             hintFor={(id) => (
               <LineHint issue={bill.lineIssues.get(id)} onAccept={() => bill.acceptPrice(id)} />
             )}
           />
         ))}
-        {short ? <DiscountRow bill={bill} /> : null}
+        {atTable && kitchenHasIt ? (
+          <Text style={[textStyle("callout"), { color: colors.inkMuted }]}>
+            Only the counter can cancel dishes the kitchen has.
+          </Text>
+        ) : null}
+        {short && !atTable ? <DiscountRow bill={bill} /> : null}
       </ScrollView>
 
       <View
@@ -328,7 +419,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
           gap: short ? spacing[2] : spacing[3],
         }}
       >
-        {short ? null : <DiscountRow bill={bill} />}
+        {short || atTable ? null : <DiscountRow bill={bill} />}
 
         <View style={{ gap: spacing[1] }}>
           {/* With no discount the subtotal repeats "To pay", so a short screen leaves it out. */}
@@ -353,7 +444,7 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
             </Text>
             <Buttons stacked={phone}>
               <BigButton
-                label="Only charge"
+                label={atTable ? "Only to counter" : "Only charge"}
                 variant="secondary"
                 onPress={() => {
                   setChargingId(null);
@@ -361,12 +452,12 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
                 }}
               />
               <BigButton
-                label="Send and charge"
+                label={atTable ? "Send to both" : "Send and charge"}
                 disabled={bill.needsReview}
                 onPress={() => {
                   setChargingId(null);
-                  bill.sendUnsent();
-                  onCharge();
+                  // In this order: a table's bill must follow its dishes, not overtake them.
+                  void bill.sendUnsent().then(onCharge);
                 }}
               />
             </Buttons>
@@ -377,19 +468,24 @@ export default function CartPanel({ bill, onCharge }: CartPanelProps) {
               label={
                 bill.needsReview
                   ? "Check marked items"
-                  : empty
-                    ? "Charge"
-                    : `Charge ${formatRupees(bill.toPay)}`
+                  : atTable
+                    ? canSend
+                      ? "To counter"
+                      : "Send to counter"
+                    : empty
+                      ? "Charge"
+                      : `Charge ${formatRupees(bill.toPay)}`
               }
               variant={canSend ? "secondary" : "primary"}
               disabled={empty || bill.needsReview}
+              loading={busy}
               onPress={charge}
             />
             {canSend ? (
               <BigButton
                 label={short ? "Send" : "Send to kitchen"}
                 disabled={unsentBlocked}
-                onPress={bill.sendUnsent}
+                onPress={() => void bill.sendUnsent()}
               />
             ) : null}
           </Buttons>

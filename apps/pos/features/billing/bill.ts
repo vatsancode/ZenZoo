@@ -23,9 +23,13 @@ export interface PosBill {
   name: string;
   /** What it is called when the cashier gave it no name. */
   defaultLabel: string;
-  source: "counter" | "qr";
+  source: "counter" | "qr" | "table";
   /** Set when this bill came from a QR order. */
   qrOrderId?: string;
+  /** On the counter till, for a table tablet's bill: which tablet, and which time it sent it. */
+  table?: { tablet: string; version: number };
+  /** On a table tablet: how many times this bill went to the counter. */
+  sentVersion?: number;
   lines: BillLine[];
   discountText: string;
   discountKind: DiscountKind;
@@ -58,4 +62,9 @@ export function billLabel(bill: PosBill): string {
 /** A counter bill with no items and no name: nothing would be lost with it. */
 export function isBlank(bill: PosBill): boolean {
   return bill.source === "counter" && bill.lines.length === 0 && !bill.name.trim();
+}
+
+/** The empty bill "New bill" goes to instead of opening another: the active one first. */
+export function blankToReuse(bills: PosBill[], active: PosBill): PosBill | undefined {
+  return isBlank(active) ? active : bills.filter(isBlank).at(-1);
 }

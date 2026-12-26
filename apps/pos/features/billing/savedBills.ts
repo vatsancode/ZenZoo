@@ -20,9 +20,19 @@ export async function loadSavedBills(storeId: string): Promise<SavedBills> {
     console.error("[billing] could not read an open bill:", row.id);
     return [];
   });
+  const nothingLeft = bills.every(isBlank);
+  if (nothingLeft && bills.length > 0) {
+    // Billing starts with a new blank bill, so these would pile up as empty tabs beside it.
+    await writeOpenBills({
+      storeId,
+      changed: [],
+      removedIds: bills.map((bill) => bill.id),
+      activeId: "",
+    }).catch((error) => console.error("[billing] could not clear the empty bills:", error));
+  }
   return {
     storeId,
-    bills: bills.every(isBlank) ? [] : bills,
+    bills: nothingLeft ? [] : bills,
     activeId: stored.activeId,
   };
 }

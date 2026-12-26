@@ -4,13 +4,17 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import MenuIcon from "../../components/MenuIcon";
 import SideMenu from "../../components/SideMenu";
+import { usePairedTill } from "../../components/usePairedTill";
 import { useScreen } from "../../components/useScreen";
+import { isTill } from "../../services/api/deviceSession";
 import PrinterSection from "./PrinterSection";
+import TabletSection from "./TabletSection";
 
-/** Settings that belong to this till (not the store): today the receipt printer. */
+/** Settings that belong to this tablet (not the store). Only a till has a receipt printer. */
 export default function SettingsScreen() {
   const { colors, spacing, radius } = useTheme();
   const { wide, short } = useScreen();
+  const tablet = usePairedTill();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -43,8 +47,16 @@ export default function SettingsScreen() {
           <Text style={[textStyle("title1"), { color: colors.ink }]}>Settings</Text>
         </View>
 
-        <View style={{ maxWidth: 720, width: "100%", alignSelf: wide ? "flex-start" : "stretch" }}>
-          <PrinterSection />
+        <View
+          style={{
+            maxWidth: 720,
+            width: "100%",
+            alignSelf: wide ? "flex-start" : "stretch",
+            gap: spacing[5],
+          }}
+        >
+          {tablet && isTill(tablet) ? <PrinterSection /> : null}
+          {tablet ? <TabletSection tablet={tablet} /> : null}
         </View>
       </ScrollView>
 

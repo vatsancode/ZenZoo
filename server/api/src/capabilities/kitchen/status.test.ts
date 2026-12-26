@@ -4,9 +4,10 @@ import { CLEAR_AFTER_MS, isOpen, kitchenStatus, type OrderTimes } from "./status
 
 const now = new Date("2026-12-26T12:00:00Z");
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-const waiting = { startedAt: null, doneAt: null, cancelledAt: null };
+const waiting = { startedAt: null, doneAt: null, cancelledAt: null, servedAt: null };
 const cooking = { ...waiting, startedAt: ago(5) };
 const done = (minutes: number) => ({ ...cooking, doneAt: ago(minutes) });
+const served = (minutes: number) => ({ ...done(minutes), servedAt: ago(minutes) });
 const cancelled = (minutes: number) => ({ ...cooking, cancelledAt: ago(minutes) });
 const order = (over: Partial<OrderTimes>): OrderTimes => ({
   createdAt: ago(60),
@@ -25,6 +26,10 @@ test("the status follows the order's times", () => {
   assert.equal(kitchenStatus(order({ items: [done(1), cancelled(2)] })), "ready");
   assert.equal(kitchenStatus(order({ items: [cancelled(1), cancelled(2)] })), "cancelled");
   assert.equal(kitchenStatus(order({ servedAt: ago(1) })), "served");
+  assert.equal(kitchenStatus(order({ items: [served(1), cooking] })), "preparing");
+  assert.equal(kitchenStatus(order({ items: [served(1), done(1)] })), "ready");
+  assert.equal(kitchenStatus(order({ items: [served(1), served(2)] })), "served");
+  assert.equal(kitchenStatus(order({ items: [served(1), cancelled(2)] })), "served");
 });
 
 test("a forgotten order clears 30 minutes after it is both ready and paid", () => {
