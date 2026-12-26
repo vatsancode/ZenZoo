@@ -7,7 +7,7 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 - [x] **Server** (26 Dec 2026): tables, store setting, tablet type, routes, push connection. Tests: `qa/flows/m14-kitchen-orders.mjs`.
 - [x] **Admin** (26 Dec 2026): "Turn on kitchen orders" under Stores, and Till or Kitchen screen when adding a device under POS devices.
 - [x] **Till** (26 Dec 2026): Send to kitchen, status on each bill, Mark served, paid bills that stay until served. Tests: `apps/pos/test/kitchen*.test.ts`. Not yet tried on a real tablet.
-- [ ] **Kitchen screen:** a mode in the till app, on its own tablet, with a category filter (below).
+- [x] **Kitchen screen** (26 Dec 2026): a mode in the till app, on its own tablet, with a category filter (below). Tests: `apps/pos/test/kitchenBoard.test.ts`. Not yet tried on a real tablet.
 - [ ] **Outage:** a warning on the till, and a printed ticket instead.
 
 ## What was decided
@@ -22,9 +22,11 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 
 ## Several kitchens in one store
 
-Every kitchen screen gets every order. A filter **on the tablet** chooses which categories it shows, so there is nothing to set up in Admin. For the kitchen screen, still to be built:
+Every kitchen screen gets every order. A filter **on the tablet** chooses which categories it shows, so there is nothing to set up in Admin.
 
 - The tablet remembers the categories it **hides**, not the ones it shows, so a new category appears until someone hides it. Dishes without a category always show.
+- The names to choose from come with the orders (`categories`), because a kitchen tablet can't read the menu.
+- A ticket's column goes by the dishes on that screen: it can be Ready there while the other kitchen still cooks.
 - The filter in use is always visible at the top, with one tap to show everything.
 - A ticket with hidden dishes says so: "+ 2 dishes in another kitchen". One with nothing to show isn't there.
 - "Start preparing" and "Mark ready" name the dishes on that screen, so they never touch another kitchen's.
@@ -37,6 +39,17 @@ Every kitchen screen gets every order. A filter **on the tablet** chooses which 
 - Charging a bill with unsent items asks first: "Only charge" or "Send and charge".
 - The sale and "paid" are saved together. The paid bill then stays on the tabs, and can't be charged again.
 - With the store setting off, nothing of this shows. Orders already sent can still be finished.
+
+## Rules on the kitchen screen
+
+- Which screen a tablet opens is decided by what Admin added it as (`type`, saved when pairing). There is no switch in the app.
+- A tap shows at once and is sent after. Taps not sent yet, the last orders and the filter are kept on the tablet (`services/kitchen/kitchenBoard.ts`), so a restart or an outage loses none.
+- Dishes can be ticked after "Start preparing". Tapping a tick takes it back, on a ready ticket too.
+- An order not ready after 15 minutes shows its time in red.
+- With no connection the screen says that new orders can't arrive.
+- Three columns side by side from 840 wide, one at a time with tabs on anything narrower.
+- Sales left unsent on a till that is paired again as a kitchen screen stay on the tablet until it is a till again. Pairing says so.
+- The connection, retries and one-minute check are shared with the till (`services/kitchen/follower.ts`).
 
 ## Rules on the server
 
@@ -69,6 +82,6 @@ All need the tablet's pairing token. The other kind of tablet gets 403 `WRONG_DE
 
 Server-sent events. It only says "changed"; the tablet then fetches the orders, so a missed message loses nothing. It says it once on connecting too. The server closes it after 15 minutes and the tablet connects again.
 
-The app should also fetch about once a minute in case a connection died unnoticed, and disconnect while the kitchen screen is closed.
+The app also fetches about once a minute in case a connection died unnoticed, and disconnects while the kitchen screen is closed.
 
 Connections are kept in the API's memory, which is right for the one API server there is today. A second one would need changes passed between them (see `server/api/src/events/README.md`).

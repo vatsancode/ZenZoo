@@ -26,7 +26,7 @@ interface PairResponse {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
-  device: { id: string; name: string };
+  device: { id: string; name: string; type?: "till" | "kitchen" };
   store: { id: string; name: string };
 }
 
@@ -40,6 +40,7 @@ export async function pairTill(code: string): Promise<PairResult> {
       tillName: result.device.name,
       storeId: result.store.id,
       storeName: result.store.name,
+      type: result.device.type ?? "till",
     };
     // A tablet moved to another store must not keep the old store's menu, customers, payment
     // methods or sync bookmarks.
@@ -63,6 +64,6 @@ export async function pairTill(code: string): Promise<PairResult> {
     if (error instanceof NetworkError || error instanceof ApiError) {
       return { ok: false, error: error.message };
     }
-    return { ok: false, error: "Couldn't pair this till. Please try again." };
+    return { ok: false, error: "Couldn't pair this tablet. Please try again." };
   }
 }

@@ -1,5 +1,5 @@
 import * as Crypto from "expo-crypto";
-import { getPairedTill } from "../api/deviceSession";
+import { getPairedTill, isKitchen } from "../api/deviceSession";
 import { readDeviceSetting, saveDeviceSetting } from "../local-db/deviceSettings";
 import {
   readKitchenOrders,
@@ -94,7 +94,9 @@ export async function reloadKitchen(): Promise<void> {
 
 /** The paired store's orders, from the tablet. Safe to call again: it reads them once per store. */
 export async function loadKitchen(): Promise<string | null> {
-  const paired = (await getPairedTill())?.storeId ?? null;
+  const tablet = await getPairedTill();
+  // A kitchen screen has its own list of orders (kitchenBoard.ts).
+  const paired = tablet && !isKitchen(tablet) ? tablet.storeId : null;
   if (paired === null || paired === storeId) return paired;
   const setting = await readDeviceSetting<Setting>(SETTING);
   const { orders } = await readKitchenOrders(paired);

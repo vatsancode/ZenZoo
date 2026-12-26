@@ -8,7 +8,7 @@ interface BigButtonProps {
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "danger" | "success";
   /** Small sits inside a card. */
   size?: "large" | "small";
 }
@@ -31,6 +31,7 @@ export default function BigButton({
     primary: colors.accent,
     secondary: colors.surfaceSunken,
     danger: colors.danger,
+    success: colors.success,
   }[variant];
   const ink = variant === "secondary" ? colors.ink : colors.onAccent;
 

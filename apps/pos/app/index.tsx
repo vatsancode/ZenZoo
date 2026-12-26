@@ -2,30 +2,30 @@ import { useTheme } from "@zenzoo/design-tokens";
 import { Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { getPairedTill } from "../services/api/deviceSession";
+import { getPairedTill, isKitchen } from "../services/api/deviceSession";
 
 export { ScreenError as ErrorBoundary } from "../components/ErrorScreen";
 
 /**
- * The till's front door. An unpaired till goes straight to pairing; a paired one goes straight to
- * staff sign-in, because selling needs a signed-in person.
+ * The app's front door. An unpaired tablet goes straight to pairing. A till goes straight to staff
+ * sign-in, because selling needs a signed-in person; a kitchen screen has no sign-in.
  */
 export default function HomeScreen() {
   const { colors } = useTheme();
-  const [paired, setPaired] = useState<boolean | null>(null);
+  const [first, setFirst] = useState<"/pair" | "/sign-in" | "/kitchen" | null>(null);
 
   useEffect(() => {
     getPairedTill()
-      .then((till) => setPaired(till !== null))
+      .then((till) => setFirst(till === null ? "/pair" : isKitchen(till) ? "/kitchen" : "/sign-in"))
       .catch((error) => {
         // Can't read the pairing: go to pairing rather than sit on a blank screen.
         console.error("[home] could not read this till's pairing:", error);
-        setPaired(false);
+        setFirst("/pair");
       });
   }, []);
 
-  if (paired === null) {
+  if (first === null) {
     return <View style={{ flex: 1, backgroundColor: colors.surfaceCanvas }} />;
   }
-  return <Redirect href={paired ? "/sign-in" : "/pair"} />;
+  return <Redirect href={first} />;
 }

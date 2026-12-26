@@ -1,7 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import { AppState } from "react-native";
 import { ApiError, NetworkError, TimeoutError, apiPost } from "../api/client";
-import { getPairedTill } from "../api/deviceSession";
+import { getPairedTill, isKitchen } from "../api/deviceSession";
 import {
   applyOutcomes,
   backfillStoreIds,
@@ -234,8 +234,14 @@ async function sendBatch(all: QueuedSale[]): Promise<boolean> {
   return true;
 }
 
+/** Sales left on a tablet that is now a kitchen screen stay safe until it is a till again. */
+async function sellingTill() {
+  const tablet = await getPairedTill();
+  return tablet && !isKitchen(tablet) ? tablet : null;
+}
+
 async function drain(): Promise<void> {
-  const till = await getPairedTill();
+  const till = await sellingTill();
   if (!till) return;
   await backfillStoreIds();
   for (;;) {
@@ -255,7 +261,7 @@ async function drain(): Promise<void> {
 async function scheduleNext(): Promise<void> {
   clearTimer(dueTimer);
   dueTimer = null;
-  const till = await getPairedTill();
+  const till = await sellingTill();
   if (!till) {
     setPhase("idle");
     return;

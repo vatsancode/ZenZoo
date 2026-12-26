@@ -12,7 +12,12 @@ export interface PairedTill {
   tillName: string;
   storeId: string;
   storeName: string;
+  /** What Admin added this tablet as. Tablets paired before there was a choice are tills. */
+  type?: "till" | "kitchen";
 }
+
+/** A kitchen screen: no PIN, and nothing but kitchen orders. */
+export const isKitchen = (tablet: PairedTill) => tablet.type === "kitchen";
 
 export interface DeviceSession {
   till: PairedTill;

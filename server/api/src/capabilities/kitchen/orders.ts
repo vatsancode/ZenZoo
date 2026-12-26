@@ -106,7 +106,13 @@ const contextOf = (device: KitchenDevice) => ({
  */
 export async function listKitchenOrders(
   device: KitchenDevice,
-): Promise<{ enabled: boolean; now: string; orders: KitchenOrderDto[] }> {
+): Promise<{
+  enabled: boolean;
+  now: string;
+  orders: KitchenOrderDto[];
+  /** For a kitchen screen: what its filter can hide. It has no other way to know the menu. */
+  categories?: { id: string; name: string }[];
+}> {
   const now = new Date();
   return runInTenantContext(contextOf(device), async (tx) => {
     const store = await tx.stores.findFirst({
@@ -124,10 +130,19 @@ export async function listKitchenOrders(
       orderBy: [{ sent_at: "asc" }, { id: "asc" }],
       include: WITH_ITEMS,
     });
+    const categories =
+      device.deviceType === "kitchen"
+        ? await tx.categories.findMany({
+            where: { tenant_id: device.tenantId, store_id: device.storeId, parent_id: null },
+            orderBy: [{ name: "asc" }, { id: "asc" }],
+            select: { id: true, name: true },
+          })
+        : undefined;
     return {
       enabled: store?.kitchen_enabled ?? false,
       now: now.toISOString(),
       orders: rows.filter((row) => isOpen(timesOf(row), device.deviceType, now)).map(toDto),
+      ...(categories ? { categories } : {}),
     };
   });
 }

@@ -27,6 +27,10 @@ export const server = {
   loseNextAnswer: false,
   kitchenOn: true,
   kitchen: new Map<string, PretendOrder>(),
+  categories: [
+    { id: "bakes", name: "Bakes" },
+    { id: "drinks", name: "Drinks" },
+  ],
   /** The keys the till has shown, in order: its access token, or the refresh token it swaps. */
   keysSeen: [] as string[],
 };
@@ -38,7 +42,8 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
     const orders = [...server.kitchen.values()].filter(
       (order) => !["served", "cancelled"].includes(order.status),
     );
-    return json(200, { enabled: server.kitchenOn, now: new Date().toISOString(), orders });
+    const now = new Date().toISOString();
+    return json(200, { enabled: server.kitchenOn, now, orders, categories: server.categories });
   }
   if (what === "bills") {
     for (const order of server.kitchen.values()) {
@@ -66,7 +71,18 @@ function kitchen(method: string, path: string, body: Record<string, never>) {
   }
   const order = server.kitchen.get(id);
   if (!order) return json(404, { error: "That order isn't here.", code: "NOT_FOUND" });
+  if (["served", "cancelled"].includes(order.status) && action !== "served") {
+    return json(409, { error: "This order was already closed.", code: "ORDER_CLOSED" });
+  }
   if (action === "served") order.status = "served";
+  if (action === "start" || action === "ready" || action === "items") {
+    const ids = action === "items" ? [path.split("/")[6]!] : (body.itemIds as string[]);
+    for (const item of order.items.filter((one) => ids.includes(one.id))) {
+      if (action === "items") item.done = Boolean(body.done);
+      if (action === "ready") item.done = true;
+      item.started = item.started || action === "start" || Boolean(item.done);
+    }
+  }
   if (action === "cancel") {
     for (const item of order.items) {
       if ((body.itemIds as string[]).includes(item.id)) item.cancelled = true;

@@ -6,6 +6,8 @@ import { ScrollView, Text, View } from "react-native";
 import BigButton from "../../components/BigButton";
 import { useScreen } from "../../components/useScreen";
 import { takePairingEndedNotice } from "../../services/api/client";
+import { isKitchen } from "../../services/api/deviceSession";
+import { listUnsent } from "../../services/local-db/outbox";
 import {
   PAIRING_CODE_LENGTH,
   normalizeCode,
@@ -24,6 +26,9 @@ export default function PairingScreen() {
   const [error, setError] = useState<string | null>(() => takePairingEndedNotice());
   const [till, setTill] = useState<PairedTill | null>(null);
 
+  const [unsent, setUnsent] = useState(0);
+  const kitchen = till !== null && isKitchen(till);
+
   const canSubmit = code.length === PAIRING_CODE_LENGTH && !loading;
 
   async function handlePair() {
@@ -31,6 +36,10 @@ export default function PairingScreen() {
     setLoading(true);
     setError(null);
     const result = await pairTill(code);
+    if (result.ok && isKitchen(result.till)) {
+      const sales = await listUnsent(null).catch(() => []);
+      setUnsent(sales.length);
+    }
     setLoading(false);
     if (result.ok) {
       setTill(result.till);
@@ -54,7 +63,9 @@ export default function PairingScreen() {
         {till ? (
           <View style={{ gap: short ? spacing[4] : spacing[8], maxWidth: 640, width: "100%", alignSelf: "center" }}>
             <View style={{ gap: spacing[2] }}>
-              <Text style={[textStyle("title1"), { color: colors.ink }]}>Till paired</Text>
+              <Text style={[textStyle("title1"), { color: colors.ink }]}>
+                {kitchen ? "Kitchen screen paired" : "Till paired"}
+              </Text>
               <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
                 This device is now connected to the store below.
               </Text>
@@ -69,15 +80,25 @@ export default function PairingScreen() {
               }}
             >
               <Detail label="STORE" value={till.storeName} />
-              <Detail label="TILL" value={till.tillName} />
+              <Detail label={kitchen ? "KITCHEN SCREEN" : "TILL"} value={till.tillName} />
             </View>
 
-            <BigButton label="Continue to sign in" onPress={() => router.replace("/sign-in")} />
+            {kitchen && unsent > 0 ? (
+              <Text style={[textStyle("body"), { color: colors.danger }]}>
+                {unsent === 1 ? "1 sale" : `${unsent} sales`} on this tablet never reached the server.
+                They are safe, but only go out once this tablet is paired as a till again.
+              </Text>
+            ) : null}
+
+            <BigButton
+              label={kitchen ? "Open the kitchen screen" : "Continue to sign in"}
+              onPress={() => router.replace(kitchen ? "/kitchen" : "/sign-in")}
+            />
           </View>
         ) : (
           <>
             <View style={{ gap: spacing[2] }}>
-              <Text style={[textStyle("title1"), { color: colors.ink }]}>Pair this till</Text>
+              <Text style={[textStyle("title1"), { color: colors.ink }]}>Pair this tablet</Text>
               <Text style={[textStyle("body"), { color: colors.inkMuted }]}>
                 In ZenZoo admin, open Settings, then POS devices, and add a device to get a pairing code.
               </Text>
@@ -141,7 +162,7 @@ export default function PairingScreen() {
                 ) : null}
 
                 <BigButton
-                  label="Pair till"
+                  label="Pair tablet"
                   loading={loading}
                   disabled={!canSubmit}
                   onPress={handlePair}

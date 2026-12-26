@@ -84,6 +84,10 @@ r.eq(
   const mine = (await owner.get("/stores")).stores.find((s) => s.id === main);
   r.eq("M14-2d", "Admin sees it is on", true, mine.kitchenEnabled);
   r.eq("M14-2e", "and so does the till", true, (await list(till)).enabled);
+  const names = async (tablet) => (await list(tablet)).categories?.map((one) => one.name);
+  const all = ["Grocery", "Others", "Stationery"];
+  r.eq("M14-2f", "a kitchen gets its store's categories", all, await names(kitchen));
+  r.eq("M14-2g", "a till has the menu already", undefined, await names(till));
 }
 
 // --- What each kind of tablet may not do ---
