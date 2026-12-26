@@ -4,10 +4,9 @@ export type KitchenStatus = "new" | "preparing" | "ready" | "served" | "cancelle
 
 export interface OrderTimes {
   createdAt: Date;
-  startedAt: Date | null;
   servedAt: Date | null;
   paidAt: Date | null;
-  items: { doneAt: Date | null; cancelledAt: Date | null }[];
+  items: { startedAt: Date | null; doneAt: Date | null; cancelledAt: Date | null }[];
 }
 
 const MINUTE = 60_000;
@@ -23,7 +22,7 @@ export function kitchenStatus(order: OrderTimes): KitchenStatus {
   const live = order.items.filter((item) => !item.cancelledAt);
   if (live.length === 0) return "cancelled";
   if (live.every((item) => item.doneAt)) return "ready";
-  return order.startedAt ? "preparing" : "new";
+  return live.some((item) => item.startedAt) ? "preparing" : "new";
 }
 
 function latest(times: (Date | null)[]): number {

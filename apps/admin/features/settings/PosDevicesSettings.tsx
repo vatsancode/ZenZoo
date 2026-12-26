@@ -190,15 +190,21 @@ export default function PosDevicesSettings() {
     {
       key: "name",
       header: "Device",
-      width: "28%",
+      width: "26%",
       render: (device) => (
         <span style={{ color: device.status === "revoked" ? colors.inkMuted : colors.ink }}>
           {device.name}
         </span>
       ),
     },
+    {
+      key: "type",
+      header: "Used as",
+      width: "11%",
+      render: (device) => muted(device.type === "kitchen" ? "Kitchen" : "Till"),
+    },
     { key: "store", header: "Store", render: (device) => muted(device.storeName || "-") },
-    { key: "status", header: "Status", render: (device) => <StatusBadge device={device} /> },
+    { key: "status", header: "Status", width: "18%", render: (device) => <StatusBadge device={device} /> },
     { key: "seen", header: "Last seen", render: (device) => muted(lastSeen(device.lastSeenAt)) },
     {
       key: "actions",
@@ -311,7 +317,7 @@ export default function PosDevicesSettings() {
         note(
           query.trim()
             ? "No device matches that search."
-            : "No devices yet. Add one to pair a till to a store.",
+            : "No devices yet. Add one to pair a tablet to a store.",
         )
       ) : (
         <Table columns={shownColumns} rows={visible} getRowKey={(device) => device.id} />
@@ -354,8 +360,10 @@ export default function PosDevicesSettings() {
               <div
                 style={{ ...textStyle("callout"), color: colors.inkMuted, marginTop: spacing[3] }}
               >
-                The till will be signed out and can&apos;t sell until it is paired again. You can
-                bring it back later with &quot;Pair again&quot;.
+                {dialog.device.type === "kitchen"
+                  ? "The kitchen screen will stop showing orders until it is paired again."
+                  : "The till will be signed out and can't sell until it is paired again."}{" "}
+                You can bring it back later with &quot;Pair again&quot;.
               </div>
             </>
           ) : null}
@@ -399,7 +407,7 @@ export default function PosDevicesSettings() {
         onClose={closeSheet}
         issuedCode={reissued}
         onCreated={(device) => {
-          toast.show(`${device.name} added. Enter its code on the till.`, { tone: "success" });
+          toast.show(`${device.name} added. Enter its code on the tablet.`, { tone: "success" });
           void reload();
         }}
       />

@@ -23,9 +23,42 @@ import GstSheet from "./GstSheet";
 import {
   StoreInputError,
   listStores,
+  setStoreKitchen,
   setStoreStatus,
   type ManagedStore,
 } from "./stores";
+
+/** What the confirming popup says before a store, or its kitchen orders, go off or back on. */
+function confirmText(kind: "status" | "kitchen", store: ManagedStore) {
+  if (kind === "kitchen") {
+    return store.kitchenEnabled
+      ? {
+          title: `Turn off kitchen orders for ${store.name}?`,
+          body: "Its tills can't send new orders to the kitchen. Orders already sent can still be finished.",
+          action: "Turn off",
+          danger: true,
+        }
+      : {
+          title: `Turn on kitchen orders for ${store.name}?`,
+          body: "Its tills can send orders to a kitchen screen. Add the kitchen's tablet under POS devices.",
+          action: "Turn on",
+          danger: false,
+        };
+  }
+  return store.status === "active"
+    ? {
+        title: `Disable ${store.name}?`,
+        body: "It will no longer show at the till or in store lists. Its past sales and stock are kept, and you can turn it back on any time.",
+        action: "Disable",
+        danger: true,
+      }
+    : {
+        title: `Enable ${store.name}?`,
+        body: "It will show again at the till and in store lists.",
+        action: "Enable",
+        danger: false,
+      };
+}
 
 /** Every store in the shop, with a search and a way to add another. */
 export default function StoresSettings() {
@@ -38,24 +71,32 @@ export default function StoresSettings() {
   const [gstStore, setGstStore] = useState<ManagedStore | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState<ManagedStore | null>(null);
-  // The popup that is open: confirming a store be turned off (or back on).
-  const [dialog, setDialog] = useState<{ kind: "status"; store: ManagedStore } | null>(null);
+  // The popup that is open: confirming that a store, or its kitchen orders, go off (or back on).
+  const [dialog, setDialog] = useState<{
+    kind: "status" | "kitchen";
+    store: ManagedStore;
+  } | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const { busy: saving, run } = useSingleFlight();
 
-  function openStatus(store: ManagedStore) {
+  function openDialog(kind: "status" | "kitchen", store: ManagedStore) {
     setDialogError(null);
-    setDialog({ kind: "status", store });
+    setDialog({ kind, store });
   }
 
   function submitDialog() {
     return run(async () => {
       if (!dialog) return;
-      const { store } = dialog;
+      const { kind, store } = dialog;
       try {
-        const turningOff = store.status === "active";
-        await setStoreStatus(store, turningOff ? "disabled" : "active");
-        setMessage(turningOff ? `${store.name} is disabled.` : `${store.name} is back on.`);
+        if (kind === "kitchen") {
+          await setStoreKitchen(store, !store.kitchenEnabled);
+          setMessage(`Kitchen orders ${store.kitchenEnabled ? "off" : "on"} for ${store.name}.`);
+        } else {
+          const turningOff = store.status === "active";
+          await setStoreStatus(store, turningOff ? "disabled" : "active");
+          setMessage(turningOff ? `${store.name} is disabled.` : `${store.name} is back on.`);
+        }
       } catch (error) {
         if (error instanceof StoreInputError) {
           setDialogError(error.message);
@@ -105,15 +146,23 @@ export default function StoresSettings() {
     {
       key: "name",
       header: "Store",
-      width: "30%",
+      width: "36%",
       render: (store) => (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: spacing[3] }}>
+        <span
+          style={{
+            display: "inline-flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: spacing[2],
+          }}
+        >
           <span style={{ color: store.status === "active" ? colors.ink : colors.inkMuted }}>
             {store.name}
           </span>
           {stores?.[0]?.id === store.id ? <Badge tone="success">Main</Badge> : null}
           {store.status === "disabled" ? <Badge>Disabled</Badge> : null}
           {store.gst.enabled ? <Badge>GST</Badge> : null}
+          {store.kitchenEnabled ? <Badge>Kitchen</Badge> : null}
         </span>
       ),
     },
@@ -156,21 +205,27 @@ export default function StoresSettings() {
           items={[
             { label: "Edit store", onSelect: () => setEditing(store) },
             { label: "GST details", onSelect: () => setGstStore(store) },
+            {
+              label: store.kitchenEnabled ? "Turn off kitchen orders" : "Turn on kitchen orders",
+              onSelect: () => openDialog("kitchen", store),
+            },
             store.status === "active"
               ? {
                   label: "Disable store",
                   tone: "danger",
                   // The other stores borrow from the main store, so it stays on.
                   disabled: stores?.[0]?.id === store.id,
-                  onSelect: () => openStatus(store),
+                  onSelect: () => openDialog("status", store),
                 }
-              : { label: "Enable store", onSelect: () => openStatus(store) },
+              : { label: "Enable store", onSelect: () => openDialog("status", store) },
           ]}
         />
       ),
     },
   ];
   const shownColumns = canEdit ? columns : columns.filter((column) => column.key !== "actions");
+
+  const confirm = dialog ? confirmText(dialog.kind, dialog.store) : null;
 
   const note = (text: string) => (
     <div style={{ ...textStyle("callout"), color: colors.inkMuted, padding: spacing[6] }}>
@@ -247,17 +302,13 @@ export default function StoresSettings() {
             void submitDialog();
           }}
         >
-          {dialog ? (
+          {confirm ? (
             <>
-              <div style={{ ...textStyle("title3"), color: colors.ink }}>
-                {dialog.store.status === "active" ? "Disable" : "Enable"} {dialog.store.name}?
-              </div>
+              <div style={{ ...textStyle("title3"), color: colors.ink }}>{confirm.title}</div>
               <div
                 style={{ ...textStyle("callout"), color: colors.inkMuted, marginTop: spacing[3] }}
               >
-                {dialog.store.status === "active"
-                  ? "It will no longer show at the till or in store lists. Its past sales and stock are kept, and you can turn it back on any time."
-                  : "It will show again at the till and in store lists."}
+                {confirm.body}
               </div>
             </>
           ) : null}
@@ -287,10 +338,10 @@ export default function StoresSettings() {
             </Button>
             <Button
               type="submit"
-              variant={dialog?.store.status === "active" ? "danger" : "primary"}
+              variant={confirm?.danger ? "danger" : "primary"}
               loading={saving}
             >
-              {dialog?.store.status === "active" ? "Disable" : "Enable"}
+              {confirm?.action}
             </Button>
           </div>
         </form>

@@ -33,6 +33,8 @@ export interface ManagedStore {
   gst: GstDetails;
   /** The paper its admin bills print on. */
   billPaper: BillPaper;
+  /** Whether its tills can send orders to a kitchen screen. */
+  kitchenEnabled: boolean;
 }
 
 export interface NewStore {
@@ -54,6 +56,8 @@ interface StoreResponse {
   /** Missing from the reply to creating a store: a new one has no GST. */
   gst?: GstDetails;
   billPaper?: BillPaper;
+  /** Missing from the reply to creating a store: a new one has it off. */
+  kitchenEnabled?: boolean;
 }
 
 function toManaged(store: StoreResponse): ManagedStore {
@@ -73,6 +77,7 @@ function toManaged(store: StoreResponse): ManagedStore {
       addressSame: true,
     },
     billPaper: store.billPaper ?? DEFAULT_BILL_PAPER,
+    kitchenEnabled: store.kitchenEnabled ?? false,
   };
 }
 
@@ -199,4 +204,19 @@ export async function saveStoreGst(store: ManagedStore, gst: GstDetails): Promis
     redirectToSignInIfUnauthorized(response);
     throw new StoreInputError(await parseError(response));
   }
+}
+
+/** Lets a store's tills send orders to a kitchen screen, or stops it - requires "settings:edit". */
+export async function setStoreKitchen(store: ManagedStore, enabled: boolean): Promise<void> {
+  const response = await apiFetch(`${API_URL}/stores/${store.id}/kitchen`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ enabled }),
+  });
+  if (!response.ok) {
+    redirectToSignInIfUnauthorized(response);
+    throw new StoreInputError(await parseError(response));
+  }
+  clearStoresCache();
 }

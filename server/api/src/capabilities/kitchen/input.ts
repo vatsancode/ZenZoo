@@ -14,6 +14,8 @@ export const kitchenId = z.guid().transform((value) => value.toLowerCase());
 const itemSchema = z.object({
   id: kitchenId,
   variantId: kitchenId.optional(),
+  /** What a kitchen screen filters by. */
+  category: z.object({ id: kitchenId, name: filled(100) }).optional(),
   name: filled(300),
   quantity: z.number().min(0.001).max(999_999),
   note: text(500).default(""),
@@ -39,7 +41,8 @@ export type KitchenOrderInput = z.infer<typeof kitchenOrderSchema>;
 
 export const kitchenTickSchema = z.object({ done: z.boolean() });
 
-export const kitchenCancelSchema = z.object({
+/** Which of an order's items a request is about. */
+export const kitchenItemsSchema = z.object({
   itemIds: z.array(kitchenId).min(1).max(MAX_ITEMS),
 });
 

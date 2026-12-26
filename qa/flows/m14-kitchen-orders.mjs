@@ -24,7 +24,13 @@ async function pair(storeId, name, type) {
   });
   return { id: dev.id, token: body.accessToken, type: body.device.type };
 }
-const item = (name, quantity = 1, note = "") => ({ id: newId(), name, quantity, note });
+const item = (name, quantity = 1, note = "", category = undefined) => ({
+  id: newId(),
+  name,
+  quantity,
+  note,
+  category,
+});
 const newOrder = (billName, items, over = {}) => ({
   id: newId(),
   billId: newId(),
@@ -38,7 +44,8 @@ const list = async (tablet) => (await call(tablet, "GET", "/pos/kitchen/orders")
 const seen = async (tablet, id) => (await list(tablet)).orders.find((order) => order.id === id);
 const tick = (tablet, order, index, done = true) =>
   call(tablet, "PUT", `/pos/kitchen/orders/${order.id}/items/${order.items[index].id}`, { done });
-const act = (tablet, order, what, body) =>
+const all = (order) => ({ itemIds: order.items.map((one) => one.id) });
+const act = (tablet, order, what, body = all(order)) =>
   call(tablet, "POST", `/pos/kitchen/orders/${order.id}/${what}`, body);
 const count = (table, where) => one(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`).n;
 
@@ -402,6 +409,93 @@ r.eq(
   );
   r.eq("M14-8f", "the one never cooked stays", "new", (await seen(kitchen, second.id))?.status);
   await act(till, second, "served");
+}
+
+// --- Two kitchens, one order ---
+{
+  const bar = await pair(main, "M14 bar", "kitchen");
+  const drinks = { id: newId(), name: "Drinks" };
+  const mains = { id: newId(), name: "Mains" };
+  const order = newOrder("Table 6", [
+    item("Veg Biryani", 2, "", mains),
+    item("Lime Soda", 2, "", drinks),
+    item("Cola", 1, "", drinks),
+    item("No category"),
+  ]);
+  const only = (...indexes) => ({ itemIds: indexes.map((i) => order.items[i].id) });
+  await send(till, order);
+  const ticket = await seen(bar, order.id);
+  r.eq(
+    "M14-12a",
+    "every kitchen gets the whole order, each dish with its category",
+    ["Mains", "Drinks", "Drinks", undefined],
+    ticket.items.map((i) => i.category?.name),
+  );
+  const started = (await act(bar, order, "start", only(1, 2))).body;
+  r.eq(
+    "M14-12b",
+    "the bar starts only its own dishes",
+    ["preparing", [false, true, true, false]],
+    [started.status, started.items.map((i) => i.started)],
+  );
+  const half = (await act(bar, order, "ready", only(1, 2))).body;
+  r.eq(
+    "M14-12c",
+    "the bar's Mark ready leaves the biryani",
+    ["preparing", [false, true, true, false]],
+    [half.status, half.items.map((i) => i.done)],
+  );
+  r.eq(
+    "M14-12d",
+    "the till sees 2 of 4 done",
+    2,
+    (await seen(till, order.id)).items.filter((i) => i.done).length,
+  );
+  r.eq(
+    "M14-12e",
+    "the other kitchen finishing makes it ready",
+    "ready",
+    (await act(kitchen, order, "ready", only(0, 3))).body.status,
+  );
+  r.eq(
+    "M14-12f",
+    "Mark ready without naming dishes is refused",
+    400,
+    (await act(bar, order, "ready", {})).status,
+  );
+  r.eq(
+    "M14-12g",
+    "a dish from another order is refused",
+    404,
+    (await act(bar, order, "ready", { itemIds: [newId()] })).status,
+  );
+  await act(till, order, "served");
+
+  // Both kitchens press Mark ready at the same instant, 15 times over.
+  const orders = Array.from({ length: 15 }, (_, i) =>
+    newOrder(`Both ${i}`, [item("Rice", 1, "", mains), item("Cola", 1, "", drinks)]),
+  );
+  await Promise.all(orders.map((one) => send(till, one)));
+  const both = await Promise.all(
+    orders.flatMap((one) => [
+      act(bar, one, "ready", { itemIds: [one.items[1].id] }),
+      act(kitchen, one, "ready", { itemIds: [one.items[0].id] }),
+    ]),
+  );
+  r.eq(
+    "M14-12h",
+    "both at once always work",
+    true,
+    both.every((x) => x.status === 200),
+  );
+  const after = (await list(till)).orders.filter((o) => o.billName.startsWith("Both"));
+  r.eq(
+    "M14-12i",
+    "and every order ends up ready",
+    [15, true],
+    [after.length, after.every((o) => o.status === "ready")],
+  );
+  await Promise.all(orders.map((one) => act(till, one, "served")));
 }
 
 // --- Requests that make no sense ---

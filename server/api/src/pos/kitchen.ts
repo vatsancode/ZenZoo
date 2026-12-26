@@ -3,19 +3,19 @@ import { rateLimit } from "express-rate-limit";
 import type { ZodType } from "zod";
 import {
   kitchenBillSchema,
-  kitchenCancelSchema,
+  kitchenItemsSchema,
   kitchenId,
   kitchenOrderSchema,
   kitchenTickSchema,
 } from "../capabilities/kitchen/input";
 import {
   cancelKitchenItems,
-  finishKitchenOrder,
+  finishKitchenItems,
   KitchenError,
   listKitchenOrders,
   sendKitchenOrder,
   serveKitchenOrder,
-  startKitchenOrder,
+  startKitchenItems,
   tickKitchenItem,
   updateKitchenBill,
 } from "../capabilities/kitchen/orders";
@@ -50,6 +50,7 @@ function read<T>(schema: ZodType<T>, value: unknown): T {
 }
 
 const idOf = (req: Request) => read(kitchenId, req.params.id);
+const itemIdsOf = (req: Request) => read(kitchenItemsSchema, req.body).itemIds;
 
 /** Answers with what `handle` returns, or the matching error. */
 function answer(handle: (req: Request) => Promise<object>): RequestHandler {
@@ -97,7 +98,7 @@ export function registerKitchen(app: Express): void {
     "/pos/kitchen/orders/:id/cancel",
     till,
     answer((req) =>
-      cancelKitchenItems(getPosDevice(req), idOf(req), read(kitchenCancelSchema, req.body).itemIds),
+      cancelKitchenItems(getPosDevice(req), idOf(req), read(kitchenItemsSchema, req.body).itemIds),
     ),
   );
   app.put(
@@ -112,12 +113,12 @@ export function registerKitchen(app: Express): void {
   app.post(
     "/pos/kitchen/orders/:id/start",
     kitchen,
-    answer((req) => startKitchenOrder(getPosDevice(req), idOf(req))),
+    answer((req) => startKitchenItems(getPosDevice(req), idOf(req), itemIdsOf(req))),
   );
   app.post(
     "/pos/kitchen/orders/:id/ready",
     kitchen,
-    answer((req) => finishKitchenOrder(getPosDevice(req), idOf(req))),
+    answer((req) => finishKitchenItems(getPosDevice(req), idOf(req), itemIdsOf(req))),
   );
   app.put(
     "/pos/kitchen/orders/:id/items/:itemId",

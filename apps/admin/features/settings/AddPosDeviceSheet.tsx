@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "@zenzoo/design-tokens";
-import { Button, Icon, Input, Notice, Sheet, textStyle } from "@zenzoo/ui-web";
+import { Button, Chips, Icon, Input, Notice, Sheet, textStyle } from "@zenzoo/ui-web";
 import { useEffect, useState, type FormEvent } from "react";
 import FormField from "../../components/FormField";
 import { NAME_MAX } from "../../lib/text";
@@ -11,6 +11,7 @@ import {
   createPosDevice,
   type PairingCode,
   type PosDevice,
+  type PosDeviceType,
 } from "./posDevices";
 import { ensureStoreId, listMyStores } from "../../lib/storeContext";
 
@@ -24,6 +25,11 @@ interface AddPosDeviceSheetProps {
   /** "Pair again" on a revoked device: starts the form with its name and store. */
   prefill?: { name: string; storeId: string; storeName: string } | null;
 }
+
+const TYPES: { value: PosDeviceType; label: string }[] = [
+  { value: "till", label: "Till" },
+  { value: "kitchen", label: "Kitchen screen" },
+];
 
 function formatRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -61,7 +67,8 @@ function CodeReveal({ issued }: { issued: PairingCode }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
       <div style={{ ...textStyle("callout"), color: colors.inkMuted }}>
-        Enter this code on the till to pair it.
+        Enter this code on the {issued.device.type === "kitchen" ? "kitchen tablet" : "till"} to
+        pair it.
       </div>
 
       <div
@@ -120,6 +127,9 @@ export default function AddPosDeviceSheet({
   const { colors, spacing } = useTheme();
   const { busy, run } = useSingleFlight();
   const [name, setName] = useState(prefill?.name ?? "");
+  const [type, setType] = useState<PosDeviceType>("till");
+  // Whether the store you are working in sends orders to a kitchen; true until known.
+  const [kitchenOn, setKitchenOn] = useState(true);
   const [created, setCreated] = useState<PairingCode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,8 +140,18 @@ export default function AddPosDeviceSheet({
     if (open) setName(prefill?.name ?? "");
   }, [open, prefill]);
 
+  useEffect(() => {
+    if (!open || type !== "kitchen") return;
+    void (async () => {
+      const storeId = await ensureStoreId();
+      const store = (await listMyStores()).find((candidate) => candidate.id === storeId);
+      setKitchenOn(store?.kitchenEnabled ?? true);
+    })().catch(() => setKitchenOn(true));
+  }, [open, type]);
+
   function close() {
     setName("");
+    setType("till");
     setCreated(null);
     setError(null);
     onClose();
@@ -147,7 +167,7 @@ export default function AddPosDeviceSheet({
           prefill?.storeName ??
           (await listMyStores()).find((candidate) => candidate.id === storeId)?.name ??
           "";
-        const result = await createPosDevice({ storeId, storeName, name });
+        const result = await createPosDevice({ storeId, storeName, name, type });
         setCreated(result);
         onCreated(result.device);
       } catch (caught) {
@@ -174,13 +194,36 @@ export default function AddPosDeviceSheet({
           onSubmit={submit}
           style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}
         >
+          <div style={{ display: "flex", flexDirection: "column", gap: spacing[2] }}>
+            <div style={{ ...textStyle("caption"), color: colors.inkMuted }}>
+              WHAT IS THIS TABLET FOR?
+            </div>
+            <Chips
+              aria-label="What is this tablet for?"
+              options={TYPES}
+              value={type}
+              onChange={(value) => setType(value === "kitchen" ? "kitchen" : "till")}
+            />
+            <div style={{ ...textStyle("footnote"), color: colors.inkMuted }}>
+              {type === "kitchen"
+                ? "Shows kitchen orders only. No PIN, no prices and no sales."
+                : "Sells and takes payments."}
+            </div>
+          </div>
+
+          {type === "kitchen" && !kitchenOn ? (
+            <Notice>
+              Kitchen orders are off for this store. Turn them on under Stores to use this tablet.
+            </Notice>
+          ) : null}
+
           <FormField id="add-pos-device-name" label="DEVICE NAME" span={12}>
             <Input
               id="add-pos-device-name"
               autoFocus
               autoComplete="off"
               maxLength={NAME_MAX}
-              placeholder="e.g. Counter 1"
+              placeholder={type === "kitchen" ? "e.g. Main kitchen" : "e.g. Counter 1"}
               value={name}
               disabled={busy}
               onChange={(event) => {

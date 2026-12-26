@@ -4,22 +4,23 @@ import { CLEAR_AFTER_MS, isOpen, kitchenStatus, type OrderTimes } from "./status
 
 const now = new Date("2026-12-26T12:00:00Z");
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
-const cooking = { doneAt: null, cancelledAt: null };
-const done = (minutes: number) => ({ doneAt: ago(minutes), cancelledAt: null });
-const cancelled = (minutes: number) => ({ doneAt: null, cancelledAt: ago(minutes) });
+const waiting = { startedAt: null, doneAt: null, cancelledAt: null };
+const cooking = { ...waiting, startedAt: ago(5) };
+const done = (minutes: number) => ({ ...cooking, doneAt: ago(minutes) });
+const cancelled = (minutes: number) => ({ ...cooking, cancelledAt: ago(minutes) });
 const order = (over: Partial<OrderTimes>): OrderTimes => ({
   createdAt: ago(60),
-  startedAt: null,
   servedAt: null,
   paidAt: null,
-  items: [cooking, cooking],
+  items: [waiting, waiting],
   ...over,
 });
 
 test("the status follows the order's times", () => {
   assert.equal(kitchenStatus(order({})), "new");
-  assert.equal(kitchenStatus(order({ startedAt: ago(5) })), "preparing");
-  assert.equal(kitchenStatus(order({ startedAt: ago(5), items: [done(1), cooking] })), "preparing");
+  assert.equal(kitchenStatus(order({ items: [cooking, waiting] })), "preparing");
+  assert.equal(kitchenStatus(order({ items: [done(1), waiting] })), "preparing");
+  assert.equal(kitchenStatus(order({ items: [waiting, cancelled(1)] })), "new");
   assert.equal(kitchenStatus(order({ items: [done(1), done(2)] })), "ready");
   assert.equal(kitchenStatus(order({ items: [done(1), cancelled(2)] })), "ready");
   assert.equal(kitchenStatus(order({ items: [cancelled(1), cancelled(2)] })), "cancelled");

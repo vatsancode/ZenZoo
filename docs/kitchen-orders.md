@@ -5,9 +5,9 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 ## Status
 
 - [x] **Server** (26 Dec 2026): tables, store setting, tablet type, routes, push connection. Tests: `qa/flows/m14-kitchen-orders.mjs`.
-- [ ] **Admin:** the "Kitchen orders" switch per store, and Till or Kitchen screen when adding a tablet. The server side of both is ready (`PUT /stores/:id/kitchen { enabled }`, `POST /pos-devices { type }`).
+- [x] **Admin** (26 Dec 2026): "Turn on kitchen orders" under Stores, and Till or Kitchen screen when adding a device under POS devices.
 - [ ] **Till:** Send to kitchen, status on each bill, Mark served, paid bills that stay until served.
-- [ ] **Kitchen screen:** a mode in the till app, on its own tablet.
+- [ ] **Kitchen screen:** a mode in the till app, on its own tablet, with a category filter (below).
 - [ ] **Outage:** a warning on the till, and a printed ticket instead.
 
 ## What was decided
@@ -19,6 +19,15 @@ A till sends the items of an open bill to a kitchen screen. The kitchen ticks th
 - A kitchen tablet has no PIN, and reaches nothing but kitchen orders: no prices, sales or customers.
 - Kitchen orders never touch money or stock. Paying doesn't close an order, serving does.
 - New orders are pushed to the tablets, not asked for every few seconds.
+
+## Several kitchens in one store
+
+Every kitchen screen gets every order. A filter **on the tablet** chooses which categories it shows, so there is nothing to set up in Admin. For the kitchen screen, still to be built:
+
+- The tablet remembers the categories it **hides**, not the ones it shows, so a new category appears until someone hides it. Dishes without a category always show.
+- The filter in use is always visible at the top, with one tap to show everything.
+- A ticket with hidden dishes says so: "+ 2 dishes in another kitchen". One with nothing to show isn't there.
+- "Start preparing" and "Mark ready" name the dishes on that screen, so they never touch another kitchen's.
 
 ## Rules on the server
 
@@ -39,9 +48,9 @@ All need the tablet's pairing token. The other kind of tablet gets 403 `WRONG_DE
 | Till | `POST /pos/kitchen/orders/:id/served` | Mark served |
 | Till | `POST /pos/kitchen/orders/:id/cancel` `{ itemIds }` | Cancel items |
 | Till | `PUT /pos/kitchen/bills/:billId` `{ name?, paid? }` | The bill was renamed or paid |
-| Kitchen | `POST /pos/kitchen/orders/:id/start` | Start preparing |
+| Kitchen | `POST /pos/kitchen/orders/:id/start` `{ itemIds }` | Start preparing the dishes on that screen |
 | Kitchen | `PUT /pos/kitchen/orders/:id/items/:itemId` `{ done }` | Tick, or take a tick back |
-| Kitchen | `POST /pos/kitchen/orders/:id/ready` | Tick everything left |
+| Kitchen | `POST /pos/kitchen/orders/:id/ready` `{ itemIds }` | Tick the dishes on that screen |
 
 - Every change can be sent again safely. 400, 404 and 409 mean sending it again won't help; 503 means try later.
 - The till's routes need only the pairing, not the PIN session, like the sales upload: an order queued during an outage must arrive after the session ran out.

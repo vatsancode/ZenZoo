@@ -26,7 +26,6 @@ CREATE TABLE public.kitchen_orders (
     order_number  integer NOT NULL,
     -- When the cashier sent it, by this server's clock.
     sent_at       timestamp with time zone NOT NULL,
-    started_at    timestamp with time zone,
     served_at     timestamp with time zone,
     paid_at       timestamp with time zone,
     created_at    timestamp with time zone DEFAULT now() NOT NULL,
@@ -48,10 +47,14 @@ CREATE TABLE public.kitchen_order_items (
     id           uuid NOT NULL,
     line_number  integer NOT NULL,
     variant_id   uuid,
+    -- What a kitchen screen filters by, so two kitchens can each show their own dishes.
+    category_id   uuid,
+    category_name character varying(100),
     -- As it was on the bill: a later change to the catalogue doesn't change an order.
     name         character varying(300) NOT NULL,
     quantity     numeric(12,3) NOT NULL,
     note         character varying(500) DEFAULT '' NOT NULL,
+    started_at   timestamp with time zone,
     done_at      timestamp with time zone,
     cancelled_at timestamp with time zone,
     CONSTRAINT kitchen_order_items_pkey PRIMARY KEY (tenant_id, order_id, id),

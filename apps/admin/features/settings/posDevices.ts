@@ -6,9 +6,13 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
 export type PosDeviceStatus = "pending" | "active" | "revoked";
 
+/** What a tablet is for: selling, or showing the kitchen its orders. */
+export type PosDeviceType = "till" | "kitchen";
+
 export interface PosDevice {
   id: string;
   name: string;
+  type: PosDeviceType;
   storeId: string;
   storeName: string;
   status: PosDeviceStatus;
@@ -36,6 +40,7 @@ interface PosDeviceResponse {
   storeId: string;
   storeName: string;
   name: string;
+  type: PosDeviceType;
   status: string;
   codeExpiresAt: string | null;
   pairedAt: string | null;
@@ -103,6 +108,7 @@ export async function listPosDevices(): Promise<PosDevice[]> {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
+    type: row.type,
     storeId: row.storeId,
     storeName: row.storeName,
     status: row.status as PosDeviceStatus,
@@ -117,17 +123,20 @@ export async function createPosDevice(input: {
   storeId: string;
   storeName: string;
   name: string;
+  type: PosDeviceType;
 }): Promise<PairingCode> {
   if (!input.storeId) throw new PosDeviceInputError("Choose a store.");
   const name = checkName(input.name);
   const issued = await send<IssuedCodeResponse & { storeId: string }>("/pos-devices", "POST", {
     storeId: input.storeId,
     name,
+    type: input.type,
   });
   return {
     device: {
       id: issued.id,
       name: issued.name,
+      type: input.type,
       storeId: input.storeId,
       storeName: input.storeName,
       status: "pending",

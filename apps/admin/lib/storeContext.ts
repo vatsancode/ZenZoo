@@ -15,6 +15,8 @@ export interface Store {
   typeName: string;
   /** The paper its admin bills print on. */
   billPaper?: BillPaper;
+  /** Whether its tills can send orders to a kitchen screen. */
+  kitchenEnabled?: boolean;
 }
 
 /**

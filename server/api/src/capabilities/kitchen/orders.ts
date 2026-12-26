@@ -32,6 +32,9 @@ export interface KitchenOrderDto {
     name: string;
     quantity: number;
     note: string;
+    /** Null when the till didn't say: shown whatever a kitchen screen filters by. */
+    category: { id: string; name: string } | null;
+    started: boolean;
     done: boolean;
     cancelled: boolean;
   }[];
@@ -57,10 +60,10 @@ type OrderRow = Prisma.kitchen_ordersGetPayload<{ include: typeof WITH_ITEMS }>;
 function timesOf(row: OrderRow) {
   return {
     createdAt: row.created_at,
-    startedAt: row.started_at,
     servedAt: row.served_at,
     paidAt: row.paid_at,
     items: row.kitchen_order_items.map((item) => ({
+      startedAt: item.started_at,
       doneAt: item.done_at,
       cancelledAt: item.cancelled_at,
     })),
@@ -81,6 +84,11 @@ function toDto(row: OrderRow): KitchenOrderDto {
       name: item.name,
       quantity: Number(item.quantity),
       note: item.note,
+      category:
+        item.category_id && item.category_name
+          ? { id: item.category_id, name: item.category_name }
+          : null,
+      started: item.started_at !== null,
       done: item.done_at !== null,
       cancelled: item.cancelled_at !== null,
     })),
@@ -163,6 +171,8 @@ export async function sendKitchenOrder(
           id: item.id,
           line_number: index + 1,
           variant_id: item.variantId ?? null,
+          category_id: item.category?.id ?? null,
+          category_name: item.category?.name ?? null,
           name: item.name,
           quantity: item.quantity,
           note: item.note,
@@ -219,18 +229,54 @@ function assertCooking(order: OrderRow): void {
   }
 }
 
-function markStarted(tx: TenantTx, order: OrderRow, now: Date) {
-  return tx.kitchen_orders.updateMany({
-    where: { tenant_id: order.tenant_id, id: order.id, started_at: null },
-    data: { started_at: now },
+/** The items asked for; every one has to be on this order. */
+function itemsOf(order: OrderRow, itemIds: string[]) {
+  const items = order.kitchen_order_items.filter((item) => itemIds.includes(item.id));
+  if (items.length !== new Set(itemIds).size) {
+    throw new KitchenError(404, "NOT_FOUND", "That item isn't on this order.");
+  }
+  return items;
+}
+
+/** Sets a time on those items that aren't cancelled and don't have it yet. */
+function stamp(
+  tx: TenantTx,
+  order: OrderRow,
+  itemIds: string[],
+  column: "started_at" | "done_at",
+  now: Date,
+) {
+  return tx.kitchen_order_items.updateMany({
+    where: {
+      tenant_id: order.tenant_id,
+      order_id: order.id,
+      id: { in: itemIds },
+      cancelled_at: null,
+      [column]: null,
+    },
+    data: { [column]: now },
   });
 }
 
-/** Kitchen: the cook has begun. */
-export function startKitchenOrder(kitchen: KitchenDevice, orderId: string) {
+/**
+ * Kitchen: the cook has begun these items. A screen names the items it shows, because another
+ * kitchen may be cooking the rest of the order.
+ */
+export function startKitchenItems(kitchen: KitchenDevice, orderId: string, itemIds: string[]) {
   return changeOrder(kitchen, orderId, async (tx, order, now) => {
+    itemsOf(order, itemIds);
     assertCooking(order);
-    await markStarted(tx, order, now);
+    await stamp(tx, order, itemIds, "started_at", now);
+  });
+}
+
+/** Kitchen: ticks these items, again only the ones its screen shows. */
+export function finishKitchenItems(kitchen: KitchenDevice, orderId: string, itemIds: string[]) {
+  return changeOrder(kitchen, orderId, async (tx, order, now) => {
+    itemsOf(order, itemIds);
+    assertCooking(order);
+    await stamp(tx, order, itemIds, "started_at", now);
+    await stamp(tx, order, itemIds, "done_at", now);
   });
 }
 
@@ -242,34 +288,19 @@ export function tickKitchenItem(
   done: boolean,
 ) {
   return changeOrder(kitchen, orderId, async (tx, order, now) => {
+    const [item] = itemsOf(order, [itemId]);
     assertCooking(order);
-    const item = order.kitchen_order_items.find((one) => one.id === itemId);
-    if (!item) throw new KitchenError(404, "NOT_FOUND", "That item isn't on this order.");
-    if (item.cancelled_at) {
+    if (item?.cancelled_at) {
       throw new KitchenError(409, "ORDER_CLOSED", "This item was already cancelled.");
     }
-    if (done) await markStarted(tx, order, now);
-    if (done === (item.done_at !== null)) return;
+    if (done) {
+      await stamp(tx, order, [itemId], "started_at", now);
+      await stamp(tx, order, [itemId], "done_at", now);
+      return;
+    }
     await tx.kitchen_order_items.updateMany({
       where: { tenant_id: order.tenant_id, order_id: order.id, id: itemId },
-      data: { done_at: done ? now : null },
-    });
-  });
-}
-
-/** Kitchen: ticks everything that is left. */
-export function finishKitchenOrder(kitchen: KitchenDevice, orderId: string) {
-  return changeOrder(kitchen, orderId, async (tx, order, now) => {
-    assertCooking(order);
-    await markStarted(tx, order, now);
-    await tx.kitchen_order_items.updateMany({
-      where: {
-        tenant_id: order.tenant_id,
-        order_id: order.id,
-        done_at: null,
-        cancelled_at: null,
-      },
-      data: { done_at: now },
+      data: { done_at: null },
     });
   });
 }
@@ -292,10 +323,7 @@ export function serveKitchenOrder(till: KitchenDevice, orderId: string) {
 /** Till: takes items off the order. The kitchen still sees them, as cancelled. */
 export function cancelKitchenItems(till: KitchenDevice, orderId: string, itemIds: string[]) {
   return changeOrder(till, orderId, async (tx, order, now) => {
-    const items = order.kitchen_order_items.filter((item) => itemIds.includes(item.id));
-    if (items.length !== new Set(itemIds).size) {
-      throw new KitchenError(404, "NOT_FOUND", "That item isn't on this order.");
-    }
+    const items = itemsOf(order, itemIds);
     if (items.every((item) => item.cancelled_at)) return;
     if (order.served_at) {
       throw new KitchenError(409, "ORDER_CLOSED", "This order was already served.");
