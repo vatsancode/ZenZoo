@@ -25,6 +25,8 @@ export interface MyStoreDto {
   gst: GstDetails;
   /** The paper its admin bills print on. */
   billPaper: BillPaper;
+  /** Whether its tills can send orders to a kitchen screen. */
+  kitchenEnabled: boolean;
 }
 
 export interface ListMyStoresOptions {
@@ -77,6 +79,7 @@ export async function listMyStores(
         gst_address: true,
         gst_address_same: true,
         bill_paper: true,
+        kitchen_enabled: true,
         ...DETAILS_SELECT,
       },
     });
@@ -97,6 +100,7 @@ export async function listMyStores(
         addressSame: row.gst_address_same,
       },
       billPaper: isBillPaper(row.bill_paper) ? row.bill_paper : DEFAULT_BILL_PAPER,
+      kitchenEnabled: row.kitchen_enabled,
     }));
   });
 }

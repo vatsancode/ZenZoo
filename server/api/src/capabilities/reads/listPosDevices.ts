@@ -14,6 +14,8 @@ export interface PosDeviceDto {
   storeId: string;
   storeName: string;
   name: string;
+  /** "till" or "kitchen". */
+  type: string;
   /** "pending" (waiting for its code), "active" (paired) or "revoked" (switched off). */
   status: string;
   /** Pending only: false once the code has run out and a new one is needed. */
@@ -66,6 +68,7 @@ export const listPosDevices = defineCapability<ListPosDevicesInput, PosDeviceDto
           id: true,
           store_id: true,
           name: true,
+          device_type: true,
           status: true,
           code_expires_at: true,
           paired_at: true,
@@ -81,7 +84,8 @@ export const listPosDevices = defineCapability<ListPosDevicesInput, PosDeviceDto
         id: row.id,
         storeId: row.store_id,
         storeName: row.stores.name,
-        name: row.name, 
+        name: row.name,
+        type: row.device_type,
         status: row.status,
         codeValid:
           row.status === "pending" &&

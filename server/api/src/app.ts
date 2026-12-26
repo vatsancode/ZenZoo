@@ -21,6 +21,7 @@ import { registerCatalogueSync } from "./pos/catalogueSync";
 import { registerCustomerSync } from "./pos/customerSync";
 import { registerPaymentMethodSync } from "./pos/paymentMethodSync";
 import { registerSalesUpload } from "./pos/salesUpload";
+import { registerKitchen } from "./pos/kitchen";
 import { signIn } from "./auth/signIn";
 import { negativeBalanceAllowed } from "./shared/negativeBalance";
 import { SESSION_COOKIE_NAME } from "./auth/session";
@@ -92,6 +93,7 @@ import { createStore } from "./capabilities/actions/createStore";
 import { updateStore } from "./capabilities/actions/updateStore";
 import { setStoreStatus } from "./capabilities/actions/setStoreStatus";
 import { setStoreGst } from "./capabilities/actions/setStoreGst";
+import { setStoreKitchen } from "./capabilities/actions/setStoreKitchen";
 import { createPosDevice } from "./capabilities/actions/createPosDevice";
 import { revokePosDevice } from "./capabilities/actions/revokePosDevice";
 import { rePairPosDevice } from "./capabilities/actions/rePairPosDevice";
@@ -308,6 +310,7 @@ export function createApp(): Express {
   registerCatalogueSync(app);
   registerCustomerSync(app);
   registerPaymentMethodSync(app);
+  registerKitchen(app);
 
   app.post("/auth/sign-in", async (req, res) => {
     const { email, password } = req.body as Partial<{ email: string; password: string }>;
@@ -485,6 +488,12 @@ export function createApp(): Express {
   app.put("/stores/:id/gst", requireTenantUser, async (req, res) => {
     const storeId = req.params.id as string;
     const result = await setStoreGst.execute(getActor(req), { ...req.body, storeId });
+    sendCapabilityResult(res, result);
+  });
+
+  app.put("/stores/:id/kitchen", requireTenantUser, async (req, res) => {
+    const storeId = req.params.id as string;
+    const result = await setStoreKitchen.execute(getActor(req), { ...req.body, storeId });
     sendCapabilityResult(res, result);
   });
 

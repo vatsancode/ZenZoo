@@ -13,12 +13,15 @@ import {
 export interface CreatePosDeviceInput {
   storeId: string;
   name: string;
+  /** Left out: a till. */
+  type?: "till" | "kitchen";
 }
 
 export interface CreatedPosDeviceDto {
   id: string;
   storeId: string;
   name: string;
+  type: "till" | "kitchen";
   status: "pending";
   /** Shown once, here only. Only a fingerprint of it is saved, so it can't be read back later. */
   pairingCode: string;
@@ -40,6 +43,10 @@ export const createPosDevice = defineCapability<CreatePosDeviceInput, CreatedPos
     const name = cleanName(input.name ?? "");
     if (!name) throw new UserFacingError("Enter a name for the device.");
     assertFits(name, 100, "The device name");
+    const type = input.type ?? "till";
+    if (type !== "till" && type !== "kitchen") {
+      throw new UserFacingError("Choose a till or a kitchen screen.");
+    }
     await assertStoreAccess(actor, input.storeId);
 
     // The code is random, so two devices getting the same one at once is possible but very rare;
@@ -71,6 +78,7 @@ export const createPosDevice = defineCapability<CreatePosDeviceInput, CreatedPos
               tenant_id: actor.tenantId,
               store_id: input.storeId,
               name,
+              device_type: type,
               status: "pending",
               code_hash: hashPairingCode(code),
               code_expires_at: expiresAt,
@@ -83,6 +91,7 @@ export const createPosDevice = defineCapability<CreatePosDeviceInput, CreatedPos
             id: device.id,
             storeId: input.storeId,
             name,
+            type,
             status: "pending" as const,
             pairingCode: code,
             codeExpiresAt: expiresAt.toISOString(),

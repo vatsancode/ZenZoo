@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { hashPairingCode } from "../capabilities/posDevices/pairingCode";
 import { prisma } from "../shared/prisma";
+import { runInTenantContext } from "../shared/tenantContext";
 import {
   pairFailureLimiter,
   pairKeyFailureLimiter,
@@ -75,11 +76,21 @@ async function pair(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  // Read after pairing: if this fails, the tablet asks again with the same code and key.
+  const device = await runInTenantContext(
+    { tenantId: row.tenant_id, userId: row.device_id },
+    (tx) =>
+      tx.pos_devices.findFirstOrThrow({
+        where: { tenant_id: row.tenant_id, id: row.device_id },
+        select: { device_type: true },
+      }),
+  );
+
   res.status(200).json({
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
     expiresIn: POS_ACCESS_TTL_SECONDS,
-    device: { id: row.device_id, name: row.device_name },
+    device: { id: row.device_id, name: row.device_name, type: device.device_type },
     store: { id: row.store_id, name: row.store_name },
   });
 }

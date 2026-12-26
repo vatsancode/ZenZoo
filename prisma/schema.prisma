@@ -620,6 +620,8 @@ model stores {
   bill_paper              String                    @default("a4") @db.VarChar(10)
   created_at              DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at              DateTime                  @default(now()) @db.Timestamptz(6)
+  /// Whether tills here can send orders to a kitchen screen.
+  kitchen_enabled         Boolean                   @default(false)
   store_type              String                    @default("retail") @db.VarChar(30)
   store_types             store_types               @relation(fields: [store_type], references: [code], onDelete: NoAction, onUpdate: NoAction)
   account_transfers       account_transfers[]
@@ -637,6 +639,7 @@ model stores {
   tenants                 tenants                   @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   expenses                expenses[]
   held_sales              held_sales[]
+  kitchen_orders          kitchen_orders[]
 
   @@unique([tenant_id, code], map: "stores_tenant_code_unique")
   @@unique([tenant_id, id], map: "stores_tenant_id_id_unique")
@@ -1087,6 +1090,8 @@ model pos_devices {
   store_id                 String              @db.Uuid
   name                     String              @db.VarChar(100)
   /// "pending", "active" or "revoked" (CHECK in the database).
+  /// "till" or "kitchen" (CHECK in the database). A kitchen screen reaches only the kitchen routes.
+  device_type              String              @default("till") @db.VarChar(10)
   status                   String              @default("pending") @db.VarChar(20)
   code_hash                String?             @db.VarChar(64)
   code_expires_at          DateTime?           @db.Timestamptz(6)
@@ -1110,6 +1115,7 @@ model pos_devices {
   tenants                  tenants             @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "pos_devices_tenant_id_fkey")
   sales                    sales[]
   held_sales               held_sales[]
+  kitchen_orders           kitchen_orders[]
 
   @@unique([tenant_id, id], map: "pos_devices_tenant_id_id_unique")
   @@index([store_id], map: "idx_pos_devices_store_id")
@@ -1197,4 +1203,49 @@ model sale_item_shortfalls {
   closed_reason   String?    @db.VarChar(10)
   created_at      DateTime   @default(now()) @db.Timestamptz(6)
   sale_items      sale_items @relation(fields: [tenant_id, store_id, sale_item_id, variant_id], references: [tenant_id, store_id, id, variant_id], onDelete: NoAction, onUpdate: NoAction, map: "sale_item_shortfalls_sale_item_fk")
+}
+
+/// One "send to kitchen" from a till's open bill. Its status is worked out from the times here and on
+/// its items (server/api/src/capabilities/kitchen/status.ts). Moves no stock and no money.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model kitchen_orders {
+  tenant_id           String                @db.Uuid
+  /// Made by the till.
+  id                  String                @db.Uuid
+  store_id            String                @db.Uuid
+  pos_device_id       String                @db.Uuid
+  bill_id             String                @db.Uuid
+  bill_name           String                @db.VarChar(100)
+  order_number        Int
+  sent_at             DateTime              @db.Timestamptz(6)
+  started_at          DateTime?             @db.Timestamptz(6)
+  served_at           DateTime?             @db.Timestamptz(6)
+  paid_at             DateTime?             @db.Timestamptz(6)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  stores              stores                @relation(fields: [tenant_id, store_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "kitchen_orders_store_fk")
+  pos_devices         pos_devices           @relation(fields: [tenant_id, pos_device_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "kitchen_orders_device_fk")
+  kitchen_order_items kitchen_order_items[]
+
+  @@id([tenant_id, id])
+  @@index([tenant_id, pos_device_id, bill_id], map: "idx_kitchen_orders_bill")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model kitchen_order_items {
+  tenant_id      String         @db.Uuid
+  order_id       String         @db.Uuid
+  /// The till's id for the line.
+  id             String         @db.Uuid
+  line_number    Int
+  variant_id     String?        @db.Uuid
+  name           String         @db.VarChar(300)
+  quantity       Decimal        @db.Decimal(12, 3)
+  note           String         @default("") @db.VarChar(500)
+  done_at        DateTime?      @db.Timestamptz(6)
+  cancelled_at   DateTime?      @db.Timestamptz(6)
+  kitchen_orders kitchen_orders @relation(fields: [tenant_id, order_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "kitchen_order_items_order_fk")
+
+  @@id([tenant_id, order_id, id])
 }

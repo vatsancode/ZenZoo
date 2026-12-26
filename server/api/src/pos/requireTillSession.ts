@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { CapabilityActor } from "@zenzoo/types";
 import { verifySessionToken } from "../shared/jwt";
 import { runInTenantContext } from "../shared/tenantContext";
@@ -21,7 +21,7 @@ export function getTillActor(req: Request): CapabilityActor {
  * valid for 12 hours, so an owner turning someone off has to take effect sooner than that.
  * 401 with `code: "SIGN_IN_REQUIRED"` means "ask for the PIN again", unlike a device 401.
  */
-export const requireTillSession = [
+export const requireTillSession: RequestHandler[] = [
   requirePosDevice,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const device = getPosDevice(req);

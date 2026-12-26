@@ -1,0 +1,56 @@
+# Kitchen orders
+
+A till sends the items of an open bill to a kitchen screen. The kitchen ticks them off, and the till marks them served. Read this before working on any part of it.
+
+## Status
+
+- [x] **Server** (26 Dec 2026): tables, store setting, tablet type, routes, push connection. Tests: `qa/flows/m14-kitchen-orders.mjs`.
+- [ ] **Admin:** the "Kitchen orders" switch per store, and Till or Kitchen screen when adding a tablet. The server side of both is ready (`PUT /stores/:id/kitchen { enabled }`, `POST /pos-devices { type }`).
+- [ ] **Till:** Send to kitchen, status on each bill, Mark served, paid bills that stay until served.
+- [ ] **Kitchen screen:** a mode in the till app, on its own tablet.
+- [ ] **Outage:** a warning on the till, and a printed ticket instead.
+
+## What was decided
+
+- Sent > Preparing > Ready > Served. The kitchen starts and ticks, the till sends, cancels and serves.
+- Cooks tick each item. The last tick makes the order ready; "Mark ready" ticks the rest. Ticks can be taken back.
+- Ticks only, no line through the item's name.
+- Every "Send to kitchen" is its own ticket: "Order 2" of Table 7.
+- A kitchen tablet has no PIN, and reaches nothing but kitchen orders: no prices, sales or customers.
+- Kitchen orders never touch money or stock. Paying doesn't close an order, serving does.
+- New orders are pushed to the tablets, not asked for every few seconds.
+
+## Rules on the server
+
+- An order nobody marked as served goes away 30 minutes after it is both ready and paid.
+- A fully cancelled order stays on the kitchen screen for 10 minutes. A cancelled item stays on its ticket.
+- No order stays open longer than 24 hours, so a lost or reset till can't leave one there for good.
+- These are applied when orders are read (`capabilities/kitchen/status.ts`). Nothing is deleted.
+
+## Routes
+
+All need the tablet's pairing token. The other kind of tablet gets 403 `WRONG_DEVICE`, never 401, which would make it forget its pairing.
+
+| Who | Route | What |
+|---|---|---|
+| Both | `GET /pos/kitchen/orders` | Open orders. A till gets its own, a kitchen the whole store's |
+| Both | `GET /pos/kitchen/events` | The push connection |
+| Till | `POST /pos/kitchen/orders` | Send an order |
+| Till | `POST /pos/kitchen/orders/:id/served` | Mark served |
+| Till | `POST /pos/kitchen/orders/:id/cancel` `{ itemIds }` | Cancel items |
+| Till | `PUT /pos/kitchen/bills/:billId` `{ name?, paid? }` | The bill was renamed or paid |
+| Kitchen | `POST /pos/kitchen/orders/:id/start` | Start preparing |
+| Kitchen | `PUT /pos/kitchen/orders/:id/items/:itemId` `{ done }` | Tick, or take a tick back |
+| Kitchen | `POST /pos/kitchen/orders/:id/ready` | Tick everything left |
+
+- Every change can be sent again safely. 400, 404 and 409 mean sending it again won't help; 503 means try later.
+- The till's routes need only the pairing, not the PIN session, like the sales upload: an order queued during an outage must arrive after the session ran out.
+- `heldSeconds` on an order says how long it waited on the till. A time would be wrong whenever the tablet's clock is.
+
+## The push connection
+
+Server-sent events. It only says "changed"; the tablet then fetches the orders, so a missed message loses nothing. It says it once on connecting too. The server closes it after 15 minutes and the tablet connects again.
+
+The app should also fetch about once a minute in case a connection died unnoticed, and disconnect while the kitchen screen is closed.
+
+Connections are kept in the API's memory, which is right for the one API server there is today. A second one would need changes passed between them (see `server/api/src/events/README.md`).

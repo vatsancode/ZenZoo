@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CLEAR_AFTER_MS, isOpen, kitchenStatus, type OrderTimes } from "./status";
+
+const now = new Date("2026-12-26T12:00:00Z");
+const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+const cooking = { doneAt: null, cancelledAt: null };
+const done = (minutes: number) => ({ doneAt: ago(minutes), cancelledAt: null });
+const cancelled = (minutes: number) => ({ doneAt: null, cancelledAt: ago(minutes) });
+const order = (over: Partial<OrderTimes>): OrderTimes => ({
+  createdAt: ago(60),
+  startedAt: null,
+  servedAt: null,
+  paidAt: null,
+  items: [cooking, cooking],
+  ...over,
+});
+
+test("the status follows the order's times", () => {
+  assert.equal(kitchenStatus(order({})), "new");
+  assert.equal(kitchenStatus(order({ startedAt: ago(5) })), "preparing");
+  assert.equal(kitchenStatus(order({ startedAt: ago(5), items: [done(1), cooking] })), "preparing");
+  assert.equal(kitchenStatus(order({ items: [done(1), done(2)] })), "ready");
+  assert.equal(kitchenStatus(order({ items: [done(1), cancelled(2)] })), "ready");
+  assert.equal(kitchenStatus(order({ items: [cancelled(1), cancelled(2)] })), "cancelled");
+  assert.equal(kitchenStatus(order({ servedAt: ago(1) })), "served");
+});
+
+test("a forgotten order clears 30 minutes after it is both ready and paid", () => {
+  assert.equal(CLEAR_AFTER_MS, 30 * 60_000);
+  const items = [done(31), done(40)];
+  assert.equal(isOpen(order({ items }), "till", now), true, "ready, not paid");
+  assert.equal(isOpen(order({ paidAt: ago(50) }), "till", now), true, "paid, not ready");
+  assert.equal(isOpen(order({ items, paidAt: ago(29) }), "till", now), true, "paid just now");
+  assert.equal(isOpen(order({ items, paidAt: ago(50) }), "till", now), false);
+  assert.equal(isOpen(order({ items, paidAt: ago(50) }), "kitchen", now), false);
+  assert.equal(
+    isOpen(order({ items: [done(50), cancelled(5)], paidAt: ago(50) }), "till", now),
+    true,
+    "became ready when its last item was cancelled",
+  );
+});
+
+test("a cancelled order stays on the kitchen screen for 10 minutes", () => {
+  assert.equal(isOpen(order({ items: [cancelled(9)] }), "kitchen", now), true);
+  assert.equal(isOpen(order({ items: [cancelled(11)] }), "kitchen", now), false);
+  assert.equal(isOpen(order({ items: [cancelled(1)] }), "till", now), false);
+});
+
+test("no order stays open for more than a day", () => {
+  assert.equal(isOpen(order({ createdAt: ago(23 * 60) }), "kitchen", now), true);
+  assert.equal(isOpen(order({ createdAt: ago(25 * 60) }), "kitchen", now), false);
+});
